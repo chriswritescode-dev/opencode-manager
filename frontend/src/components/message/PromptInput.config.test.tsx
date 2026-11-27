@@ -86,7 +86,10 @@ describe.each([
 
     const trigger = await configTrigger()
     expect(trigger).not.toHaveAttribute('data-active')
-    if (mobile) expect(trigger).not.toHaveClass('bg-highlight')
+    if (mobile) {
+      expect(trigger).not.toHaveClass('bg-highlight')
+      expect(trigger).toHaveClass('size-11', 'p-0')
+    }
 
     await openConfig(user)
     expect(await screen.findByRole('menuitemcheckbox', { name: /Accept all permissions/ })).toHaveAttribute('aria-checked', 'false')
@@ -408,6 +411,13 @@ describe.each([
 
       expect(screen.getByLabelText('CPUs')).toHaveValue(8)
       expect(screen.getByLabelText('Memory (GiB)')).toHaveValue(2)
+    })
+
+    it('prefills the dialog from the effective values without an override', async () => {
+      await openResources({ sandbox: { resources: null, effectiveResources: { cpus: 2, memoryMib: 4096 } } })
+
+      expect(screen.getByLabelText('CPUs')).toHaveValue(2)
+      expect(screen.getByLabelText('Memory (GiB)')).toHaveValue(4)
     })
 
     it('saves the entered resources', async () => {

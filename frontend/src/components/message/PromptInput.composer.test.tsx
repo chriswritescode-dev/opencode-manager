@@ -215,6 +215,9 @@ describe('PromptInput composer layout', () => {
       expect(keyButtons()).toHaveLength(1)
       expect(keysRow()).toContainElement(keyButtons()[0])
       expect(inputRow()).not.toContainElement(keyButtons()[0])
+      expect(screen.getByRole('button', { name: 'cmd /' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'mention @' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'bash !' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBe(config)
     })
 
