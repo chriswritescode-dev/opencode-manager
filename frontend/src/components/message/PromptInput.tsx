@@ -1267,7 +1267,26 @@ return (
 
       {!isVoiceActive && (
         <>
-      <div className="flex items-end gap-1.5 md:gap-2 mb-1.5 md:mb-2">
+      <div data-testid="composer-input-row" className="relative flex items-end gap-1.5 md:gap-2">
+        <ComposerActivityBar sessionID={sessionID} />
+        <SessionConfigMenu
+          sessionID={sessionID}
+          directory={directory}
+          currentAgent={currentMode}
+          isBashMode={isBashMode}
+          onAgentChange={handleAgentChange}
+          modelName={displayModelName}
+          modelSelectionSession={modelSelectionSession}
+          modelPickerOpen={isModelPickerOpen}
+          onModelPickerOpenChange={setIsModelPickerOpen}
+          isCompacting={isCompacting}
+          onCompact={handleCompact}
+          goalArmed={isGoalArmed}
+          goalDisabled={isGoalModeDisabled}
+          goalLabel={goalButtonLabel}
+          onToggleGoal={toggleGoalArmed}
+          onAttachFile={openFilePicker}
+        />
         <textarea
           ref={textareaRef}
           data-prompt-input
@@ -1311,10 +1330,27 @@ return (
             <span className="whitespace-nowrap">{hasPendingPermissionForSession ? 'View' : (isStreamingResponse ? 'Queue' : 'Send')}</span>
           </button>
         )}
+{showStopButton && (
+          <button
+            onClick={handleStop}
+            className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 flex flex-shrink-0 items-center justify-center p-1.5 px-5 md:p-2 md:px-6 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
+            title="Stop"
+          >
+            <SquareFill className="w-4 h-4 md:w-5 md:h-5" />
+          </button>
+)}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_FILE_TYPES.join(',')}
+          className="hidden"
+          onChange={handleFileInputChange}
+        />
+        {showVoiceMic && !hasPromptContent && !showStopButton && renderVoiceMic()}
       </div>
 
       {imageAttachments.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-2 py-2 mb-2">
+        <div className="mt-2 flex flex-wrap gap-2 px-2 py-2">
           {imageAttachments.map((attachment) => (
             <div
               key={attachment.id}
@@ -1334,50 +1370,11 @@ return (
         </div>
       )}
 
-      <div data-testid="composer-controls-row" className="relative flex gap-1.5 md:gap-2 items-center justify-between">
-        <ComposerActivityBar sessionID={sessionID} />
-        <div className="flex flex-1 md:flex-initial gap-1.5 md:gap-2 items-center min-w-0">
-          {showMobileKeys ? renderMobileKeys() : (
-            <SessionConfigMenu
-              sessionID={sessionID}
-              directory={directory}
-              currentAgent={currentMode}
-              isBashMode={isBashMode}
-              onAgentChange={handleAgentChange}
-              modelName={displayModelName}
-              modelSelectionSession={modelSelectionSession}
-              modelPickerOpen={isModelPickerOpen}
-              onModelPickerOpenChange={setIsModelPickerOpen}
-              isCompacting={isCompacting}
-              onCompact={handleCompact}
-              goalArmed={isGoalArmed}
-              goalDisabled={isGoalModeDisabled}
-              goalLabel={goalButtonLabel}
-              onToggleGoal={toggleGoalArmed}
-              onAttachFile={openFilePicker}
-            />
-          )}
+      {showMobileKeys && (
+        <div data-testid="composer-keys-row" className="mt-1.5 flex">
+          {renderMobileKeys()}
         </div>
-        <div className="flex items-center gap-1.5 md:gap-2 flex-shrink-0">
-{showStopButton && (
-            <button
-              onClick={handleStop}
-              className="hidden md:block p-1.5 px-5 md:p-2 md:px-6 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
-              title="Stop"
-            >
-              <SquareFill className="w-4 h-4 md:w-5 md:h-5" />
-            </button>
-)}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={ACCEPTED_FILE_TYPES.join(',')}
-            className="hidden"
-            onChange={handleFileInputChange}
-          />
-          {showVoiceMic && renderVoiceMic()}
-        </div>
-      </div>
+      )}
         </>
       )}
 

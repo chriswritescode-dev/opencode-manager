@@ -333,7 +333,7 @@ describe('PromptInput submission', () => {
 
     fireEvent.change(promptTextarea(), { target: { value: 'draft while active' } })
 
-    expect(screen.getAllByTitle('Stop').length).toBeGreaterThan(0)
+    expect(screen.getAllByTitle('Stop')).toHaveLength(1)
   })
 
   it('clears the draft store for the session after a successful send', async () => {

@@ -307,7 +307,9 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
   if (active.deferProviders) {
     await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/provider')).toBeDefined())
   } else if (hasModels) {
-    await screen.findByRole('button', { name: /context|Claude Sonnet 4\.5|^Session config/ })
+    await screen.findByRole('button', {
+      name: active.serverId ? /context|Claude Sonnet 4\.5|^Session config/ : /context|Claude Sonnet 4\.5/,
+    })
   } else {
     await waitFor(() => {
       expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/model')).toBeDefined()
