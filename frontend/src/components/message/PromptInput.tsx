@@ -20,20 +20,15 @@ import { useMobile } from '@/hooks/useMobile'
 import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
-import { isLocalOpenCodeServer, useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { Upload, X, Mic, Target } from 'lucide-react'
+import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
+import { X, Mic } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
-import { IconToggleButton } from '@/components/ui/icon-toggle-button'
 
 import { PromptSuggestions, type PromptSuggestion } from './PromptSuggestions'
 import { ComposerActivityBar } from './ComposerActivityBar'
-import { AgentQuickSelect } from '@/components/agent/AgentQuickSelect'
+import { SessionConfigMenu } from './SessionConfigMenu'
 import { VoiceConversation, type VoiceConversationFactory, type VoiceConversationHandle } from './VoiceConversation'
-import { PermissionModeToggle } from '@/components/session/PermissionModeToggle'
-import { SessionSandboxMenu } from '@/components/session/SessionSandboxMenu'
-import { ComposerModelPill } from './ComposerModelPill'
-import { ComposerToolsMenu } from './ComposerToolsMenu'
 import { useSessionGoal, useSessionGoalCommand } from '@/hooks/useSessionGoals'
 import { detectMentionTrigger, parsePromptToInput, getFilename, getDirectory, type MentionItem, type ParsedPromptInput } from '@/lib/promptParser'
 import { matchText, rankByMatch, type MatchRange } from '@/lib/fuzzyMatch'
@@ -253,7 +248,6 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const sessionAgent = useSessionAgent(sessionID, directory)
   const hasBackgroundActivity = useHasBackgroundActivity(sessionID)
   const serverId = useOpenCodeServerId()
-  const isLocalServer = isLocalOpenCodeServer(serverId)
   const currentMode = localMode ?? sessionAgent.agent
   const setStoredAgent = useSessionAgentStore((s) => s.setAgent)
   const sendPrompt = useSendPrompt(directory)
@@ -1031,9 +1025,8 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [currentModel, model, providersData])
   const { setShowDialog, hasForSession: hasPermissionsForSession } = usePermissions()
   const hasPendingPermissionForSession = hasPermissionsForSession(sessionID)
-  const { hasVariants, currentVariant, cycleVariant } = useVariants(directory, modelSelectionSession)
+  const { hasVariants, cycleVariant } = useVariants(directory, modelSelectionSession)
   const isCompacting = useSessionStatusForSession(sessionID).type === 'compact'
-  const modelPillVariant = hasVariants && currentVariant ? currentVariant : null
   const handleCompact = useCallback(() => commandActions.compact(''), [commandActions])
 
   const handleAgentChange = useCallback((agentId: string) => {
@@ -1345,39 +1338,24 @@ return (
         <ComposerActivityBar sessionID={sessionID} />
         <div className="flex flex-1 md:flex-initial gap-1.5 md:gap-2 items-center min-w-0">
           {showMobileKeys ? renderMobileKeys() : (
-            <>
-              <AgentQuickSelect
-                directory={directory}
-                currentAgent={currentMode}
-                onAgentChange={handleAgentChange}
-                isBashMode={isBashMode}
-              />
-              {directory && !isMobile ? (
-                <>
-                  <PermissionModeToggle sessionID={sessionID} directory={directory} />
-                  {isLocalServer && <SessionSandboxMenu sessionID={sessionID} />}
-                  <IconToggleButton
-                    active={isGoalArmed}
-                    label={goalButtonLabel}
-                    disabled={isGoalModeDisabled}
-                    onClick={toggleGoalArmed}
-                  >
-                    <Target className="w-5 h-5" />
-                  </IconToggleButton>
-                </>
-              ) : null}
-              <ComposerModelPill
-                directory={directory}
-                sessionID={sessionID}
-                modelName={displayModelName}
-                variant={modelPillVariant}
-                modelSelectionSession={modelSelectionSession}
-                open={isModelPickerOpen}
-                onOpenChange={setIsModelPickerOpen}
-                isCompacting={isCompacting}
-                onCompact={handleCompact}
-              />
-            </>
+            <SessionConfigMenu
+              sessionID={sessionID}
+              directory={directory}
+              currentAgent={currentMode}
+              isBashMode={isBashMode}
+              onAgentChange={handleAgentChange}
+              modelName={displayModelName}
+              modelSelectionSession={modelSelectionSession}
+              modelPickerOpen={isModelPickerOpen}
+              onModelPickerOpenChange={setIsModelPickerOpen}
+              isCompacting={isCompacting}
+              onCompact={handleCompact}
+              goalArmed={isGoalArmed}
+              goalDisabled={isGoalModeDisabled}
+              goalLabel={goalButtonLabel}
+              onToggleGoal={toggleGoalArmed}
+              onAttachFile={openFilePicker}
+            />
           )}
         </div>
         <div className="flex items-center gap-1.5 md:gap-2 flex-shrink-0">
@@ -1397,26 +1375,7 @@ return (
             className="hidden"
             onChange={handleFileInputChange}
           />
-          <button
-            type="button"
-            onClick={openFilePicker}
-            className="hidden md:block p-2 rounded-lg bg-muted hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-all duration-200 active:scale-95 hover:scale-105 shadow-md border border-border"
-            title="Upload image or PDF"
-          >
-            <Upload className="w-5 h-5" />
-          </button>
           {showVoiceMic && renderVoiceMic()}
-          {isMobile && directory && (
-            <ComposerToolsMenu
-              sessionID={sessionID}
-              directory={directory}
-              goalArmed={isGoalArmed}
-              goalDisabled={isGoalModeDisabled}
-              goalLabel={goalButtonLabel}
-              onToggleGoal={toggleGoalArmed}
-              onAttachFile={openFilePicker}
-            />
-          )}
         </div>
       </div>
         </>

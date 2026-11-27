@@ -23,6 +23,7 @@ export interface PromptInputFixture {
   isSessionActive?: boolean
   isStreamingResponse?: boolean
   mobile?: boolean
+  serverId?: string
   stt?: 'enabled' | 'disabled' | 'unsupported'
   settings?: Partial<UserPreferences>
   agents?: AgentInfo[]
@@ -30,7 +31,9 @@ export interface PromptInputFixture {
   commands?: CommandInfo[]
   goal?: SessionGoalRead
   permissionMode?: SessionPermissionModeState | null
+  permissionModeRead?: () => FetchRouteResult | Promise<FetchRouteResult>
   sandbox?: SessionSandboxState
+  sandboxWrite?: () => FetchRouteResult | Promise<FetchRouteResult>
   models?: RawModelFixture[]
   deferProviders?: boolean
   files?: string[]
@@ -259,7 +262,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     {
       method: 'GET',
       path: `/api/session-permission-modes/${sessionID}`,
-      respond: () => ({
+      respond: () => active.permissionModeRead?.() ?? ({
         json: active.permissionMode ?? {
           sessionId: sessionID,
           rootSessionId: sessionID,
@@ -288,7 +291,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     {
       method: 'PUT',
       path: `/api/session-sandbox/${sessionID}`,
-      respond: () => ({ json: active.sandbox ?? { ...emptySandbox, sessionId: sessionID, rootSessionId: sessionID } }),
+      respond: () => active.sandboxWrite?.() ?? ({ json: active.sandbox ?? { ...emptySandbox, sessionId: sessionID, rootSessionId: sessionID } }),
     },
   ]
 
@@ -297,13 +300,14 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     tts: true,
     queryClient,
     fetchRoutes: routes,
+    serverId: active.serverId,
   })
 
   const hasModels = (active.models ?? [DEFAULT_MODEL]).length > 0
   if (active.deferProviders) {
     await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/provider')).toBeDefined())
   } else if (hasModels) {
-    await screen.findByRole('button', { name: /context|Claude Sonnet 4\.5/ })
+    await screen.findByRole('button', { name: /context|Claude Sonnet 4\.5|^Session config/ })
   } else {
     await waitFor(() => {
       expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/model')).toBeDefined()

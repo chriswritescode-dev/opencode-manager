@@ -6,9 +6,9 @@ import type { SessionGoalRead } from '@opencode-manager/shared/opencode'
 import { promptTextarea, renderPromptInput } from '@/test/promptInput'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
-const GOAL_BUTTON = 'Goal mode: the next message becomes the objective'
-const OPEN_GOAL_BUTTON = 'A goal is already active for this session'
-const UNSUPPORTED_GOAL_BUTTON = "This server's OpenCode has no goals"
+const GOAL_DETAIL = 'Goal mode: the next message becomes the objective'
+const OPEN_GOAL_DETAIL = 'A goal is already active for this session'
+const UNSUPPORTED_GOAL_DETAIL = "This server's OpenCode has no goals"
 
 const idleGoal: SessionGoalRead = { supported: true, goal: null }
 
@@ -43,8 +43,16 @@ function deferredCommand() {
   return { respond, resolve: (result: FetchRouteResult) => resolve(result) }
 }
 
+async function openConfig() {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Session config/ }))
+  return user
+}
+
 async function armGoal() {
-  fireEvent.click(await screen.findByRole('button', { name: GOAL_BUTTON }))
+  const user = await openConfig()
+  await user.click(await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ }))
+  await user.keyboard('{Escape}')
 }
 
 describe('PromptInput goal mode', () => {
@@ -178,13 +186,21 @@ describe('PromptInput goal mode', () => {
   it('disables goal mode when the server has no goal support', async () => {
     await renderPromptInput({ goal: { supported: false } })
 
-    expect(await screen.findByRole('button', { name: UNSUPPORTED_GOAL_BUTTON })).toBeDisabled()
+    await openConfig()
+
+    const item = await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent(UNSUPPORTED_GOAL_DETAIL)
   })
 
   it('disables goal mode while a goal is already active', async () => {
     await renderPromptInput({ goal: openGoal })
 
-    expect(await screen.findByRole('button', { name: OPEN_GOAL_BUTTON })).toBeDisabled()
+    await openConfig()
+
+    const item = await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent(OPEN_GOAL_DETAIL)
   })
 
   it('keeps goal mode enabled on child sessions', async () => {
@@ -193,44 +209,47 @@ describe('PromptInput goal mode', () => {
       permissionMode: { sessionId: 'test-session', rootSessionId: 'test-session', mode: 'ask', lockedReason: 'child' },
     })
 
-    expect(await screen.findByRole('button', { name: GOAL_BUTTON })).toBeEnabled()
+    const user = await openConfig()
+
+    const item = await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ })
+    expect(item).not.toHaveAttribute('aria-disabled', 'true')
+
+    await user.click(item)
+    expect(item).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('keeps permission and goal toggles inline on desktop', async () => {
-    await renderPromptInput({ goal: idleGoal })
+  it.each([false, true])('keeps goal and permission controls inside the config surface only (mobile: %s)', async (mobile) => {
+    await renderPromptInput({ goal: idleGoal, mobile })
 
-    expect(await screen.findByRole('button', { name: GOAL_BUTTON })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Permissions:/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Composer options' })).not.toBeInTheDocument()
+    const user = await openConfig()
+
+    expect(screen.queryByRole('button', { name: /^Permissions:/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Goal mode/ })).not.toBeInTheDocument()
+
+    const permission = await screen.findByRole('menuitemcheckbox', { name: /Accept all permissions/ })
+    const goal = screen.getByRole('menuitemcheckbox', { name: /Goal mode/ })
+    expect(permission).toBeInTheDocument()
+    expect(goal).not.toHaveAttribute('aria-disabled', 'true')
+    expect(goal).not.toHaveTextContent(GOAL_DETAIL)
+
+    await user.keyboard('{Escape}')
   })
 
-  it('moves permission and goal toggles into the composer options menu on mobile', async () => {
-    await renderPromptInput({ goal: idleGoal, mobile: true })
-
-    const menu = await screen.findByRole('button', { name: 'Composer options' })
-    expect(menu).toHaveAttribute('title', 'Composer options')
-    expect(screen.queryByRole('button', { name: GOAL_BUTTON })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Permissions:/ })).not.toBeInTheDocument()
-  })
-
-  it('runs the goal command when armed from the mobile composer options menu', async () => {
-    const user = userEvent.setup()
+  it('runs the goal command when armed from the config surface on mobile', async () => {
     const { fetchFake } = await renderPromptInput({ goal: idleGoal, mobile: true })
 
     fireEvent.change(promptTextarea(), { target: { value: 'Ship the feature' } })
-    await user.click(await screen.findByRole('button', { name: 'Composer options' }))
-    await user.click(await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ }))
+    await armGoal()
     fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject(goalCommandBody)
   })
 
-  it('passes the open goal state to the mobile composer options menu', async () => {
-    const user = userEvent.setup()
+  it('passes the open goal state to the config surface', async () => {
     await renderPromptInput({ goal: openGoal, mobile: true })
 
-    await user.click(await screen.findByRole('button', { name: 'Composer options' }))
+    await openConfig()
 
     expect(await screen.findByRole('menuitemcheckbox', { name: /Goal mode/ })).toHaveAttribute('aria-disabled', 'true')
   })
