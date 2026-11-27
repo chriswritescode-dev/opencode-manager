@@ -34,11 +34,14 @@ function paddingBottom() {
   return transcriptContainer().style.paddingBottom
 }
 
-function floatingStopButton() {
-  const button = screen.getAllByTitle('Stop').find((candidate) => candidate.classList.contains('md:hidden'))
-  if (!button) throw new Error('the floating stop button is not rendered')
-  return button
+function stopButton() {
+  return screen.getByTitle('Stop')
 }
+
+const VIEWPORTS = [
+  { name: 'mobile', width: 480 },
+  { name: 'desktop', width: 900 },
+]
 
 let scrollMetrics: ElementScrollMetricsFake
 let resizeObserver: ResizeObserverFake
@@ -125,12 +128,13 @@ describe('SessionDetail scroll and composer affordances', () => {
     })
   })
 
-  it('interrupts the active session from the floating stop button', async () => {
+  it.each(VIEWPORTS)('interrupts the active session from the composer stop button on $name', async ({ width }) => {
+    installWindowSize(width)
     const { fetchFake } = renderSessionPage({ activeSessions: ['session-1'] })
     await waitForComposer()
-    await screen.findAllByTitle('Stop')
+    await screen.findByTitle('Stop')
 
-    fireEvent.click(floatingStopButton())
+    fireEvent.click(stopButton())
 
     await waitFor(() => {
       expect(
@@ -139,15 +143,18 @@ describe('SessionDetail scroll and composer affordances', () => {
     })
   })
 
-  it('shows the floating stop button while the session is active', async () => {
+  it.each(VIEWPORTS)('renders a single composer stop button while the session is active on $name', async ({ width }) => {
+    installWindowSize(width)
     renderSessionPage({ activeSessions: ['session-1'] })
     await waitForComposer()
-    await screen.findAllByTitle('Stop')
+    await screen.findByTitle('Stop')
 
-    expect(floatingStopButton()).toBeInTheDocument()
+    expect(screen.getAllByTitle('Stop')).toHaveLength(1)
+    expect(stopButton()).toBeInTheDocument()
   })
 
-  it('hides the stop button while the session is idle', async () => {
+  it.each(VIEWPORTS)('hides the stop button while the session is idle on $name', async ({ width }) => {
+    installWindowSize(width)
     renderSessionPage()
     await waitForComposer()
 
