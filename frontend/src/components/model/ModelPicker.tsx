@@ -210,7 +210,6 @@ export const ModelPicker = memo(function ModelPicker({
     const rowsByKey = new Map<string, ModelListItem>()
     const modelsByProviderId = new Map<string, ModelListItem[]>()
     const providerItems: ProviderListItem[] = []
-    const allModels: ModelListItem[] = []
 
     for (const section of catalogSections) {
       if (!section.providerID) continue
@@ -218,10 +217,9 @@ export const ModelPicker = memo(function ModelPicker({
       for (const item of items) rowsByKey.set(item.key, item)
       providerItems.push({ id: section.providerID, label: section.title, count: items.length })
       modelsByProviderId.set(section.providerID, items)
-      allModels.push(...items)
     }
 
-    return { rowsByKey, modelsByProviderId, providerItems, allModels }
+    return { rowsByKey, modelsByProviderId, providerItems }
   }, [showAllModels, catalogSections, toModelListItem])
 
   const quickSections = useMemo((): QuickModelSection[] => {
@@ -272,16 +270,14 @@ export const ModelPicker = memo(function ModelPicker({
     [browseData, selectedProviderId]
   )
 
-  const browseModels = selectedProviderId ? selectedProviderModels : browseData?.allModels ?? EMPTY_MODELS
-
   const navigableItems = useMemo((): ModelListItem[] => {
     if (showAllModels) {
       if (isSearching) return searchResults
       if (!selectedProviderId) return EMPTY_MODELS
-      return browseModels
+      return selectedProviderModels
     }
     return quickSections.flatMap((section) => section.models)
-  }, [showAllModels, isSearching, selectedProviderId, searchResults, browseModels, quickSections])
+  }, [showAllModels, isSearching, selectedProviderId, searchResults, selectedProviderModels, quickSections])
 
   const quickSectionOffsets = useMemo(() => {
     const offsets = new Map<string, number>()
