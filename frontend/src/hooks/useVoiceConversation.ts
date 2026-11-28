@@ -946,6 +946,8 @@ export function useVoiceConversation(
     }
     if (!playbackHeldRef.current) return
     setHeldPlayback(false)
+    speakTokenRef.current += 1
+    speakingIdRef.current = null
     latestRef.current.tts.stop()
   }, [setReadRepliesAloud, setHeldPlayback])
 
