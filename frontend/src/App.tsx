@@ -143,6 +143,7 @@ function RootLayout() {
       <QueryCachePersistenceProvider>
         <ThemeProvider>
           <TTSProvider>
+            <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[max(env(safe-area-inset-top),0.75rem)] md:h-[env(safe-area-inset-top)] bg-background" />
             <ThemedToaster />
             <Outlet />
           </TTSProvider>
