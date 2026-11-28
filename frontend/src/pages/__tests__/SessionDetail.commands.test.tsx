@@ -322,13 +322,14 @@ describe('SessionDetail command actions', () => {
     expect(screen.queryByPlaceholderText('Search messages')).not.toBeInTheDocument()
   })
 
-  it('opens the model picker from the models command', async () => {
+  it('opens the config surface in the model view from the models command', async () => {
     renderSessionPage({ session: baseSession() })
     await waitForComposer()
 
     submitComposer('/models')
 
-    expect(await screen.findByRole('dialog', { name: 'Select model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Model' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /More models/ })).toBeInTheDocument()
   })
 
   it.each([

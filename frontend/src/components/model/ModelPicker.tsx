@@ -1,40 +1,21 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, Star, Trash2, X, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Check, ChevronLeft, ChevronRight, Search, Star, Trash2, type LucideIcon } from 'lucide-react'
 import { useModelSelection, type ModelSelectionSession } from '@/hooks/useModelSelection'
-import { useMobile } from '@/hooks/useMobile'
 import { useModelSections } from '@/hooks/useModelSections'
-import { useVariants } from '@/hooks/useVariants'
 import { modelSelectionRef, type Model } from '@/api/providers'
-import { BottomSheet } from '@/components/ui/bottom-sheet'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { ContextUsageMeter } from '@/components/session/ContextUsageMeter'
 import { buildModelSections, filterModelSections, type ModelOption } from '@/lib/modelSections'
 import { isTextEntryElement } from '@/lib/domTargets'
-import {
-  CONTEXT_USAGE_TEXT_CLASS,
-  contextUsageAccessibleLabel,
-  contextUsageTone,
-  formatCompactTokens,
-  type ContextUsage,
-} from '@/lib/contextUsage'
+import { cn } from '@/lib/utils'
+import { formatCompactTokens } from '@/lib/contextUsage'
 
-interface ModelQuickSelectProps {
+interface ModelPickerProps {
   directory?: string
-  disabled?: boolean
-  children?: React.ReactNode
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
   session?: ModelSelectionSession
-  contextUsage?: ContextUsage | null
-  isCompacting?: boolean
-  onCompact?: () => void
+  onSelect?: () => void
+  onBack: () => void
+  active: boolean
 }
 
 interface ModelListItem {
@@ -61,7 +42,7 @@ interface ProviderListItem {
 interface VirtualizedListProps<T> {
   items: T[]
   itemHeight: number
-  renderItem: (item: T, index: number) => React.ReactNode
+  renderItem: (item: T, index: number) => ReactNode
   getKey: (item: T) => string
   emptyLabel: string
   className?: string
@@ -75,50 +56,10 @@ const VIRTUAL_LIST_OVERSCAN = 8
 const EMPTY_MODELS: ModelListItem[] = []
 const EMPTY_PROVIDER_ITEMS: ProviderListItem[] = []
 const ICON_BUTTON_CLASS =
-  'flex h-9 w-9 items-center justify-center rounded-full border border-border bg-muted text-foreground/80 hover:bg-accent'
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground/80 hover:bg-accent md:h-9 md:w-9'
 
 function formatModelCount(count: number) {
   return `${count} ${count === 1 ? 'model' : 'models'}`
-}
-
-interface ContextUsageStripProps {
-  usage: ContextUsage
-  onCompact?: () => void
-  compactDisabled: boolean
-}
-
-function ContextUsageStrip({ usage, onCompact, compactDisabled }: ContextUsageStripProps) {
-  const percentage = usage.usagePercentage
-  const toneClass = CONTEXT_USAGE_TEXT_CLASS[contextUsageTone(percentage)]
-  const summary = usage.contextLimit === null || percentage === null
-    ? `${formatCompactTokens(usage.totalTokens)} tokens`
-    : `${formatCompactTokens(usage.totalTokens)} / ${formatCompactTokens(usage.contextLimit)} · ${percentage}%`
-
-  return (
-    <div data-testid="context-usage-strip" className="shrink-0 border-b border-border px-4 pb-2">
-      <ContextUsageMeter percentage={percentage} />
-      <div className="mt-1.5 flex items-center gap-3">
-        <span
-          data-testid="context-usage-summary"
-          aria-label={contextUsageAccessibleLabel(usage)}
-          className={`min-w-0 truncate text-xs font-medium ${toneClass}`}
-        >
-          {summary}
-        </span>
-        {onCompact && (
-          <button
-            type="button"
-            onClick={onCompact}
-            disabled={compactDisabled}
-            aria-label="Compact session"
-            className="ml-auto shrink-0 rounded text-xs font-medium text-info hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
-          >
-            Compact
-          </button>
-        )}
-      </div>
-    </div>
-  )
 }
 
 function VirtualizedList<T>({
@@ -220,28 +161,20 @@ function VirtualizedList<T>({
   )
 }
 
-export const ModelQuickSelect = memo(function ModelQuickSelect({
+export const ModelPicker = memo(function ModelPicker({
   directory,
-  disabled,
-  children,
-  open,
-  onOpenChange,
   session,
-  contextUsage,
-  isCompacting = false,
-  onCompact,
-}: ModelQuickSelectProps) {
-  const [internalIsOpen, setInternalIsOpen] = useState(false)
-  const isOpen = open ?? internalIsOpen
+  onSelect,
+  onBack,
+  active,
+}: ModelPickerProps) {
   const [showAllModels, setShowAllModels] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const deferredSearchQuery = useDeferredValue(searchQuery)
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const quickListRef = useRef<HTMLDivElement>(null)
-  const isMobile = useMobile()
-  const { model, modelString, info, recentModels, favoriteModels, setModel, toggleFavorite, removeRecentModel } = useModelSelection(directory, session)
-  const { availableVariants, currentVariant, setVariant, clearVariant, hasVariants } = useVariants(directory, session)
+  const { modelString, recentModels, favoriteModels, setModel, toggleFavorite, removeRecentModel } = useModelSelection(directory, session)
 
   const { providers, sections } = useModelSections(directory)
 
@@ -344,11 +277,11 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
   const navigableItems = useMemo((): ModelListItem[] => {
     if (showAllModels) {
       if (isSearching) return searchResults
-      if (isMobile && !selectedProviderId) return EMPTY_MODELS
+      if (!selectedProviderId) return EMPTY_MODELS
       return browseModels
     }
     return quickSections.flatMap((section) => section.models)
-  }, [showAllModels, isSearching, isMobile, selectedProviderId, searchResults, browseModels, quickSections])
+  }, [showAllModels, isSearching, selectedProviderId, searchResults, browseModels, quickSections])
 
   const quickSectionOffsets = useMemo(() => {
     const offsets = new Map<string, number>()
@@ -360,7 +293,7 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
     return offsets
   }, [quickSections])
 
-  const activeResetKey = `${isOpen}|${showAllModels}|${isSearching ? deferredSearchQuery : ''}|${selectedProviderId ?? ''}`
+  const activeResetKey = `${active}|${showAllModels}|${isSearching ? deferredSearchQuery : ''}|${selectedProviderId ?? ''}`
   const navigableItemsRef = useRef(navigableItems)
   navigableItemsRef.current = navigableItems
   const modelStringRef = useRef(modelString)
@@ -397,10 +330,11 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
     setShowAllModels(false)
     setSearchQuery('')
     setSelectedProviderId(null)
-  }, [setModel])
+    onSelect?.()
+  }, [setModel, onSelect])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!active) return
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -445,28 +379,11 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
 
     document.addEventListener('keydown', handleKeyDown, true)
     return () => document.removeEventListener('keydown', handleKeyDown, true)
-  }, [isOpen, activeIndex, navigableItems, handleModelSelect])
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (open === undefined) {
-      setInternalIsOpen(nextOpen)
-    }
-    if (!nextOpen) {
-      setShowAllModels(false)
-      setSearchQuery('')
-      setSelectedProviderId(null)
-    }
-    onOpenChange?.(nextOpen)
-  }
+  }, [active, activeIndex, navigableItems, handleModelSelect])
 
   const handleProviderSelect = (providerID: string) => {
     setSelectedProviderId(providerID)
     setSearchQuery('')
-  }
-
-  const handleCompact = () => {
-    onCompact?.()
-    handleOpenChange(false)
   }
 
   const getDescription = (item: ModelListItem) => {
@@ -535,28 +452,14 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
     )
   }
 
-  const selectedModelItem = useMemo((): ModelListItem | null => {
-    if (!model) return null
-    const key = modelString ?? modelSelectionRef(model)
-    const option = catalogOptions.find((candidate) => candidate.value === key)
-    if (option) return toModelListItem(option)
-    const providerName = providers.find((provider) => provider.id === model.providerID)?.name ?? model.providerID
-    return {
-      providerID: model.providerID,
-      modelID: model.modelID,
-      key,
-      displayName: info?.name ?? model.modelID,
-      providerName,
-    }
-  }, [model, modelString, info, providers, catalogOptions, toModelListItem])
-
   const renderProviderOption = (provider: ProviderListItem) => {
     return (
       <button
         key={provider.id}
         type="button"
         onClick={() => handleProviderSelect(provider.id)}
-        className="flex w-full items-center gap-3 rounded-xl py-2.5 text-left transition-colors hover:bg-accent"
+        aria-label={`${provider.label} ${formatModelCount(provider.count)}`}
+        className="flex min-h-11 w-full items-center gap-3 rounded-xl py-2.5 text-left transition-colors hover:bg-accent"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-foreground">{provider.label}</span>
@@ -566,46 +469,6 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
       </button>
     )
   }
-
-  const renderSidebarProviderOption = (provider: ProviderListItem) => {
-    return (
-      <button
-        key={provider.id}
-        type="button"
-        onClick={() => handleProviderSelect(provider.id)}
-        className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
-          selectedProviderId === provider.id
-            ? 'bg-highlight/20 text-highlight font-medium'
-            : 'text-muted-foreground hover:bg-accent'
-        }`}
-      >
-        <div className="truncate">{provider.label}</div>
-        <div className="text-xs text-muted-foreground">{formatModelCount(provider.count)}</div>
-      </button>
-    )
-  }
-
-  const renderVariantMenuItems = () => {
-    if (!hasVariants) return null
-
-    return (
-      <>
-        <DropdownMenuLabel>Variant</DropdownMenuLabel>
-        <DropdownMenuItem onClick={() => clearVariant()} className={!currentVariant ? 'text-highlight' : ''}>
-          Default
-          {!currentVariant && <Check className="ml-auto h-4 w-4" />}
-        </DropdownMenuItem>
-        {availableVariants.map(variant => (
-          <DropdownMenuItem key={variant} onClick={() => setVariant(variant)} className={currentVariant === variant ? 'text-highlight' : ''}>
-            <span className="capitalize">{variant}</span>
-            {currentVariant === variant && <Check className="ml-auto h-4 w-4" />}
-          </DropdownMenuItem>
-        ))}
-      </>
-    )
-  }
-
-  const selectedVariantLabel = currentVariant ? currentVariant : 'Default'
 
   const handleMoreModelsBack = () => {
     if (selectedProviderId) {
@@ -617,184 +480,112 @@ export const ModelQuickSelect = memo(function ModelQuickSelect({
     setShowAllModels(false)
   }
 
-  const selectedModelLabel = selectedModelItem ? getPrimaryLabel(selectedModelItem) : 'Select model'
-  const selectedModelDescription = selectedModelItem ? getDescription(selectedModelItem) : 'Choose a model'
-
   return (
-    <>
-      {children && (
-        <span className="contents" onClick={() => !disabled && handleOpenChange(true)}>
-          {children}
-        </span>
-      )}
-      <BottomSheet
-        isOpen={isOpen}
-        onClose={() => handleOpenChange(false)}
-        heightClass="h-[70dvh] max-h-[720px]"
-        className="z-[300] border-border bg-popover text-foreground shadow-2xl md:mx-auto md:max-w-lg"
-        ariaLabel="Select model"
-      >
-        {contextUsage && (
-          <ContextUsageStrip
-            usage={contextUsage}
-            onCompact={onCompact ? handleCompact : undefined}
-            compactDisabled={!session?.id || isCompacting}
-          />
-        )}
-        <div className={`flex items-center justify-between gap-2 px-4 ${showAllModels ? 'pb-2 pt-2' : 'pb-3 pt-0'}`}>
-          {showAllModels ? (
-            <>
-              <button
-                type="button"
-                onClick={handleMoreModelsBack}
-                className={`${ICON_BUTTON_CLASS} shrink-0`}
-                aria-label="Back to quick models"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search models..."
-                  className="h-9 border-border bg-muted pl-9 text-sm text-foreground placeholder:text-placeholder"
-                  autoComplete="off"
-                  name="model-search"
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => handleOpenChange(false)}
-                className={ICON_BUTTON_CLASS}
-                aria-label="Close model selector"
-              >
-                <X className="h-5 w-5" />
-              </button>
-              <div className="min-w-0 flex-1 px-3 text-center">
-                <h2 className="truncate text-base font-semibold tracking-tight">
-                  {selectedModelLabel}
-                  <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-highlight" />
-                </h2>
-                <p className="truncate text-xs text-muted-foreground">
-                  {currentVariant ? `${selectedModelDescription} · ${currentVariant}` : selectedModelDescription}
-                </p>
-              </div>
-              {hasVariants && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      disabled={!model && !hasVariants}
-                      className="flex h-9 w-24 items-center justify-center gap-1 rounded-md border border-border bg-muted px-1.5 text-sm font-medium capitalize text-muted-foreground hover:bg-accent disabled:opacity-30"
-                      aria-label={`Current variant: ${selectedVariantLabel}`}
-                    >
-                      <span className="truncate">{selectedVariantLabel}</span>
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="z-[350] min-w-56">
-                    {renderVariantMenuItems()}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </>
-          )}
-        </div>
-
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className={cn('flex shrink-0 items-center gap-2 px-4', showAllModels ? 'py-2' : 'pb-2 pt-2')}>
         {showAllModels ? (
-          isSearching ? (
-            <div className="flex-1 overflow-hidden min-h-0">
+          <>
+            <button
+              type="button"
+              onClick={handleMoreModelsBack}
+              className={ICON_BUTTON_CLASS}
+              aria-label="Back to quick models"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search models..."
+                className="h-11 border-border bg-muted pl-9 text-sm text-foreground placeholder:text-placeholder md:h-9"
+                autoComplete="off"
+                name="model-search"
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onBack}
+              className={ICON_BUTTON_CLASS}
+              aria-label="Back to session config"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">Model</h2>
+          </>
+        )}
+      </div>
+
+      {showAllModels ? (
+        isSearching ? (
+          <div className="flex-1 overflow-hidden min-h-0">
+            <VirtualizedList
+              items={searchResults}
+              itemHeight={MODEL_OPTION_ROW_HEIGHT}
+              renderItem={(item, index) => renderModelOption(item, index)}
+              getKey={(item) => item.key}
+              emptyLabel="No models found"
+              className="px-4 pb-4 pt-2"
+              resetKey={`${selectedProviderId ?? 'all'}:${deferredSearchQuery}`}
+              activeIndex={activeIndex}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 overflow-hidden min-h-0">
+            {selectedProviderId ? (
               <VirtualizedList
-                items={searchResults}
+                items={selectedProviderModels}
                 itemHeight={MODEL_OPTION_ROW_HEIGHT}
                 renderItem={(item, index) => renderModelOption(item, index)}
                 getKey={(item) => item.key}
                 emptyLabel="No models found"
-                className="px-4 pb-4 pt-2"
-                resetKey={`${selectedProviderId ?? 'all'}:${deferredSearchQuery}`}
+                className="px-4 pb-4"
+                resetKey={selectedProviderId}
                 activeIndex={activeIndex}
               />
-            </div>
-          ) : (
-            <div className="flex-1 flex overflow-hidden min-h-0">
-              <div className="hidden md:flex md:flex-col w-48 lg:w-56 border-r border-border overflow-y-auto flex-shrink-0">
-                <div className="p-3 space-y-1">
-                  {providerItems.map(renderSidebarProviderOption)}
+            ) : (
+              <div className="h-full overflow-y-auto px-4 pb-4">
+                <div className="space-y-1">
+                  {providerItems.map(renderProviderOption)}
                 </div>
+                {providerItems.length === 0 && (
+                  <div className="py-10 text-center text-sm text-muted-foreground">No providers found</div>
+                )}
               </div>
-
-              <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-                <div className="hidden md:block flex-1 overflow-hidden min-h-0">
-                  <VirtualizedList
-                    items={browseModels}
-                    itemHeight={MODEL_OPTION_ROW_HEIGHT}
-                    renderItem={(item, index) => renderModelOption(item, index)}
-                    getKey={(item) => item.key}
-                    emptyLabel="No models found"
-                    className="px-4 pb-4 pt-2"
-                    resetKey={selectedProviderId ?? 'all'}
-                    activeIndex={activeIndex}
-                  />
-                </div>
-
-                <div className="md:hidden flex-1 overflow-hidden min-h-0">
-                  {selectedProviderId ? (
-                    <VirtualizedList
-                      items={selectedProviderModels}
-                      itemHeight={MODEL_OPTION_ROW_HEIGHT}
-                      renderItem={(item, index) => renderModelOption(item, index)}
-                      getKey={(item) => item.key}
-                      emptyLabel="No models found"
-                      className="px-4 pb-4"
-                      resetKey={selectedProviderId}
-                      activeIndex={activeIndex}
-                    />
-                  ) : (
-                    <div className="h-full overflow-y-auto px-4 pb-4">
-                      <div className="space-y-1">
-                        {providerItems.map(renderProviderOption)}
-                      </div>
-                      {providerItems.length === 0 && (
-                        <div className="py-10 text-center text-sm text-muted-foreground">No providers found</div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden pb-safe pt-0">
-            <div ref={quickListRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-3">
-              {quickSections.map(section => (
-                <section key={section.title}>
-                  <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    {section.icon ? <section.icon className="h-3.5 w-3.5" /> : null}
-                    {section.title}
-                  </h3>
-                  <div className="space-y-1">
-                    {section.models.map((item, index) => renderModelOption(item, (quickSectionOffsets.get(section.title) ?? 0) + index))}
-                  </div>
-                </section>
-              ))}
-            </div>
-            <div className="flex-shrink-0 border-t border-border">
-              <button
-                type="button"
-                onClick={() => setShowAllModels(true)}
-                className="flex w-full items-center justify-between bg-card px-6 py-4 text-left text-sm font-semibold text-foreground transition-colors hover:bg-accent active:bg-card"
-              >
-                <span>More models</span>
-                <ChevronRight className="h-5 w-5 text-muted-foreground" />
-              </button>
-            </div>
+            )}
           </div>
-        )}
-      </BottomSheet>
-    </>
+        )
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden pb-safe pt-0">
+          <div ref={quickListRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-3">
+            {quickSections.map(section => (
+              <section key={section.title}>
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  {section.icon ? <section.icon className="h-3.5 w-3.5" /> : null}
+                  {section.title}
+                </h3>
+                <div className="space-y-1">
+                  {section.models.map((item, index) => renderModelOption(item, (quickSectionOffsets.get(section.title) ?? 0) + index))}
+                </div>
+              </section>
+            ))}
+          </div>
+          <div className="flex-shrink-0 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setShowAllModels(true)}
+              className="flex w-full items-center justify-between bg-card px-6 py-4 text-left text-sm font-semibold text-foreground transition-colors hover:bg-accent active:bg-card"
+            >
+              <span>More models</span>
+              <ChevronRight className="h-5 w-5 text-muted-foreground" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 })

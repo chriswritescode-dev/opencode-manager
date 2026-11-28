@@ -130,17 +130,16 @@ describe('PromptInput composer layout', () => {
       })
 
       const trigger = await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5, context 42% used/ })
-      const usage = screen.getByTestId('composer-config-context-usage')
+      const meter = screen.getByTestId('context-usage-meter')
 
-      expect(trigger).toContainElement(usage)
-      expect(usage).toHaveTextContent('42%')
-      expect(usage).toHaveClass('text-success')
+      expect(trigger).toContainElement(meter)
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '42%' })
+      expect(screen.getByTestId('context-usage-meter-fill')).toHaveClass('bg-success')
     })
 
     it.each([
-      [100000, 'text-warning', '50%'],
-      [176000, 'text-destructive', '88%'],
+      [100000, 'bg-warning', 'context 50% used'],
+      [176000, 'bg-destructive', 'context 88% used'],
     ])('tints the usage from %i total tokens', async (totalTokens, tone, label) => {
       await renderPromptInput({
         transcript: {
@@ -148,9 +147,8 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      const usage = await screen.findByTestId('composer-config-context-usage')
-      expect(usage).toHaveClass(tone)
-      expect(usage).toHaveTextContent(label)
+      expect(await screen.findByRole('button', { name: new RegExp(`^Session config: .*${label}`) })).toBeInTheDocument()
+      expect(screen.getByTestId('context-usage-meter-fill')).toHaveClass(tone)
     })
 
     it('caps the meter at full width when usage exceeds the context window', async () => {
@@ -160,7 +158,7 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      await screen.findByTestId('composer-config-context-usage')
+      await screen.findByRole('button', { name: /^Session config: .*context 130% used/ })
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '100%' })
     })
 
@@ -172,7 +170,7 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      expect(await screen.findByTestId('composer-config-context-usage')).toHaveTextContent('12k')
+      expect(await screen.findByRole('button', { name: /^Session config: .*context 12k tokens used/ })).toBeInTheDocument()
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '0%' })
     })
 
@@ -187,15 +185,13 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      const usage = await screen.findByTestId('composer-config-context-usage')
-      expect(usage).toHaveTextContent('42%')
+      expect(await screen.findByRole('button', { name: /^Session config: .*context 42% used/ })).toBeInTheDocument()
     })
 
     it('hides the usage without context data', async () => {
       await renderPromptInput()
 
       expect(await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
-      expect(screen.queryByTestId('composer-config-context-usage')).not.toBeInTheDocument()
       expect(screen.queryByTestId('context-usage-meter')).not.toBeInTheDocument()
     })
   })

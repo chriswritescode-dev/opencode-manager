@@ -1,8 +1,8 @@
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { SessionGoalRead } from '@opencode-manager/shared/opencode'
+import type { SessionGoalRead, SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import type { SessionPermissionModeState, SessionSandboxState } from '@opencode-manager/shared/schemas'
 import type { PromptInputHandle } from './PromptInput'
 import { createCommandActionsMock } from '@/test/test-utils'
@@ -56,6 +56,18 @@ function withSandbox(overrides: Partial<SessionSandboxState> = {}): SessionSandb
   return { ...baseSandboxState, ...overrides }
 }
 
+function assistantUsageMessage(tokens: SessionMessageAssistant['tokens']): SessionMessageAssistant {
+  return {
+    id: 'msg_assistant',
+    type: 'assistant',
+    agent: 'build',
+    model: { providerID: 'anthropic', id: 'claude-sonnet-4-5' },
+    content: [{ type: 'text', text: 'A reply' }],
+    time: { created: 1, completed: 2 },
+    tokens,
+  }
+}
+
 async function renderConfig(mobile: boolean, fixture: ConfigFixture = {}) {
   const user = userEvent.setup()
   const { permission, sandbox, ...rest } = fixture
@@ -86,13 +98,48 @@ describe.each([
 
     const trigger = await configTrigger()
     expect(trigger).not.toHaveAttribute('data-active')
+    expect(trigger).toHaveClass('shrink-0', 'p-0')
     if (mobile) {
       expect(trigger).not.toHaveClass('bg-highlight')
-      expect(trigger).toHaveClass('size-11', 'p-0')
+      expect(trigger).toHaveClass('size-11')
+    } else {
+      expect(trigger).toHaveClass('size-9')
     }
 
     await openConfig(user)
     expect(await screen.findByRole('menuitemcheckbox', { name: /Accept all permissions/ })).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('summarises agent, model, variant and context inside the trigger', async () => {
+    await renderConfig(mobile, {
+      agents: [makeAgent({ id: 'build', mode: 'primary' })],
+      models: [
+        {
+          id: 'claude-sonnet-4-5',
+          providerID: 'anthropic',
+          name: 'Claude Sonnet 4.5',
+          variants: ['high', 'low'],
+        },
+      ],
+      modelState: { variant: { 'anthropic/claude-sonnet-4-5': 'high' } },
+      transcript: {
+        messages: [assistantUsageMessage({ input: 80000, output: 4000, reasoning: 0, cache: { read: 0, write: 0 } })],
+      },
+    })
+
+    const trigger = await configTrigger()
+
+    expect(trigger).toHaveAccessibleName(/^Session config: Build, Claude Sonnet 4\.5, high variant, context 42% used/)
+    expect(within(trigger).getByText('Build')).toBeInTheDocument()
+    expect(within(trigger).getByText('· Claude Sonnet 4.5')).toBeInTheDocument()
+    expect(within(trigger).getByText('High')).toBeInTheDocument()
+    expect(within(trigger).getByText('42%')).toBeInTheDocument()
+    expect(within(trigger).getByTestId('context-usage-meter')).toBeInTheDocument()
+    if (mobile) {
+      expect(trigger).not.toHaveClass('@min-[86rem]/composer:absolute')
+    } else {
+      expect(trigger).toHaveClass('@min-[86rem]/composer:absolute', '@min-[86rem]/composer:h-10')
+    }
   })
 
   it.each([
@@ -265,19 +312,20 @@ describe.each([
     expect(click).toHaveBeenCalledTimes(1)
   })
 
-  it('switches the agent radio and sends with the selected agent', async () => {
+  it('switches the agent from the agent view and sends with the selected agent', async () => {
     const { user, fetchFake } = await renderConfig(mobile, {
       agents: [makeAgent({ id: 'build', mode: 'primary' }), makeAgent({ id: 'plan', mode: 'primary' })],
     })
     await openConfig(user)
+
+    await user.click(await screen.findByRole('menuitem', { name: /Change agent: Build/ }))
 
     const build = await screen.findByRole('menuitemradio', { name: /Build/ })
     const plan = screen.getByRole('menuitemradio', { name: /Plan/ })
     expect(build).toHaveAttribute('aria-checked', 'true')
 
     await user.click(plan)
-    expect(plan).toHaveAttribute('aria-checked', 'true')
-    expect(build).toHaveAttribute('aria-checked', 'false')
+    expect(await screen.findByRole('menuitem', { name: /Change agent: Plan/ })).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
     fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
@@ -290,13 +338,35 @@ describe.each([
     )
   })
 
-  it('opens the model picker from the model action', async () => {
+  it('opens the model view in the config surface from the model action', async () => {
     const { user } = await renderConfig(mobile)
     await openConfig(user)
 
     await user.click(await screen.findByRole('menuitem', { name: /Change model/ }))
 
-    expect(await screen.findByRole('dialog', { name: 'Select model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Model' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /More models/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Change agent/ })).not.toBeInTheDocument()
+  })
+
+  it('selects a model from the model view and returns to the main view', async () => {
+    const { user, fetchFake } = await renderConfig(mobile, {
+      models: [
+        { id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5' },
+        { id: 'claude-opus-5', providerID: 'anthropic', name: 'Claude Opus 5' },
+      ],
+    })
+    await openConfig(user)
+
+    await user.click(await screen.findByRole('menuitem', { name: /Change model/ }))
+    await user.click(await screen.findByRole('button', { name: /Claude Opus 5/ }))
+
+    expect(await screen.findByRole('menuitem', { name: /Change model: Claude Opus 5/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('POST', '/api/providers/model-state')?.body).toMatchObject({
+        recent: { providerID: 'anthropic', modelID: 'claude-opus-5' },
+      }),
+    )
   })
 
   it('omits the variant section when the model has no variants', async () => {

@@ -894,7 +894,7 @@ export function SessionDetail() {
           <div
             data-testid="prompt-overlay"
             className={cn(
-              "absolute left-0 right-0 flex justify-center",
+              "@container/composer absolute left-0 right-0 flex justify-center",
               isFormOpen && "top-0 flex-col items-center justify-end pointer-events-none md:pt-3",
             )}
             style={{ bottom: inputBottomOffset }}
