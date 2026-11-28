@@ -448,6 +448,7 @@ export function useVoiceConversation(
         dispatch({ type: 'transcript', text })
         failedTurnTextRef.current = null
         transcriptionFailureCountRef.current = 0
+        transcriptionFailedRef.current = false
         setNotice(null)
         const latest = latestRef.current
         const baselineId = latestMessageBaseline(latest.messages)
@@ -493,6 +494,7 @@ export function useVoiceConversation(
         }
         failedTurnTextRef.current = null
         transcriptionFailureCountRef.current = 0
+        transcriptionFailedRef.current = false
         setNotice(null)
         const latest = latestRef.current
         fireImpactHaptic()
