@@ -969,7 +969,7 @@ export function SessionDetail() {
                   onAskSideQuestion={() => handleAskSideQuestion('')}
                 />
               )}
-              <div className={cn(isFormSheetOpen && "shrink-0 bg-background px-[3%]")}>
+              <div className={cn(isFormOpen && "bg-background", isFormSheetOpen && "shrink-0 px-[3%]")}>
                 <div className={cn(!isFormSheetOpen && "px-[3%] md:px-0")}>
                   <SessionSendErrorBanner sessionId={sessionId} isConnected={streamConnected} isReconnecting={streamReconnecting} />
                   <SessionGoalBar sessionID={sessionId} directory={resolvedDirectory} />

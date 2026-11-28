@@ -410,6 +410,7 @@ export function useVoiceConversation(
     const current = sttRef.current
     if (current && (current.isRecording || current.isProcessing)) current.abortRecording()
     if (transcriptionFailureCountRef.current >= TRANSCRIPTION_FAILURE_LIMIT) {
+      phaseRef.current = 'paused'
       dispatch({ type: 'error', message, source: 'transcription' })
       return
     }
@@ -878,8 +879,8 @@ export function useVoiceConversation(
         endTurnInFlightRef.current = false
       }
     }
-    if (turnGenerationRef.current !== generation) return
     failedTurnTextRef.current = null
+    if (turnGenerationRef.current !== generation) return
     dispatch({ type: 'turn-sent', baselineId })
   }, [])
 
