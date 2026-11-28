@@ -5,11 +5,14 @@ import {
   installElementScrollMetrics,
   installMatchMedia,
   installResizeObserver,
+  installSpeechSynthesis,
   installWindowSize,
 } from '@/test/browserFakes'
-import { makeUserMessage } from '@/test/fixtures/api'
+import { makeSettingsResponse, makeUserMessage, makeUserPreferences } from '@/test/fixtures/api'
 import { promptTextarea } from '@/test/promptInput'
 import { renderSessionPage } from '@/test/sessionPage'
+import { DEFAULT_TTS_CONFIG } from '@opencode-manager/shared/schemas'
+import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import type { ElementScrollMetricsFake, ResizeObserverFake } from '@/test/browserFakes'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
@@ -79,7 +82,7 @@ describe('SessionDetail scroll and composer affordances', () => {
 
     scrollUpInTranscript()
 
-    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
   })
 
   it('keeps jump to latest visible while the composer has content', async () => {
@@ -90,7 +93,7 @@ describe('SessionDetail scroll and composer affordances', () => {
     scrollUpInTranscript()
 
     expect(await screen.findByRole('button', { name: 'Clear' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
   })
 
   it('hides jump to latest while the transcript is at the bottom', async () => {
@@ -98,7 +101,7 @@ describe('SessionDetail scroll and composer affordances', () => {
     await waitForComposer()
     scrollMetrics.setScrollTop(transcriptContainer(), TRANSCRIPT_SCROLL_HEIGHT)
 
-    expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Back to latest' })).not.toBeInTheDocument()
   })
 
   it('scrolls the transcript back to the bottom when jump to latest is clicked', async () => {
@@ -106,10 +109,10 @@ describe('SessionDetail scroll and composer affordances', () => {
     await waitForComposer()
     scrollUpInTranscript()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to latest' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Back to latest' })).not.toBeInTheDocument()
     })
     expect(transcriptScrollTop()).toBe(TRANSCRIPT_SCROLL_HEIGHT)
   })
@@ -126,6 +129,59 @@ describe('SessionDetail scroll and composer affordances', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Clear' }) !== null).toBe(clears)
     })
+  })
+
+  it('places the speaker button inside the composer input row', async () => {
+    installSpeechSynthesis()
+    const assistantReply: SessionMessageAssistant = {
+      id: 'msg_reply',
+      type: 'assistant',
+      agent: 'build',
+      model: { providerID: 'anthropic', id: 'claude-sonnet-4-5' },
+      content: [{ type: 'text', text: 'A reply' }],
+      time: { created: 1, completed: 2 },
+    }
+    const preferences = makeUserPreferences({ tts: { ...DEFAULT_TTS_CONFIG, enabled: true, provider: 'builtin' } })
+
+    renderSessionPage({
+      messages: [assistantReply],
+      extraRoutes: [
+        { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences }) }) },
+      ],
+    })
+    await waitForComposer()
+
+    const speaker = await screen.findByRole('button', { name: /play latest reply/i })
+    const slot = screen.getByTestId('composer-trailing-slot')
+
+    expect(slot).toContainElement(speaker)
+    expect(screen.getByTestId('composer-input-row')).toContainElement(slot)
+  })
+
+  it('leaves the speaker button out of the composer on mobile', async () => {
+    installWindowSize(480)
+    installSpeechSynthesis()
+    const assistantReply: SessionMessageAssistant = {
+      id: 'msg_reply',
+      type: 'assistant',
+      agent: 'build',
+      model: { providerID: 'anthropic', id: 'claude-sonnet-4-5' },
+      content: [{ type: 'text', text: 'A reply' }],
+      time: { created: 1, completed: 2 },
+    }
+    const preferences = makeUserPreferences({ tts: { ...DEFAULT_TTS_CONFIG, enabled: true, provider: 'builtin' } })
+
+    renderSessionPage({
+      messages: [assistantReply],
+      extraRoutes: [
+        { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences }) }) },
+      ],
+    })
+    await waitForComposer()
+    await screen.findByText('A reply')
+
+    expect(screen.queryByTestId('composer-trailing-slot')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /play latest reply/i })).not.toBeInTheDocument()
   })
 
   it.each(VIEWPORTS)('interrupts the active session from the composer stop button on $name', async ({ width }) => {

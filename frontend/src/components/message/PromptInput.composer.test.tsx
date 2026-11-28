@@ -234,7 +234,7 @@ describe('PromptInput composer layout', () => {
 
       expect(await screen.findByRole('button', { name: /^Session config/ })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Scroll to bottom' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Back to latest' })).not.toBeInTheDocument()
     })
 
     it('keeps the voice button and the session config in the input row', async () => {
@@ -305,6 +305,41 @@ describe('PromptInput composer layout', () => {
 
       const queue = screen.getByTitle('Queue message')
       expect(queue.nextElementSibling).toBe(screen.getByTitle('Stop'))
+    })
+  })
+
+  describe('trailing action slot', () => {
+    it('renders the trailing action as the last child of the input row', async () => {
+      await renderPromptInput({
+        trailingAction: <button type="button" aria-label="Read aloud">Read</button>,
+      })
+
+      await screen.findByPlaceholderText('Send a message...')
+      const slot = screen.getByTestId('composer-trailing-slot')
+      const action = screen.getByRole('button', { name: 'Read aloud' })
+
+      expect(inputRow().lastElementChild).toBe(slot)
+      expect(slot).toContainElement(action)
+      expect(action.parentElement).toBe(slot)
+    })
+
+    it('reserves the mic-sized slot when the action is null', async () => {
+      await renderPromptInput({ trailingAction: null })
+
+      await screen.findByPlaceholderText('Send a message...')
+      const slot = screen.getByTestId('composer-trailing-slot')
+
+      expect(inputRow()).toContainElement(slot)
+      expect(inputRow().lastElementChild).toBe(slot)
+      expect(slot).toBeEmptyDOMElement()
+      expect(slot).toHaveClass('h-11', 'w-11', 'shrink-0', 'md:h-10', 'md:w-10')
+    })
+
+    it('omits the slot when no trailing action is provided', async () => {
+      await renderPromptInput()
+
+      await screen.findByPlaceholderText('Send a message...')
+      expect(screen.queryByTestId('composer-trailing-slot')).toBeNull()
     })
   })
 

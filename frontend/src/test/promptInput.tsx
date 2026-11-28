@@ -52,6 +52,7 @@ export interface PromptInputFixture {
   onPromptChange?: (hasContent: boolean) => void
   onSuggestionsOpenChange?: (open: boolean) => void
   onVoiceConversationActiveChange?: (active: boolean) => void
+  trailingAction?: ReactNode
 }
 
 export function makeAgent(overrides: Partial<AgentInfo> & { id: string }): AgentInfo {
@@ -153,6 +154,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
           onSuggestionsOpenChange={active.onSuggestionsOpenChange}
           onVoiceConversationActiveChange={active.onVoiceConversationActiveChange}
           voiceConversation={active.voiceConversation}
+          trailingAction={active.trailingAction}
           ref={active.promptRef}
         />
       </SessionTranscriptContext.Provider>

@@ -17,6 +17,8 @@ const buildController = (
   canStopAgent: false,
   hasHeldReading: false,
   isEndpointing: false,
+  readRepliesAloud: true,
+  canReadRepliesAloud: true,
   notice: null,
   start: vi.fn(),
   exit: vi.fn(),
@@ -25,6 +27,7 @@ const buildController = (
   pause: vi.fn(),
   resume: vi.fn(),
   stopAgent: vi.fn(),
+  toggleReadRepliesAloud: vi.fn(),
   ...overrides,
 })
 
@@ -111,6 +114,34 @@ describe('VoiceConversationBar', () => {
     expect(controller.stopAgent).toHaveBeenCalledTimes(1)
   })
 
+  it('toggles reading replies aloud from the bar', async () => {
+    const user = userEvent.setup()
+    const controller = buildController({ readRepliesAloud: true })
+    renderBar(controller)
+
+    const toggle = screen.getByRole('button', { name: 'Read replies aloud' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(toggle)
+
+    expect(controller.toggleReadRepliesAloud).toHaveBeenCalledTimes(1)
+  })
+
+  it('presents the read-aloud toggle as unpressed when reading is off', () => {
+    renderBar(buildController({ readRepliesAloud: false }))
+
+    expect(screen.getByRole('button', { name: 'Read replies aloud' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('hides the read-aloud toggle when text-to-speech is not configured', () => {
+    renderBar(buildController({ canReadRepliesAloud: false }))
+
+    expect(screen.queryByRole('button', { name: 'Read replies aloud' })).toBeNull()
+  })
+
   it('shows the approval control instead of pause while the session waits for approval', async () => {
     const user = userEvent.setup()
     const onViewApproval = vi.fn()
@@ -192,16 +223,37 @@ describe('VoiceConversationBar', () => {
     renderBar(
       buildController({
         phase: 'paused',
-        label: 'Microphone access denied. Please allow microphone permissions.',
+        label: 'Microphone problem',
+        notice: 'Microphone access denied. Please allow microphone permissions.',
         hint: 'Allow microphone access, then tap to retry',
         orbLabel: 'Resume voice conversation',
       }),
     )
 
+    expect(screen.getByText('Microphone problem')).toBeInTheDocument()
     expect(
       screen.getByText('Microphone access denied. Please allow microphone permissions.'),
     ).toBeInTheDocument()
     expect(screen.getByText('Allow microphone access, then tap to retry')).toBeInTheDocument()
+  })
+
+  it('offers the edit control while paused with a failed message', async () => {
+    const user = userEvent.setup()
+    const controller = buildController({
+      phase: 'paused',
+      label: "Couldn't send your message",
+      hint: 'Tap to resend',
+      notice: "Couldn't send: network down",
+      canEditInTextBox: true,
+      orbLabel: 'Resend message',
+    })
+    renderBar(controller)
+
+    expect(screen.queryByRole('button', { name: 'Exit voice conversation' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Resend message' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit in text box' }))
+
+    expect(controller.editInTextBox).toHaveBeenCalledTimes(1)
   })
 
   it('shows the notice when there is one and keeps the reserved hint line empty', () => {

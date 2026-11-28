@@ -585,7 +585,7 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
       className={cn(
         getIconToggleButtonClassName(isAnySessionToggleActive),
         'relative flex shrink-0 items-center justify-center overflow-hidden p-0',
-        isMobile ? 'size-11' : 'size-9',
+        isMobile ? 'size-11' : 'size-10',
         gutterCardClassName,
       )}
     >
