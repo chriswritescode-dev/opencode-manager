@@ -96,6 +96,13 @@
 
 :root {
   color-scheme: dark;
+  --safe-area-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 1rem));
+}
+
+@media (width < 48rem) {
+  :root {
+    --safe-area-top: max(calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 1rem)), 0.75rem);
+  }
 }
 
 :root:not(.dark) {
@@ -373,8 +380,7 @@ body {
 }
 
 @utility pt-safe {
-  padding-top: constant(safe-area-inset-top);
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-area-top);
 }
 
 @utility pb-safe {
