@@ -6,6 +6,7 @@ import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import type { SpeakMessageOptions, TTSContextValue } from '@/contexts/tts-context'
 import type { SttEndOfSpeechReason } from '@/lib/webSpeechRecognizer'
 import type { StartRecordingOptions } from '@/hooks/useSTT'
+import { useVoiceConversationStore } from '@/stores/voiceConversationStore'
 import { useVoiceConversation } from './useVoiceConversation'
 import type { UseVoiceConversationInput, VoiceConversationCollaborators } from './useVoiceConversation'
 
@@ -183,6 +184,7 @@ describe('useVoiceConversation', () => {
       isPaused: false,
       error: null,
     })
+    useVoiceConversationStore.setState({ readRepliesAloud: true })
     sttListeners.clear()
     harness.putSessionInstruction.mockResolvedValue(undefined)
     harness.removeSessionInstruction.mockResolvedValue(undefined)
@@ -579,6 +581,72 @@ describe('useVoiceConversation', () => {
 
     expect(result.current.phase).toBe('paused')
     expect(result.current.label).toBe('Reading the reply failed')
+  })
+
+  it('marks replies as heard without speaking when read-back is turned off', async () => {
+    useVoiceConversationStore.setState({ readRepliesAloud: false })
+    const { result, rerender } = renderHook(
+      (props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators),
+      { initialProps: createProps() },
+    )
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    await endOfSpeech('pause', 'hello there')
+    await waitFor(() => expect(result.current.phase).toBe('working'))
+
+    rerender(createProps({ messages: [assistantMessage('msg_1', 'Done')] }))
+
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    expect(harness.speakMessage).not.toHaveBeenCalled()
+    expect(result.current.readRepliesAloud).toBe(false)
+    expect(harness.startRecording).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops reading and listens again when read-back is turned off mid-reply', async () => {
+    const { result, rerender } = renderHook(
+      (props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators),
+      { initialProps: createProps() },
+    )
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    await endOfSpeech('pause', 'hello there')
+    await waitFor(() => expect(result.current.phase).toBe('working'))
+
+    rerender(createProps({ messages: [assistantMessage('msg_1', 'Done')] }))
+    await waitFor(() => expect(result.current.phase).toBe('speaking'))
+
+    act(() => result.current.toggleReadRepliesAloud())
+
+    expect(harness.ttsStop).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    expect(result.current.readRepliesAloud).toBe(false)
+    expect(harness.startRecording).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps waiting for a busy agent when read-back is turned off mid-reply', async () => {
+    const { result, rerender } = renderHook(
+      (props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators),
+      { initialProps: createProps() },
+    )
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    await endOfSpeech('pause', 'hello there')
+    await waitFor(() => expect(result.current.phase).toBe('working'))
+
+    rerender(createProps({ status: 'busy', messages: [assistantMessage('msg_1', 'Working on it')] }))
+    await waitFor(() => expect(result.current.phase).toBe('speaking'))
+
+    act(() => result.current.toggleReadRepliesAloud())
+
+    expect(harness.ttsStop).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(result.current.phase).toBe('working'))
+
+    rerender(createProps({ status: 'idle', messages: [assistantMessage('msg_1', 'Working on it'), assistantMessage('msg_2', 'Done')] }))
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    expect(harness.speakMessage).toHaveBeenCalledTimes(1)
   })
 
   it('marks a reply with nothing to read as heard and listens again', async () => {

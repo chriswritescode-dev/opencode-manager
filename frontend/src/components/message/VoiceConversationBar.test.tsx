@@ -17,6 +17,8 @@ const buildController = (
   canStopAgent: false,
   hasHeldReading: false,
   isEndpointing: false,
+  readRepliesAloud: true,
+  canReadRepliesAloud: true,
   notice: null,
   start: vi.fn(),
   exit: vi.fn(),
@@ -25,6 +27,7 @@ const buildController = (
   pause: vi.fn(),
   resume: vi.fn(),
   stopAgent: vi.fn(),
+  toggleReadRepliesAloud: vi.fn(),
   ...overrides,
 })
 
@@ -109,6 +112,34 @@ describe('VoiceConversationBar', () => {
     await user.click(screen.getByRole('button', { name: 'Stop the agent' }))
 
     expect(controller.stopAgent).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles reading replies aloud from the bar', async () => {
+    const user = userEvent.setup()
+    const controller = buildController({ readRepliesAloud: true })
+    renderBar(controller)
+
+    const toggle = screen.getByRole('button', { name: 'Read replies aloud' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(toggle)
+
+    expect(controller.toggleReadRepliesAloud).toHaveBeenCalledTimes(1)
+  })
+
+  it('presents the read-aloud toggle as unpressed when reading is off', () => {
+    renderBar(buildController({ readRepliesAloud: false }))
+
+    expect(screen.getByRole('button', { name: 'Read replies aloud' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('hides the read-aloud toggle when text-to-speech is not configured', () => {
+    renderBar(buildController({ canReadRepliesAloud: false }))
+
+    expect(screen.queryByRole('button', { name: 'Read replies aloud' })).toBeNull()
   })
 
   it('shows the approval control instead of pause while the session waits for approval', async () => {

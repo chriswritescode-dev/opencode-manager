@@ -318,9 +318,9 @@ describe('PromptInput command submission', () => {
     const tokens = frame.className.split(/\s+/)
 
     expect(tokens).not.toContain('transition-all')
-    expect(tokens.some((token) => token.startsWith('backdrop-blur'))).toBe(false)
+    expect(tokens.some((token) => token.includes('backdrop-blur'))).toBe(false)
     expect(tokens.some((token) => token.startsWith('opacity-'))).toBe(false)
-    expect(tokens).toContain('before:backdrop-blur-md')
+    expect(tokens.some((token) => token.startsWith('before:bg-'))).toBe(false)
   })
 
   describe('mobile keybar', () => {

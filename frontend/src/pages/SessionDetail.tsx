@@ -726,6 +726,19 @@ export function SessionDetail() {
     promptInputRef.current?.setPromptValue(restoredPrompt)
   }, []);
 
+  const composerTrailingAction = ttsEnabled && !isMobile && !isVoiceConversationActive
+    ? !isFormSheetOpen && !hasPromptContent && !isSessionActive && latestPlayableAssistant
+      ? (
+        <FloatingTTSButton
+          messageId={latestPlayableAssistant.messageId}
+          content={latestPlayableAssistant.text}
+          isScrolledUp={showScrollButton}
+          onSpeakVisible={handleSpeakVisibleMessages}
+        />
+      )
+      : null
+    : undefined;
+
   
 
   
@@ -895,7 +908,7 @@ export function SessionDetail() {
             data-testid="prompt-overlay"
             className={cn(
               "@container/composer absolute left-0 right-0 flex justify-center",
-              isFormOpen && "top-0 flex-col items-center justify-end pointer-events-none md:pt-3",
+              isFormOpen ? "top-0 flex-col items-center justify-end pointer-events-none md:pt-3" : "border-t border-border/50 bg-background",
             )}
             style={{ bottom: inputBottomOffset }}
           >
@@ -911,14 +924,6 @@ export function SessionDetail() {
             >
               {!isFormSheetOpen && (
                 <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
-                  {ttsEnabled && !isVoiceConversationActive && !hasPromptContent && !isSessionActive && latestPlayableAssistant && (
-                    <FloatingTTSButton
-                      messageId={latestPlayableAssistant.messageId}
-                      content={latestPlayableAssistant.text}
-                      isScrolledUp={showScrollButton}
-                      onSpeakVisible={handleSpeakVisibleMessages}
-                    />
-                  )}
                   {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
                     <button
                       onMouseDown={(e) => e.preventDefault()}
@@ -939,13 +944,12 @@ export function SessionDetail() {
               {showScrollButton && !isFormSheetOpen && (
                 <button
                   type="button"
-                  aria-label="Jump to latest"
-                  title="Jump to latest"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={scrollToBottom}
-                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 size-11 rounded-full bg-card text-foreground border border-border shadow-md flex items-center justify-center transition-all duration-200 active:scale-95 hover:bg-accent"
+                  className="absolute bottom-full left-1/2 -translate-x-1/2 z-50 h-8 flex items-center gap-1.5 rounded-t-lg border border-b-0 border-border/50 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
                 >
-                  <ArrowDown className="w-5 h-5" />
+                  <ArrowDown className="w-3.5 h-3.5" />
+                  Back to latest
                 </button>
               )}
               {minimizedForm && (
@@ -991,6 +995,7 @@ export function SessionDetail() {
                     onScrollToBottom={scrollToBottom}
                     commandActions={commandActions}
                     onPromptChange={setHasPromptContent}
+                    trailingAction={composerTrailingAction}
                   />
                 </SessionTranscriptContext.Provider>
               </div>

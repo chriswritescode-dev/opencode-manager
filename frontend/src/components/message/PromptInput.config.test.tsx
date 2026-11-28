@@ -103,7 +103,7 @@ describe.each([
       expect(trigger).not.toHaveClass('bg-highlight')
       expect(trigger).toHaveClass('size-11')
     } else {
-      expect(trigger).toHaveClass('size-9')
+      expect(trigger).toHaveClass('size-10')
     }
 
     await openConfig(user)

@@ -1,4 +1,4 @@
-import { Pause, Pencil, Play, X } from 'lucide-react'
+import { Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { VoiceConversationOrb } from '@/components/message/VoiceConversationOrb'
 import { Button } from '@/components/ui/button'
@@ -7,9 +7,16 @@ import { SquareFill } from '@/components/ui/square-fill'
 import type { VoiceConversationController } from '@/hooks/useVoiceConversation'
 import { cn } from '@/lib/utils'
 
+const BAR_ICON_BUTTON_SIZE_CLASS = 'flex size-11 shrink-0 items-center justify-center p-0'
+
 const BAR_ICON_BUTTON_CLASS = cn(
   getIconToggleButtonClassName(false),
-  'flex size-11 shrink-0 items-center justify-center p-0',
+  BAR_ICON_BUTTON_SIZE_CLASS,
+)
+
+const BAR_ICON_BUTTON_ACTIVE_CLASS = cn(
+  getIconToggleButtonClassName(true),
+  BAR_ICON_BUTTON_SIZE_CLASS,
 )
 
 const RESERVED_LINE_CLASS = 'h-4 w-full truncate text-center leading-4'
@@ -17,18 +24,20 @@ const RESERVED_LINE_CLASS = 'h-4 w-full truncate text-center leading-4'
 interface BarIconButtonProps {
   label: string
   onClick: () => void
+  pressed?: boolean
   children: ReactNode
 }
 
-function BarIconButton({ label, onClick, children }: BarIconButtonProps) {
+function BarIconButton({ label, onClick, pressed, children }: BarIconButtonProps) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={BAR_ICON_BUTTON_CLASS}
+      className={pressed ? BAR_ICON_BUTTON_ACTIVE_CLASS : BAR_ICON_BUTTON_CLASS}
     >
       {children}
     </button>
@@ -55,6 +64,8 @@ export function VoiceConversationBar({
     canEditInTextBox,
     canStopAgent,
     hasHeldReading,
+    readRepliesAloud,
+    canReadRepliesAloud,
     notice,
   } = controller
 
@@ -90,6 +101,15 @@ export function VoiceConversationBar({
               <X className="size-5" />
             </BarIconButton>
           )}
+          {canReadRepliesAloud ? (
+            <BarIconButton
+              label="Read replies aloud"
+              onClick={controller.toggleReadRepliesAloud}
+              pressed={readRepliesAloud}
+            >
+              {readRepliesAloud ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
+            </BarIconButton>
+          ) : null}
           {canStopAgent ? (
             <BarIconButton label="Stop the agent" onClick={controller.stopAgent}>
               <SquareFill className="size-4" />

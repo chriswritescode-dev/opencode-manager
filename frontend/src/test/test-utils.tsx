@@ -22,6 +22,8 @@ export function createVoiceConversationControllerMock(
     canStopAgent: false,
     hasHeldReading: false,
     isEndpointing: false,
+    readRepliesAloud: true,
+    canReadRepliesAloud: true,
     notice: null,
     start: vi.fn(),
     exit: vi.fn(),
@@ -30,6 +32,7 @@ export function createVoiceConversationControllerMock(
     pause: vi.fn(),
     resume: vi.fn(),
     stopAgent: vi.fn(),
+    toggleReadRepliesAloud: vi.fn(),
     ...overrides,
   }
 }
