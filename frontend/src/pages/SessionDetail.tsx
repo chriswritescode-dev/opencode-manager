@@ -6,7 +6,6 @@ import { MessageThread } from "@/components/message/MessageThread";
 import { PromptInput, type PromptInputHandle } from "@/components/message/PromptInput";
 import { FloatingTTSButton } from '@/components/message/FloatingTTSButton'
 import { X, CornerUpLeft, GitBranch, ArrowDown, Server } from "lucide-react";
-import { SquareFill } from "@/components/ui/square-fill";
 import { Header } from "@/components/ui/header";
 import { Badge } from "@/components/ui/badge";
 import { getServerProjectPath, getSessionListPath, getSessionPath } from '@/lib/navigation'
@@ -895,7 +894,7 @@ export function SessionDetail() {
           <div
             data-testid="prompt-overlay"
             className={cn(
-              "absolute left-0 right-0 flex justify-center",
+              "@container/composer absolute left-0 right-0 flex justify-center",
               isFormOpen && "top-0 flex-col items-center justify-end pointer-events-none md:pt-3",
             )}
             style={{ bottom: inputBottomOffset }}
@@ -933,17 +932,6 @@ export function SessionDetail() {
                     >
                       <X className="w-5 h-5" />
                       <span className="text-sm font-medium hidden sm:inline">Clear</span>
-                    </button>
-                  )}
-                  {isSessionActive && (
-                    <button
-                      type="button"
-                      onClick={handleInterruptSession}
-                      title="Stop"
-                      aria-label="Stop"
-                      className="md:hidden p-3 rounded-xl transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 shadow-lg shadow-destructive/30"
-                    >
-                      <SquareFill className="w-5 h-5" />
                     </button>
                   )}
                 </div>

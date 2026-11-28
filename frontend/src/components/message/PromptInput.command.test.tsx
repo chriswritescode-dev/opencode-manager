@@ -215,17 +215,18 @@ describe('PromptInput command submission', () => {
     expect(screen.queryByText('The selected model has no variants')).not.toBeInTheDocument()
   })
 
-  it('opens the model picker through the imperative handle while the session is active', async () => {
+  it('opens the config surface in the model view through the imperative handle while the session is active', async () => {
     const ref = createRef<PromptInputHandle>()
     await renderCommandInput({ promptRef: ref, isSessionActive: true })
 
-    expect(screen.queryByText('Select model')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Model' })).not.toBeInTheDocument()
 
     act(() => {
       ref.current?.openModelPicker()
     })
 
-    expect(await screen.findByText('Select model')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Model' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /More models/ })).toBeInTheDocument()
   })
 
   it('resets bash mode through the imperative clearPrompt', async () => {

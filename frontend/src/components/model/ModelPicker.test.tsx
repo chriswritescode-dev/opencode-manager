@@ -1,17 +1,16 @@
-import { useState } from 'react'
 import type { ComponentProps } from 'react'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { buildServerDirectoryKey } from '@opencode-manager/shared/schemas'
-import { ModelQuickSelect } from './ModelQuickSelect'
+import { ModelPicker } from './ModelPicker'
 import { useModelStore, locationAgentKey } from '@/stores/modelStore'
-import { installElementScrollMetrics, installWindowSize } from '@/test/browserFakes'
+import { installElementScrollMetrics } from '@/test/browserFakes'
 import { renderWithProviders } from '@/test/render'
 import type { FetchRoute } from '@/test/fetchFake'
 
-type QuickSelectProps = ComponentProps<typeof ModelQuickSelect>
+type ModelPickerTestProps = ComponentProps<typeof ModelPicker>
 
 interface Selection {
   providerID: string
@@ -121,28 +120,10 @@ function selectionRoutes(state: QuickState): FetchRoute[] {
   ]
 }
 
-function QuickSelectHarness({
-  initial,
-  bind,
-}: {
-  initial: Partial<QuickSelectProps>
-  bind: (update: (next: Partial<QuickSelectProps>) => void) => void
-}) {
-  const [props, setProps] = useState(initial)
-  bind((next) => setProps((current) => ({ ...current, ...next })))
-  return <ModelQuickSelect {...props} open={props.open ?? true} />
-}
-
-async function renderQuickSelect(props: Partial<QuickSelectProps> = {}, state: QuickState = {}) {
+async function renderModelPicker(props: Partial<ModelPickerTestProps> = {}, state: QuickState = {}) {
   if (state.model) useModelStore.setState({ newSessionPicks: { [modelDirectoryKey]: state.model } })
-  let update: (next: Partial<QuickSelectProps>) => void = () => undefined
   const result = renderWithProviders(
-    <QuickSelectHarness
-      initial={props}
-      bind={(nextUpdate) => {
-        update = nextUpdate
-      }}
-    />,
+    <ModelPicker active onBack={() => undefined} {...props} />,
     {
       auth: false,
       theme: false,
@@ -153,14 +134,7 @@ async function renderQuickSelect(props: Partial<QuickSelectProps> = {}, state: Q
   await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/model')).toBeDefined())
   await waitFor(() => expect(result.queryClient.isFetching()).toBe(0))
 
-  return {
-    ...result,
-    update: async (next: Partial<QuickSelectProps>) => {
-      await act(async () => {
-        update(next)
-      })
-    },
-  }
+  return result
 }
 
 function selection(providerID: string, modelID: string): Selection {
@@ -190,19 +164,6 @@ function findDarkOnlyClassOffenders(root: HTMLElement) {
   )
 }
 
-async function openSelector(user: ReturnType<typeof userEvent.setup>, state: QuickState = {}) {
-  renderWithProviders(
-    <ModelQuickSelect>
-      <span>Select model</span>
-    </ModelQuickSelect>,
-    { auth: false, theme: false, toaster: false, fetchRoutes: selectionRoutes(state) },
-  )
-
-  await user.click(screen.getByText('Select model'))
-
-  return screen.findByRole('dialog', { name: 'Select model' })
-}
-
 function focusDetachedTextarea() {
   const textarea = document.createElement('textarea')
   document.body.appendChild(textarea)
@@ -210,24 +171,22 @@ function focusDetachedTextarea() {
   return textarea
 }
 
-function mobileModelList() {
+function providerModelList() {
   const lists = Array.from(document.querySelectorAll('.overflow-y-auto.px-4.pb-4'))
   const list = lists.find((element) => !element.classList.contains('pt-2'))
-  if (!list) throw new Error('No mobile model list found')
+  if (!list) throw new Error('No provider model list found')
   return list
 }
 
-function lastModelStateRequest(fetchFake: Awaited<ReturnType<typeof renderQuickSelect>>['fetchFake']) {
+function lastModelStateRequest(fetchFake: Awaited<ReturnType<typeof renderModelPicker>>['fetchFake']) {
   return fetchFake.lastRequest('POST', '/api/providers/model-state')?.body
 }
 
-describe('ModelQuickSelect theme tokens', () => {
+describe('ModelPicker theme tokens', () => {
   it('renders the quick view with theme tokens instead of dark-only classes', async () => {
-    const user = userEvent.setup()
-    const dialog = await openSelector(user)
+    const { container } = await renderModelPicker()
 
-    expect(dialog).toHaveClass('bg-popover')
-    expect(findDarkOnlyClassOffenders(dialog)).toEqual([])
+    expect(findDarkOnlyClassOffenders(container)).toEqual([])
 
     const moreModels = screen.getByRole('button', { name: /More models/ })
     expect(moreModels).toHaveClass('text-foreground')
@@ -235,52 +194,44 @@ describe('ModelQuickSelect theme tokens', () => {
 
   it('renders the provider view with theme tokens instead of dark-only classes', async () => {
     const user = userEvent.setup()
-    const dialog = await openSelector(user)
+    const { container } = await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
 
-    expect(findDarkOnlyClassOffenders(dialog)).toEqual([])
+    expect(findDarkOnlyClassOffenders(container)).toEqual([])
   })
 })
 
-describe('ModelQuickSelect controlled open', () => {
-  it('uses the controlled open prop as the source of truth', async () => {
-    const onOpenChange = vi.fn()
-    const { update } = await renderQuickSelect({ open: false, onOpenChange })
-
-    expect(screen.queryByRole('dialog', { name: 'Select model' })).not.toBeInTheDocument()
-
-    await update({ open: true })
-
-    expect(screen.getByRole('dialog', { name: 'Select model' })).toBeInTheDocument()
-  })
-
-  it('renders only the sheet without a trigger when no children are provided', async () => {
-    await renderQuickSelect({ open: true })
-
-    expect(screen.getByRole('dialog', { name: 'Select model' })).toBeInTheDocument()
-    expect(document.querySelector('[data-model-select-trigger]')).toBeNull()
-  })
-
-  it('resets the internal navigation state when the sheet is closed through the component', async () => {
+describe('ModelPicker header', () => {
+  it('returns to the config panel from the quick list back arrow', async () => {
     const user = userEvent.setup()
-    const onOpenChange = vi.fn()
-    await renderQuickSelect({ onOpenChange })
+    const onBack = vi.fn()
+    await renderModelPicker({ onBack })
+
+    await user.click(screen.getByRole('button', { name: 'Back to session config' }))
+
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('walks back from a provider to the provider list and then to the quick list', async () => {
+    const user = userEvent.setup()
+    await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
-    expect(screen.getByPlaceholderText('Search models...')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: /Anthropic 2 models/ })[0])
+    expect(screen.getAllByText('Claude Sonnet 4').length).toBeGreaterThan(0)
 
-    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Back to quick models' }))
+    expect(screen.getByRole('button', { name: /Anthropic 2 models/ })).toBeInTheDocument()
 
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    await user.click(screen.getByRole('button', { name: 'Back to quick models' }))
     expect(screen.getByRole('button', { name: /More models/ })).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Search models...')).not.toBeInTheDocument()
   })
 })
 
-describe('ModelQuickSelect quick view', () => {
+describe('ModelPicker quick view', () => {
   it('lists every valid favorite in catalog order', async () => {
-    await renderQuickSelect({}, { favorite: [selection('anthropic', 'claude-sonnet-4'), selection('openai', 'gpt-5')] })
+    await renderModelPicker({}, { favorite: [selection('anthropic', 'claude-sonnet-4'), selection('openai', 'gpt-5')] })
 
     const section = sectionFor('Favorites')
     expect(section.textContent).toContain('Claude Sonnet 4')
@@ -289,7 +240,7 @@ describe('ModelQuickSelect quick view', () => {
   })
 
   it('keeps a favorite listed when it is also the default model', async () => {
-    await renderQuickSelect(
+    await renderModelPicker(
       {},
       {
         favorite: [selection('anthropic', 'claude-sonnet-4'), selection('openai', 'gpt-5')],
@@ -303,7 +254,7 @@ describe('ModelQuickSelect quick view', () => {
   })
 
   it('lists the valid recents that are not favorites', async () => {
-    await renderQuickSelect(
+    await renderModelPicker(
       {},
       {
         favorite: [selection('anthropic', 'claude-sonnet-4')],
@@ -317,7 +268,7 @@ describe('ModelQuickSelect quick view', () => {
   })
 
   it('keeps the active model listed with its check mark', async () => {
-    await renderQuickSelect(
+    await renderModelPicker(
       {},
       {
         favorite: [selection('anthropic', 'claude-sonnet-4')],
@@ -331,7 +282,7 @@ describe('ModelQuickSelect quick view', () => {
   })
 
   it('shows the first catalog models under Models when there are no favorites or recents', async () => {
-    await renderQuickSelect()
+    await renderModelPicker()
 
     const section = sectionFor('Models')
     expect(section.textContent).toContain('Go Model One')
@@ -340,22 +291,9 @@ describe('ModelQuickSelect quick view', () => {
     expect(section.textContent).not.toContain('GPT-5')
   })
 
-  it('shows the catalog name of an active model whose provider is not in the provider sections', async () => {
-    await renderQuickSelect(
-      {},
-      {
-        providers: [...defaultProviders, { id: 'legacy', name: 'Legacy', activation: 'disabled' }],
-        models: [...defaultModels, { id: 'gpt-5-legacy', providerID: 'legacy', name: 'GPT-5 Legacy' }],
-        model: selection('legacy', 'gpt-5-legacy'),
-      },
-    )
-
-    expect(screen.getByText('GPT-5 Legacy')).toBeInTheDocument()
-  })
-
   it('writes the favorite and remove-recent changes to the server', async () => {
     const user = userEvent.setup()
-    const { fetchFake } = await renderQuickSelect(
+    const { fetchFake } = await renderModelPicker(
       {},
       {
         favorite: [selection('anthropic', 'claude-sonnet-4')],
@@ -379,10 +317,10 @@ describe('ModelQuickSelect quick view', () => {
   })
 })
 
-describe('ModelQuickSelect more models', () => {
+describe('ModelPicker more models', () => {
   it('lists providers in catalog order', async () => {
     const user = userEvent.setup()
-    await renderQuickSelect()
+    await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
 
@@ -394,7 +332,7 @@ describe('ModelQuickSelect more models', () => {
 
   it('keeps a favorite visible in its provider list and count', async () => {
     const user = userEvent.setup()
-    await renderQuickSelect({}, { favorite: [selection('openai', 'gpt-5')] })
+    await renderModelPicker({}, { favorite: [selection('openai', 'gpt-5')] })
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
 
@@ -408,7 +346,7 @@ describe('ModelQuickSelect more models', () => {
 
   it('searches into one flat list with favorites first', async () => {
     const user = userEvent.setup()
-    await renderQuickSelect({}, { favorite: [selection('openai', 'gpt-5')] })
+    await renderModelPicker({}, { favorite: [selection('openai', 'gpt-5')] })
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
     await user.type(screen.getByPlaceholderText('Search models...'), '5')
@@ -422,7 +360,7 @@ describe('ModelQuickSelect more models', () => {
 
   it('scopes the search to the selected provider', async () => {
     const user = userEvent.setup()
-    await renderQuickSelect()
+    await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
     await user.click(screen.getAllByRole('button', { name: /Anthropic 2 models/ })[0])
@@ -432,9 +370,10 @@ describe('ModelQuickSelect more models', () => {
     expect(screen.queryByText('GPT-5')).not.toBeInTheDocument()
   })
 
-  it('selects a model and records it as recent', async () => {
+  it('selects a model, records it as recent and notifies the panel', async () => {
     const user = userEvent.setup()
-    const { fetchFake } = await renderQuickSelect({}, { favorite: [selection('anthropic', 'claude-sonnet-4')] })
+    const onSelect = vi.fn()
+    const { fetchFake } = await renderModelPicker({ onSelect }, { favorite: [selection('anthropic', 'claude-sonnet-4')] })
 
     const section = sectionFor('Favorites')
     await user.click(within(section).getByRole('button', { name: /Claude Sonnet 4/ }))
@@ -442,12 +381,13 @@ describe('ModelQuickSelect more models', () => {
     expect(lastModelStateRequest(fetchFake)).toEqual({
       recent: selection('anthropic', 'claude-sonnet-4'),
     })
+    expect(onSelect).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('ModelQuickSelect keyboard navigation', () => {
+describe('ModelPicker keyboard navigation', () => {
   it('moves the active quick row with ArrowDown and selects it with Enter', async () => {
-    const { fetchFake } = await renderQuickSelect({}, { model: selection('opencode-go', 'go-1') })
+    const { fetchFake } = await renderModelPicker({}, { model: selection('opencode-go', 'go-1') })
 
     const textarea = focusDetachedTextarea()
 
@@ -460,20 +400,18 @@ describe('ModelQuickSelect keyboard navigation', () => {
   })
 
   it('clamps at the first quick row and jumps to the last with End', async () => {
-    const { fetchFake } = await renderQuickSelect({}, { model: selection('opencode-go', 'go-1') })
+    const { fetchFake } = await renderModelPicker({}, { model: selection('opencode-go', 'go-1') })
 
-    const dialog = screen.getByRole('dialog', { name: 'Select model' })
-
-    fireEvent.keyDown(dialog, { key: 'ArrowUp' })
-    fireEvent.keyDown(dialog, { key: 'Enter' })
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
     await waitFor(() =>
       expect(lastModelStateRequest(fetchFake)).toEqual({ recent: selection('opencode-go', 'go-1') }),
     )
 
     fetchFake.reset()
 
-    fireEvent.keyDown(dialog, { key: 'End' })
-    fireEvent.keyDown(dialog, { key: 'Enter' })
+    fireEvent.keyDown(document.body, { key: 'End' })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
     await waitFor(() =>
       expect(lastModelStateRequest(fetchFake)).toEqual({ recent: selection('anthropic', 'claude-sonnet-4') }),
     )
@@ -481,7 +419,7 @@ describe('ModelQuickSelect keyboard navigation', () => {
 
   it('navigates the search results with the arrow keys and Enter', async () => {
     const user = userEvent.setup()
-    const { fetchFake } = await renderQuickSelect()
+    const { fetchFake } = await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
     const searchInput = screen.getByPlaceholderText('Search models...')
@@ -496,7 +434,7 @@ describe('ModelQuickSelect keyboard navigation', () => {
   })
 
   it('does not select a model when Enter is pressed on a row button', async () => {
-    const { fetchFake } = await renderQuickSelect({}, { favorite: [selection('anthropic', 'claude-sonnet-4')] })
+    const { fetchFake } = await renderModelPicker({}, { favorite: [selection('anthropic', 'claude-sonnet-4')] })
 
     const star = screen.getByRole('button', { name: /favorites/ })
     star.focus()
@@ -506,8 +444,8 @@ describe('ModelQuickSelect keyboard navigation', () => {
     expect(lastModelStateRequest(fetchFake)).toBeUndefined()
   })
 
-  it('does not intercept arrow keys when the sheet is closed', async () => {
-    renderWithProviders(<ModelQuickSelect />, {
+  it('does not intercept arrow keys while inactive', async () => {
+    renderWithProviders(<ModelPicker active={false} onBack={() => undefined} />, {
       auth: false,
       theme: false,
       toaster: false,
@@ -519,10 +457,9 @@ describe('ModelQuickSelect keyboard navigation', () => {
     expect(fireEvent.keyDown(textarea, { key: 'ArrowDown' })).toBe(true)
   })
 
-  it('ignores keyboard navigation when the mobile provider list hides the models', async () => {
+  it('ignores keyboard navigation while the provider list hides the models', async () => {
     const user = userEvent.setup()
-    installWindowSize(500)
-    const { fetchFake } = await renderQuickSelect()
+    const { fetchFake } = await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
 
@@ -534,10 +471,9 @@ describe('ModelQuickSelect keyboard navigation', () => {
     expect(lastModelStateRequest(fetchFake)).toBeUndefined()
   })
 
-  it('navigates the provider models that are visible on mobile', async () => {
+  it('navigates the provider models after drilling into a provider', async () => {
     const user = userEvent.setup()
-    installWindowSize(500)
-    const { fetchFake } = await renderQuickSelect()
+    const { fetchFake } = await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
     await user.click(screen.getAllByRole('button', { name: /Anthropic 2 models/ })[0])
@@ -555,7 +491,7 @@ describe('ModelQuickSelect keyboard navigation', () => {
   })
 
   it('ignores keydown events while an IME composition is active', async () => {
-    const { fetchFake } = await renderQuickSelect({}, { model: selection('opencode-go', 'go-1') })
+    const { fetchFake } = await renderModelPicker({}, { model: selection('opencode-go', 'go-1') })
 
     const textarea = focusDetachedTextarea()
 
@@ -567,7 +503,7 @@ describe('ModelQuickSelect keyboard navigation', () => {
 
   it('does not select while the deferred search query is still catching up', async () => {
     const user = userEvent.setup()
-    const { fetchFake } = await renderQuickSelect()
+    const { fetchFake } = await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
 
@@ -580,16 +516,15 @@ describe('ModelQuickSelect keyboard navigation', () => {
     expect(lastModelStateRequest(fetchFake)).toBeUndefined()
   })
 
-  it('scrolls the mobile provider model list to follow the active row', async () => {
+  it('scrolls the provider model list to follow the active row', async () => {
     const user = userEvent.setup()
-    installWindowSize(500)
     const scrollFake = installElementScrollMetrics({ clientHeight: 60 })
-    await renderQuickSelect()
+    await renderModelPicker()
 
     await user.click(screen.getByRole('button', { name: /More models/ }))
     await user.click(screen.getAllByRole('button', { name: /Anthropic 2 models/ })[0])
 
-    const list = mobileModelList()
+    const list = providerModelList()
     expect(scrollFake.getScrollTop(list)).toBe(0)
 
     const textarea = focusDetachedTextarea()
@@ -599,80 +534,16 @@ describe('ModelQuickSelect keyboard navigation', () => {
   })
 })
 
-describe('ModelQuickSelect context strip', () => {
-  const session = { id: 'ses_1' }
-  const usage = { totalTokens: 12000, usagePercentage: 6, contextLimit: 200000 }
-
-  it('shows the used and limit tokens with the percentage and meter', async () => {
-    await renderQuickSelect({ session, contextUsage: usage, onCompact: vi.fn() })
-
-    const summary = screen.getByTestId('context-usage-summary')
-
-    expect(summary).toHaveTextContent('12k / 200k · 6%')
-    expect(summary).toHaveClass('text-success')
-    expect(summary).toHaveAttribute('aria-label', 'context 6% used')
-    expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '6%' })
-  })
-
-  it('tints the summary with the warning and destructive tones', async () => {
-    const { update } = await renderQuickSelect({ session, contextUsage: { ...usage, usagePercentage: 60 } })
-    expect(screen.getByTestId('context-usage-summary')).toHaveClass('text-warning')
-
-    await update({ contextUsage: { ...usage, usagePercentage: 85 } })
-    expect(screen.getByTestId('context-usage-summary')).toHaveClass('text-destructive')
-  })
-
-  it('compacts the session from the strip', async () => {
-    const user = userEvent.setup()
-    const onCompact = vi.fn()
-
-    await renderQuickSelect({ session, contextUsage: usage, onCompact })
-
-    await user.click(screen.getByRole('button', { name: 'Compact session' }))
-
-    expect(onCompact).toHaveBeenCalledTimes(1)
-  })
-
-  it('disables compaction while compacting or without a session', async () => {
-    const onCompact = vi.fn()
-    const { update } = await renderQuickSelect({ session, contextUsage: usage, isCompacting: true, onCompact })
-
-    expect(screen.getByRole('button', { name: 'Compact session' })).toBeDisabled()
-
-    await update({ session: undefined })
-
-    expect(screen.getByRole('button', { name: 'Compact session' })).toBeDisabled()
-    expect(onCompact).not.toHaveBeenCalled()
-  })
-
-  it('falls back to tokens and an empty meter without a known limit', async () => {
-    await renderQuickSelect({
-      session,
-      contextUsage: { totalTokens: 12000, usagePercentage: null, contextLimit: null },
-    })
-
-    expect(screen.getByTestId('context-usage-summary')).toHaveTextContent('12k tokens')
-    expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '0%' })
-  })
-
-  it('omits the strip without context usage', async () => {
-    await renderQuickSelect({ session })
-
-    expect(screen.queryByTestId('context-usage-strip')).not.toBeInTheDocument()
-  })
-})
-
-describe('ModelQuickSelect model descriptions', () => {
+describe('ModelPicker model descriptions', () => {
   it('formats the context limit like the context strip', async () => {
-    await renderQuickSelect({}, { model: selection('anthropic', 'claude-sonnet-4') })
+    await renderModelPicker({}, { favorite: [selection('anthropic', 'claude-sonnet-4')] })
 
-    expect(screen.getByText('Anthropic · 200k context', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText('Anthropic · 200k context')).toBeInTheDocument()
   })
 
   it('formats million-token limits without a trailing decimal', async () => {
-    await renderQuickSelect({}, { model: selection('anthropic', 'claude-opus-5-5-fast') })
+    await renderModelPicker({}, { favorite: [selection('anthropic', 'claude-opus-5-5-fast')] })
 
-    expect(screen.getByText('Anthropic · 1M context', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText('Anthropic · 1M context')).toBeInTheDocument()
   })
 })
-

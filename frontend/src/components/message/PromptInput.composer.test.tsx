@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { connectTestEventStream } from '@/test/render'
 import { promptTextarea, renderPromptInput } from '@/test/promptInput'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 
 const submitButton = () => document.querySelector('[data-submit-prompt]')
-const controlsRow = () => screen.getByTestId('composer-controls-row')
+const inputRow = () => screen.getByTestId('composer-input-row')
+const keysRow = () => screen.queryByTestId('composer-keys-row')
 const voiceMicButton = () => screen.queryByRole('button', { name: 'Start voice conversation' })
 const keyButtons = () => screen.queryAllByRole('toolbar', { name: 'Insert' })
 
@@ -23,15 +24,30 @@ function assistantUsageMessage(tokens: SessionMessageAssistant['tokens']): Sessi
 }
 
 describe('PromptInput composer layout', () => {
-  it('anchors the activity bar in the gap above the controls row', async () => {
+  it('anchors the activity bar in the gap above the input row', async () => {
     useSessionStatus.getState().setStatus('test-session', { type: 'busy' })
     await renderPromptInput()
 
     const bar = await screen.findByRole('progressbar', { name: 'Session working' })
-    expect(controlsRow()).toContainElement(bar)
-    expect(controlsRow().firstElementChild).toBe(bar)
+    expect(inputRow()).toContainElement(bar)
+    expect(inputRow().firstElementChild).toBe(bar)
     expect(bar).toHaveClass('absolute', 'bottom-full')
-    expect(promptTextarea().compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(bar.compareDocumentPosition(promptTextarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('holds only the config trigger, the input and the action buttons in the input row', async () => {
+    await renderPromptInput()
+
+    fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'hello' } })
+
+    const config = screen.getByRole('button', { name: /^Session config:/ })
+    expect(within(inputRow()).getAllByRole('button')).toEqual([config, submitButton()])
+    expect(promptTextarea().previousElementSibling).toBe(config)
+    expect(screen.queryByRole('button', { name: /^Agent:/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /permission/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /goal/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /sandbox/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /attach|upload/i })).toBeNull()
   })
 
   describe('primary action placement', () => {
@@ -53,7 +69,7 @@ describe('PromptInput composer layout', () => {
 
       expect(button.parentElement).toBe(textarea.parentElement)
       expect(textarea.nextElementSibling).toBe(button)
-      expect(button.parentElement?.contains(controlsRow())).toBe(false)
+      expect(button.parentElement).toBe(inputRow())
     })
 
     it('sends the typed prompt from the row button', async () => {
@@ -101,30 +117,29 @@ describe('PromptInput composer layout', () => {
     it.each([true, false])('keeps the model selector visible while the session is active (mobile: %s)', async (mobile) => {
       await renderPromptInput({ isSessionActive: true, mobile })
 
-      expect(await screen.findByRole('button', { name: /Claude Sonnet 4\.5/ })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
     })
   })
 
-  describe('model pill context usage', () => {
-    it('shows the percentage with its tone and the meter on the model pill', async () => {
+  describe('config trigger context usage', () => {
+    it('shows the percentage with its tone and the meter on the config trigger', async () => {
       await renderPromptInput({
         transcript: {
           messages: [assistantUsageMessage({ input: 80000, output: 4000, reasoning: 0, cache: { read: 0, write: 0 } })],
         },
       })
 
-      const pill = await screen.findByRole('button', { name: /Claude Sonnet 4\.5, context 42% used/ })
-      const usage = screen.getByTestId('model-pill-context-usage')
+      const trigger = await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5, context 42% used/ })
+      const meter = screen.getByTestId('context-usage-meter')
 
-      expect(pill).toContainElement(usage)
-      expect(usage).toHaveTextContent('42%')
-      expect(usage).toHaveClass('text-success')
+      expect(trigger).toContainElement(meter)
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '42%' })
+      expect(screen.getByTestId('context-usage-meter-fill')).toHaveClass('bg-success')
     })
 
     it.each([
-      [100000, 'text-warning', '50%'],
-      [176000, 'text-destructive', '88%'],
+      [100000, 'bg-warning', 'context 50% used'],
+      [176000, 'bg-destructive', 'context 88% used'],
     ])('tints the usage from %i total tokens', async (totalTokens, tone, label) => {
       await renderPromptInput({
         transcript: {
@@ -132,9 +147,8 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      const usage = await screen.findByTestId('model-pill-context-usage')
-      expect(usage).toHaveClass(tone)
-      expect(usage).toHaveTextContent(label)
+      expect(await screen.findByRole('button', { name: new RegExp(`^Session config: .*${label}`) })).toBeInTheDocument()
+      expect(screen.getByTestId('context-usage-meter-fill')).toHaveClass(tone)
     })
 
     it('caps the meter at full width when usage exceeds the context window', async () => {
@@ -144,7 +158,7 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      await screen.findByTestId('model-pill-context-usage')
+      await screen.findByRole('button', { name: /^Session config: .*context 130% used/ })
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '100%' })
     })
 
@@ -156,7 +170,7 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      expect(await screen.findByTestId('model-pill-context-usage')).toHaveTextContent('12k')
+      expect(await screen.findByRole('button', { name: /^Session config: .*context 12k tokens used/ })).toBeInTheDocument()
       expect(screen.getByTestId('context-usage-meter-fill')).toHaveStyle({ width: '0%' })
     })
 
@@ -171,82 +185,80 @@ describe('PromptInput composer layout', () => {
         },
       })
 
-      const usage = await screen.findByTestId('model-pill-context-usage')
-      expect(usage).toHaveTextContent('42%')
+      expect(await screen.findByRole('button', { name: /^Session config: .*context 42% used/ })).toBeInTheDocument()
     })
 
     it('hides the usage without context data', async () => {
       await renderPromptInput()
 
-      expect(await screen.findByRole('button', { name: 'Claude Sonnet 4.5' })).toBeInTheDocument()
-      expect(screen.queryByTestId('model-pill-context-usage')).not.toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
       expect(screen.queryByTestId('context-usage-meter')).not.toBeInTheDocument()
     })
   })
 
   describe('mobile key bar', () => {
-    it('replaces the agent and model selectors with keys in the controls row while focused', async () => {
+    it('mounts the key bar below the input row while focused and keeps the config trigger', async () => {
       await renderPromptInput({ mobile: true })
 
       expect(await screen.findByPlaceholderText('Send a message...')).toBeInTheDocument()
       expect(keyButtons()).toHaveLength(0)
-      expect(screen.getByRole('button', { name: /Claude Sonnet 4\.5/ })).toBeInTheDocument()
+      expect(keysRow()).toBeNull()
+      const config = screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })
+      expect(inputRow()).toContainElement(config)
 
       fireEvent.focus(promptTextarea())
 
       expect(keyButtons()).toHaveLength(1)
-      expect(controlsRow().firstElementChild).toContainElement(keyButtons()[0])
+      expect(keysRow()).toContainElement(keyButtons()[0])
+      expect(inputRow()).not.toContainElement(keyButtons()[0])
       expect(screen.getByRole('button', { name: 'cmd /' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'mention @' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'bash !' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Claude Sonnet 4\.5/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBe(config)
     })
 
-    it('restores the agent and model selectors after the prompt blurs', async () => {
+    it('removes the key bar after the prompt blurs', async () => {
       await renderPromptInput({ mobile: true })
 
       fireEvent.focus(await screen.findByPlaceholderText('Send a message...'))
-      expect(screen.queryByRole('button', { name: /Claude Sonnet 4\.5/ })).not.toBeInTheDocument()
+      expect(keyButtons()).toHaveLength(1)
 
       fireEvent.blur(promptTextarea())
 
-      await waitFor(() => {
-        expect(screen.queryByRole('toolbar', { name: 'Insert' })).not.toBeInTheDocument()
-      })
-      expect(screen.getByRole('button', { name: /Claude Sonnet 4\.5/ })).toBeInTheDocument()
+      await waitFor(() => expect(keysRow()).toBeNull())
+      expect(screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
     })
 
-    it('keeps the composer tools button at the bottom of the transcript', async () => {
+    it('keeps the session config button at the bottom of the transcript', async () => {
       await renderPromptInput({ mobile: true })
 
-      expect(await screen.findByRole('button', { name: 'Composer options' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: /^Session config/ })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Scroll to bottom' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
     })
 
-    it('keeps the voice button and composer tools on the right side of the controls row', async () => {
+    it('keeps the voice button and the session config in the input row', async () => {
       await renderPromptInput({ mobile: true })
 
-      fireEvent.focus(await screen.findByPlaceholderText('Send a message...'))
+      await screen.findByPlaceholderText('Send a message...')
+      const config = screen.getByRole('button', { name: /^Session config/ })
 
-      const actions = controlsRow().lastElementChild
-      if (!(actions instanceof HTMLElement)) throw new Error('actions row is missing')
-      expect(actions).toContainElement(voiceMicButton())
-      expect(actions).toContainElement(screen.getByRole('button', { name: 'Composer options' }))
+      expect(within(inputRow()).getAllByRole('button')).toEqual([config, voiceMicButton()])
     })
   })
 
   describe('mobile voice button', () => {
-    it('renders the mobile mic alongside Send when the prompt has content', async () => {
+    it('replaces the mic with Send once the prompt has content', async () => {
       await renderPromptInput({ mobile: true })
 
-      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'hello' } })
+      await screen.findByPlaceholderText('Send a message...')
+      expect(voiceMicButton()).not.toBeNull()
+
+      fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
 
       expect(submitButton()).not.toBeNull()
-      expect(voiceMicButton()).not.toBeNull()
-      const actions = controlsRow().lastElementChild
-      if (!(actions instanceof HTMLElement)) throw new Error('actions row is missing')
-      expect(actions).toContainElement(voiceMicButton())
+      expect(voiceMicButton()).toBeNull()
+      expect(inputRow()).toContainElement(submitButton())
     })
 
     it('hides the mic while a permission is pending', async () => {
@@ -265,6 +277,34 @@ describe('PromptInput composer layout', () => {
 
       expect(await screen.findByTitle('View pending permission')).toBeInTheDocument()
       expect(voiceMicButton()).toBeNull()
+    })
+  })
+
+  describe('stop action', () => {
+    it.each([true, false])('shows Stop in the input row while a turn runs and hides the mic (mobile: %s)', async (mobile) => {
+      const { rerenderWith } = await renderPromptInput({ mobile, isSessionActive: true })
+
+      await screen.findByPlaceholderText('Send a message...')
+      const stop = screen.getByTitle('Stop')
+      expect(inputRow()).toContainElement(stop)
+      expect(voiceMicButton()).toBeNull()
+      if (mobile) {
+        expect(stop).toHaveClass('min-h-11', 'min-w-11')
+      }
+
+      await rerenderWith({ isSessionActive: false })
+
+      expect(screen.queryByTitle('Stop')).toBeNull()
+      expect(voiceMicButton()).not.toBeNull()
+    })
+
+    it('keeps Stop next to Queue while the prompt has text during a turn', async () => {
+      await renderPromptInput({ isSessionActive: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'follow-up' } })
+
+      const queue = screen.getByTitle('Queue message')
+      expect(queue.nextElementSibling).toBe(screen.getByTitle('Stop'))
     })
   })
 
