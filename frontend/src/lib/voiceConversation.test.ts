@@ -87,6 +87,7 @@ function labelInput(
     error: null,
     failureSource: null,
     isStartingCapture: false,
+    canResend: false,
     ...overrides,
   }
 }
@@ -201,6 +202,47 @@ describe('reduceVoiceConversation', () => {
         pauseReason: 'error',
         error: 'not delivered',
         failureSource: 'send',
+      })
+    })
+  })
+
+  describe('resend', () => {
+    it('returns to sending with a cleared failure when the session is idle', () => {
+      const state = conversation({
+        phase: 'paused',
+        pauseReason: 'error',
+        error: 'network down',
+        failureSource: 'send',
+        baselineId: 'b2',
+      })
+      expect(
+        reduceVoiceConversation(state, { type: 'resend', busy: false, baselineId: 'b3' }),
+      ).toEqual({
+        ...state,
+        phase: 'sending',
+        pauseReason: null,
+        error: null,
+        failureSource: null,
+      })
+    })
+
+    it('returns to working with the new baseline when the session is busy', () => {
+      const state = conversation({
+        phase: 'paused',
+        pauseReason: 'error',
+        error: 'network down',
+        failureSource: 'send',
+      })
+      expect(
+        reduceVoiceConversation(state, { type: 'resend', busy: true, baselineId: 'b3' }),
+      ).toEqual({
+        ...state,
+        phase: 'working',
+        sawBusy: true,
+        baselineId: 'b3',
+        pauseReason: null,
+        error: null,
+        failureSource: null,
       })
     })
   })
@@ -463,6 +505,16 @@ describe('reduceVoiceConversation', () => {
     ],
     ['resume-speech while listening', conversation({ phase: 'listening' }), { type: 'resume-speech' }],
     ['resume-speech while speaking', conversation({ phase: 'speaking' }), { type: 'resume-speech' }],
+    [
+      'resend while listening',
+      conversation({ phase: 'listening' }),
+      { type: 'resend', busy: false, baselineId: null },
+    ],
+    [
+      'resend while working',
+      conversation({ phase: 'working' }),
+      { type: 'resend', busy: true, baselineId: null },
+    ],
   ])('ignores %s and returns the same state object', (_description, state, event) => {
     expect(reduceVoiceConversation(state, event)).toBe(state)
   })
@@ -716,7 +768,42 @@ describe('voiceConversationLabel', () => {
         error: 'Microphone access denied. Please allow microphone permissions.',
         failureSource: 'capture',
       },
-      'Microphone access denied. Please allow microphone permissions.',
+      'Microphone problem',
+    ],
+    [
+      'paused after a capture failure without a reason',
+      { phase: 'paused', pauseReason: 'error', failureSource: 'capture' },
+      'Microphone problem',
+    ],
+    [
+      'paused after a send failure with a reason',
+      {
+        phase: 'paused',
+        pauseReason: 'error',
+        error: 'network down',
+        failureSource: 'send',
+      },
+      "Couldn't send your message",
+    ],
+    [
+      'paused after a playback failure with a reason',
+      {
+        phase: 'paused',
+        pauseReason: 'error',
+        error: 'Audio playback was blocked by the browser',
+        failureSource: 'playback',
+      },
+      "Couldn't read the reply",
+    ],
+    [
+      'paused after a transcription failure',
+      {
+        phase: 'paused',
+        pauseReason: 'error',
+        error: 'STT API returned invalid response',
+        failureSource: 'transcription',
+      },
+      "Transcription isn't working",
     ],
     [
       'paused after a failure with a blank reason',
@@ -784,9 +871,19 @@ describe('voiceConversationHint', () => {
       'Tap to retry',
     ],
     [
+      'paused after a send failure with the text kept',
+      { phase: 'paused', pauseReason: 'error', failureSource: 'send', canResend: true },
+      'Tap to resend',
+    ],
+    [
       'paused after a playback failure',
       { phase: 'paused', pauseReason: 'error', failureSource: 'playback' },
       'Tap to retry',
+    ],
+    [
+      'paused after a transcription failure',
+      { phase: 'paused', pauseReason: 'error', failureSource: 'transcription' },
+      'Tap to try again',
     ],
     ['paused by the user', { phase: 'paused', pauseReason: 'user' }, 'Tap to talk'],
     [
