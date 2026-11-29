@@ -130,6 +130,16 @@ describe('parseOpenCodeConnectLink', () => {
     })
   })
 
+  it('caps a long QR payload name to the create request maximum', () => {
+    const payload = JSON.stringify({
+      code: 'abc',
+      urls: ['https://abc.def.opentunnel.xyz'],
+      name: 'n'.repeat(150),
+    })
+
+    expect(parseOpenCodeConnectLink(payload)?.name).toBe('n'.repeat(100))
+  })
+
   it.each([
     ['no urls', JSON.stringify({ code: 'abc', urls: [] })],
     ['a non-string url', JSON.stringify({ code: 'abc', urls: [42] })],

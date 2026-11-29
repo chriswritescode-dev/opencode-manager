@@ -599,6 +599,44 @@ describe('OpenCodeServerRegistry', () => {
       expect(fetchFn).not.toHaveBeenCalled()
     })
 
+    it('does not overwrite a password changed while the renewal request is in flight', async () => {
+      const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+
+      fetchFn.mockImplementation(async (url) => {
+        if (String(url).endsWith('/api/pair')) return jsonResponse({ code: 'renew-code', expires_in: 300 })
+        await registry.update(server.id, { password: 'changed-while-renewing' })
+        return jsonResponse({ token: renewedToken })
+      })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('changed-while-renewing')
+    })
+
+    it('warns and does not renew an already-expired pairing token', async () => {
+      const originalToken = pairingToken(Date.now() - DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(originalToken)
+      expect(fetchFn).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledWith(
+        `The pairing token for OpenCode server ${server.id} has expired; pair the server again`,
+      )
+      warn.mockRestore()
+    })
+
     it('keeps the current token and does not throw when renewal fails', async () => {
       const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
       const server = await createServer({

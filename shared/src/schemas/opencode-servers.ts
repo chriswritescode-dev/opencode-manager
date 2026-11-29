@@ -166,8 +166,9 @@ function parseConnectUrl(text: string): OpenCodeConnectLink | null {
 
 export function parseOpenCodeConnectLink(text: string): OpenCodeConnectLink | null {
   const trimmed = text.trim();
-  if (trimmed.startsWith("{")) return parseConnectPayload(trimmed);
-  return parseConnectUrl(trimmed);
+  const link = trimmed.startsWith("{") ? parseConnectPayload(trimmed) : parseConnectUrl(trimmed);
+  if (link === null) return null;
+  return { ...link, name: link.name.slice(0, 100) };
 }
 
 export function buildManagerAppLink(link: ManagerAppLink): string {
