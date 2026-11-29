@@ -8,7 +8,7 @@ import { readJson } from '../../test/helpers/read-json'
 import { createOAuthRoutes } from './oauth'
 import { createStubOpenCodeClient } from '../../test/helpers/stub-opencode-client'
 import { FetchOpenCodeClient } from '../services/opencode/client'
-import { resolveOpenCode2Binary, startOpenCodeServe } from '../../test/helpers/opencode-binary'
+import { resolveOpenCode2Binary, startOpenCodeServe, waitForOpenCodePluginsLoaded } from '../../test/helpers/opencode-binary'
 import { buildOpenCodeBasicAuth, ClientError } from '@opencode-manager/shared/opencode'
 import type { IntegrationInfo, IntegrationMethod } from '@opencode-manager/shared/opencode'
 import type { OpenCodeClient } from '../services/opencode/client'
@@ -370,6 +370,7 @@ describe.skipIf(!openCodeBinary)('oauth routes against a real OpenCode 2 server'
       })
       const app = new Hono()
       app.route('/oauth', createOAuthRoutes(client))
+      await waitForOpenCodePluginsLoaded(client)
 
       const methodsResponse = await app.request('/oauth/auth-methods')
       expect(methodsResponse.status).toBe(200)
