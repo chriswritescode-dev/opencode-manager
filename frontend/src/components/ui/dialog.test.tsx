@@ -95,7 +95,7 @@ describe('DialogContent', () => {
         </Dialog>,
       )
       const content = screen.getByTestId('dialog-content')
-      expect(content).toHaveStyle({ paddingTop: 'env(safe-area-inset-top, 0px)' })
+      expect(content).toHaveStyle({ paddingTop: 'var(--safe-area-top)' })
       expect(content).toHaveClass('inset-0')
     },
   )

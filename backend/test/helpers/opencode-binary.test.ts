@@ -4,10 +4,10 @@ import { mkdtemp, rm } from 'fs/promises'
 import { vi } from 'vitest'
 import os from 'os'
 import path from 'path'
-import { OPENCODE_SERVER_USERNAME } from '@opencode-manager/shared/opencode'
+import { OPENCODE_PINNED_VERSION, OPENCODE_SERVER_USERNAME } from '@opencode-manager/shared/opencode'
 import { openCodeBinaryCandidates, resolveOpenCode2Binary, startOpenCodeServe, type ServeSpawn } from './opencode-binary'
 
-const SUPPORTED_VERSION = '2.3.0'
+const SUPPORTED_VERSION = OPENCODE_PINNED_VERSION
 const PATH_CANDIDATE = 'opencode'
 const ABSOLUTE_CANDIDATES = ['/usr/local/bin/opencode', '/opt/opencode/bin/opencode']
 
