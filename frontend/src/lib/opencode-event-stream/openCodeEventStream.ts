@@ -226,16 +226,13 @@ export class OpenCodeEventStream {
   }
 
   private buildUrl(): string {
-    const url = new URL('/api/sse/stream', window.location.origin)
-    const directories = Array.from(this.directoryRefCounts.keys())
-    if (directories.length > 0) {
-      url.searchParams.set('directories', directories.join(','))
-    }
-    return url.toString()
+    return new URL('/api/sse/stream', window.location.origin).toString()
   }
 
   private connect(): void {
     if (this.connection) return
+
+    this.pendingDirectories = new Set(this.directoryRefCounts.keys())
 
     this.connection = this.transport.open(this.buildUrl(), {
       onOpen: () => this.handleOpen(),
@@ -360,7 +357,6 @@ export class OpenCodeEventStream {
     this.upstreamConnectedCount = null
     this.upstreamTotalCount = null
     this.lastEventAt = null
-    this.pendingDirectories = new Set(this.directoryRefCounts.keys())
     this.notifyStatusChange(false)
     this.notifyHealth()
   }
