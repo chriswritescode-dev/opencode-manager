@@ -46,8 +46,7 @@ Attachment works with OpenCode Manager >= 0.19.0. The sync worktree targeting of
 `ocm push` / `ocm pull` and `/ocm-move` worktree moves need ocm 0.4.0+ and
 OpenCode Manager 1.0.0+; an older CLI is told to upgrade, and an older Manager is
 reported as needing an upgrade (push and pull fall back to the main checkout
-instead). `ocm link` needs ocm 0.4.1+ and OpenCode Manager 1.1.0+ to pair the
-linked server.
+instead).
 
 ## Install
 
@@ -117,8 +116,6 @@ ocm use <repoId|name>
 ocm push [repoId] [--force] [--create] [--yes] [--full]
 ocm pull [repoId] [--force] [--full]
 ocm install [--dir <path>] [--force] [--no-link]
-ocm link [--url <url>] [--password <pw>] [--username <name>] [--name <name>]
-         [--pair-host <host>] [--pair-port <port>] [--ttl <seconds>] [--no-qr]
 ocm logout
 ocm --version
 ocm --help
@@ -177,57 +174,12 @@ repos matching the current project (the command fails clearly otherwise), and
 any ambiguity message lists each match with its id, kind (repo or worktree),
 branch, and path. The default attach reports the same details.
 
-## Link a raw OpenCode server
+## Pair an OpenCode server
 
-Run `ocm link` on a machine that hosts a bare `opencode serve` to pair it with
-OpenCode Manager without copying the password by hand:
-
-```bash
-ocm link
-```
-
-It prints a terminal QR code and an `ocm://link` URL. Scanning or pasting that
-into the Manager adds the server with its name, base URL, username, and
-password.
-
-It auto-detects the OpenCode background service (`opencode serve --service`).
-The service registration in `$XDG_STATE_HOME/opencode/service.json` (default
-`~/.local/state/opencode/service.json`) is read first, then the `opencode
-service` config in `$XDG_CONFIG_HOME/opencode/service.json` (default
-`~/.config/opencode/service.json`), which provides the hostname (default
-`127.0.0.1`) and port (default `49374`, or `45278` on Windows). A wildcard host
-such as `0.0.0.0` is replaced with this machine's LAN IPv4 address, and the
-service password is used when none is passed. A service bound to loopback
-produces a warning because a remote Manager cannot reach it; run `opencode
-service set hostname 0.0.0.0` to expose it.
-
-An explicit `--url` or `$OPENCODE_SERVER_URL` skips service detection, so the
-detected service password is not reused; pass `--password` or set
-`$OPENCODE_SERVER_PASSWORD` in that case.
-
-| Flag | Default |
-|---|---|
-| `--url <url>` | `$OPENCODE_SERVER_URL`, else the detected OpenCode service URL, else `http://<first non-internal IPv4>:4096`; an explicit value skips service detection |
-| `--password <pw>` | `$OPENCODE_SERVER_PASSWORD`, else the detected OpenCode service password; an explicit URL needs one of the first two |
-| `--username <name>` | `$OPENCODE_SERVER_USERNAME`, else `opencode` |
-| `--name <name>` | the machine hostname |
-| `--pair-host <host>` | the host of `--url` |
-| `--pair-port <port>` | `0` (ephemeral) |
-| `--ttl <seconds>` | `300` |
-| `--no-qr` | off; print only the link |
-
-Before showing the code it calls `GET <url>/api/info` with Basic auth and warns
-when the server is unreachable; a `401` stops the command. The command then
-listens on `0.0.0.0` for one `POST /redeem`. The pairing code never crosses the
-network: the Manager sends a random nonce and an HMAC-SHA256 proof of the code,
-and the listener answers with the credentials encrypted with AES-256-GCM under a
-key derived from the code and the nonce (HKDF-SHA256). It then prints `Linked`
-and exits. A malformed request returns `400`, a wrong proof returns `401`, and
-the third failure ends the command; the TTL ends it with `Pairing code expired`.
-Links use version `v=2`; the Manager rejects older links with a message to
-update. The pairing listener and the OpenCode server itself still use plain HTTP
-unless you put them behind TLS, so use HTTPS or a private network for the
-server traffic.
+Run `opencode pair --remote` on the server (or `opencode pair` on the same
+network), then scan its QR code or paste the printed link in Manager → Settings
+→ Servers → Add server. Pairing links sign the Manager in for 30 days and are
+renewed automatically while the server stays reachable.
 
 ## OpenCode TUI plugin
 

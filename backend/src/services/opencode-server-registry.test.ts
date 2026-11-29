@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from 'bun:sqlite'
 import { z } from 'zod'
 import type { OpenCodeServer } from '@opencode-manager/shared/schemas'
-import { encryptOpenCodePairingCredentials, verifyOpenCodePairingProof } from '@opencode-manager/shared/opencode'
 import type { JsonValue } from '@opencode-manager/shared/utils'
 import { selectRow } from '../db/rows'
 import { decryptSecret } from '../utils/crypto'
+import { logger } from '../utils/logger'
 import {
   OpenCodeServerCredentialsRequiredError,
   OpenCodeServerError,
@@ -19,10 +19,7 @@ import { createTestDatabase } from '../../test/helpers/test-database'
 import { createStubOpenCodeClient } from '../../test/helpers/stub-opencode-client'
 import { createFetchStub, type FetchStub } from '../../test/helpers/fetch-stub'
 
-const PAIR_URL = 'https://remote.example.com/pair'
-const PAIR_CODE = '0123456789abcdef'
-
-const PairingRequestSchema = z.object({ nonce: z.string(), proof: z.string() })
+const DAY_MS = 24 * 60 * 60 * 1000
 const SecretValueRowSchema = z.object({ value: z.string() })
 
 function jsonResponse(body: JsonValue, status = 200): Response {
@@ -33,8 +30,8 @@ function readStoredSecret(db: Database, serverId: string): { value: string } | n
   return selectRow(db, SecretValueRowSchema, 'SELECT value FROM app_secrets WHERE key = ?', `opencode_server:${serverId}:password`)
 }
 
-function readPairingRequest(init: RequestInit | undefined): z.infer<typeof PairingRequestSchema> {
-  return PairingRequestSchema.parse(JSON.parse(String(init?.body)))
+function pairingToken(expiresAtMs: number): string {
+  return `${Math.floor(expiresAtMs / 1000)}.${'a'.repeat(43)}`
 }
 
 async function captureServerError(promise: Promise<unknown>): Promise<OpenCodeServerError> {
@@ -45,13 +42,6 @@ async function captureServerError(promise: Promise<unknown>): Promise<OpenCodeSe
     throw error
   }
   throw new Error('Expected the promise to reject with an OpenCodeServerError')
-}
-
-function flipLastByte(value: string): string {
-  const bytes = Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
-  const last = bytes.length - 1
-  bytes[last] = (bytes[last] ?? 0) ^ 0x01
-  return bytes.toString('base64url')
 }
 
 describe('OpenCodeServerRegistry', () => {
@@ -107,53 +97,33 @@ describe('OpenCodeServerRegistry', () => {
       expect(readStoredSecret(db, server.id)).toBeNull()
     })
 
-    it('redeems a pairing code and stores the returned credentials', async () => {
-      const requests: Array<z.infer<typeof PairingRequestSchema>> = []
-      fetchFn.mockImplementationOnce(async (_url, init) => {
-        const body = readPairingRequest(init)
-        requests.push(body)
-        return jsonResponse({ ...await encryptOpenCodePairingCredentials({
-          code: PAIR_CODE,
-          nonce: body.nonce,
-          credentials: { username: 'alice', password: 'paired-pass' },
-        }) })
-      })
+    it('redeems a native pairing link and stores the session token', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'session-token' }))
 
       const server = await createServer({
-        name: 'Paired',
-        baseUrl: 'https://remote.example.com',
+        name: 'Tunnel',
+        baseUrl: 'https://abc.def.opentunnel.xyz/',
         username: 'ignored',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
+        pairing: { connectCode: 'AbC_12-x' },
       })
 
-      expect(server.username).toBe('alice')
+      expect(server.username).toBe('opencode')
       expect(server.hasPassword).toBe(true)
-      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('paired-pass')
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('session-token')
 
       const [url, init] = fetchFn.mock.calls[0]!
-      expect(url).toBe(PAIR_URL)
-      expect(init?.method).toBe('POST')
-      expect(requests).toHaveLength(1)
-      expect(Object.keys(requests[0]!).sort()).toEqual(['nonce', 'proof'])
-      expect(String(init?.body)).not.toContain(PAIR_CODE)
-      await expect(verifyOpenCodePairingProof(PAIR_CODE, requests[0]!.nonce, requests[0]!.proof)).resolves.toBe(true)
+      expect(url).toBe('https://abc.def.opentunnel.xyz/auth/connect/AbC_12-x')
+      expect(init?.method).toBeUndefined()
+      expect(new Headers(init?.headers).get('accept')).toBe('application/json')
     })
 
-    it('rejects a tampered encrypted payload', async () => {
-      fetchFn.mockImplementationOnce(async (_url, init) => {
-        const { nonce } = readPairingRequest(init)
-        const encrypted = await encryptOpenCodePairingCredentials({
-          code: PAIR_CODE,
-          nonce,
-          credentials: { username: 'alice', password: 'paired-pass' },
-        })
-        return jsonResponse({ ...encrypted, ciphertext: flipLastByte(encrypted.ciphertext) })
-      })
+    it('fails with a pairing error when the native pairing endpoint rejects the code', async () => {
+      fetchFn.mockResolvedValueOnce(new Response(null, { status: 401 }))
 
       const error = await captureServerError(createServer({
-        name: 'Paired',
-        baseUrl: 'https://remote.example.com',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
+        name: 'Tunnel',
+        baseUrl: 'https://abc.def.opentunnel.xyz',
+        pairing: { connectCode: 'AbC_12-x' },
       }))
 
       expect(error).toBeInstanceOf(OpenCodeServerPairingError)
@@ -161,65 +131,30 @@ describe('OpenCodeServerRegistry', () => {
       expect(registry.list()).toEqual([])
     })
 
-    it('rejects a response without an encrypted payload', async () => {
-      fetchFn.mockResolvedValueOnce(jsonResponse({ username: 'alice', password: 'paired-pass' }))
+    it('fails with a pairing error when the native pairing response has no token', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: '' }))
 
       const error = await captureServerError(createServer({
-        name: 'Paired',
-        baseUrl: 'https://remote.example.com',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
+        name: 'Tunnel',
+        baseUrl: 'https://abc.def.opentunnel.xyz',
+        pairing: { connectCode: 'AbC_12-x' },
       }))
 
       expect(error).toBeInstanceOf(OpenCodeServerPairingError)
       expect(registry.list()).toEqual([])
     })
 
-    it('rejects decrypted credentials with an empty username', async () => {
-      fetchFn.mockImplementationOnce(async (_url, init) => {
-        const { nonce } = readPairingRequest(init)
-        return jsonResponse({ ...await encryptOpenCodePairingCredentials({
-          code: PAIR_CODE,
-          nonce,
-          credentials: { username: '', password: 'paired-pass' },
-        }) })
-      })
-
-      const error = await captureServerError(createServer({
-        name: 'Paired',
-        baseUrl: 'https://remote.example.com',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
-      }))
-
-      expect(error).toBeInstanceOf(OpenCodeServerPairingError)
-      expect(registry.list()).toEqual([])
-    })
-
-    it('fails with a pairing error when the pairing endpoint rejects the code', async () => {
-      fetchFn.mockResolvedValueOnce(new Response(null, { status: 403 }))
-
-      await expect(
-        createServer({
-          name: 'Paired',
-          baseUrl: 'https://remote.example.com',
-          pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
-        }),
-      ).rejects.toMatchObject({ status: 502 })
-
-      expect(registry.list()).toEqual([])
-      expect(fetchFn).toHaveBeenCalledTimes(1)
-    })
-
-    it('fails with a pairing error when the pairing endpoint is unreachable', async () => {
+    it('fails with a pairing error when the native pairing endpoint is unreachable', async () => {
       fetchFn.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
 
       const error = await captureServerError(createServer({
-        name: 'Paired',
-        baseUrl: 'https://remote.example.com',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
+        name: 'Tunnel',
+        baseUrl: 'https://abc.def.opentunnel.xyz',
+        pairing: { connectCode: 'AbC_12-x' },
       }))
 
       expect(error).toBeInstanceOf(OpenCodeServerPairingError)
-      expect(error.message).not.toContain(PAIR_CODE)
+      expect(error.message).toBe('Could not reach the pairing endpoint')
     })
   })
 
@@ -331,14 +266,7 @@ describe('OpenCodeServerRegistry', () => {
     })
 
     it('allows an origin change with pairing credentials', async () => {
-      fetchFn.mockImplementationOnce(async (_url, init) => {
-        const { nonce } = readPairingRequest(init)
-        return jsonResponse({ ...await encryptOpenCodePairingCredentials({
-          code: PAIR_CODE,
-          nonce,
-          credentials: { username: 'alice', password: 'paired-pass' },
-        }) })
-      })
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'paired-pass' }))
       const server = await createServer({
         name: 'Studio',
         baseUrl: 'https://studio.example.com',
@@ -347,12 +275,28 @@ describe('OpenCodeServerRegistry', () => {
 
       const updated = await registry.update(server.id, {
         baseUrl: 'https://other-host.example.com',
-        pairing: { pairUrl: PAIR_URL, code: PAIR_CODE },
+        pairing: { connectCode: 'AbC_12-x' },
       })
 
       expect(updated.baseUrl).toBe('https://other-host.example.com')
-      expect(updated.username).toBe('alice')
+      expect(updated.username).toBe('opencode')
       expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('paired-pass')
+      expect(fetchFn.mock.calls[0]?.[0]).toBe('https://other-host.example.com/auth/connect/AbC_12-x')
+    })
+
+    it('redeems a native pairing link against the stored base URL', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'session-token' }))
+      const server = await createServer({
+        name: 'Studio',
+        baseUrl: 'https://studio.example.com',
+        password: 'super-secret',
+      })
+
+      const updated = await registry.update(server.id, { pairing: { connectCode: 'abc' } })
+
+      expect(updated.username).toBe('opencode')
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('session-token')
+      expect(fetchFn.mock.calls[0]?.[0]).toBe('https://studio.example.com/auth/connect/abc')
     })
   })
 
@@ -579,6 +523,98 @@ describe('OpenCodeServerRegistry', () => {
 
     it('throws a not-found error for an unknown server id', async () => {
       await expect(registry.test({ serverId: 'srv_missing' })).rejects.toBeInstanceOf(OpenCodeServerNotFoundError)
+    })
+  })
+
+  describe('renewExpiringPairingTokens', () => {
+    const renewedToken = pairingToken(Date.now() + 30 * DAY_MS)
+
+    it('renews a pairing token that expires within seven days', async () => {
+      const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+
+      const requests: Array<{ url: string; init: RequestInit | undefined }> = []
+      fetchFn.mockImplementation(async (url, init) => {
+        requests.push({ url: String(url), init })
+        if (String(url).endsWith('/api/pair')) return jsonResponse({ code: 'renew-code', expires_in: 300 })
+        return jsonResponse({ token: renewedToken })
+      })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(renewedToken)
+      expect(requests.map((request) => request.url)).toEqual([
+        'https://studio.example.com/api/pair',
+        'https://studio.example.com/auth/connect/renew-code',
+      ])
+      expect(requests[0]!.init?.method).toBe('POST')
+      expect(new Headers(requests[0]!.init?.headers).get('authorization')).toBe(
+        `Basic ${btoa(`opencode:${originalToken}`)}`,
+      )
+    })
+
+    it('leaves a token that expires beyond the renewal window unchanged', async () => {
+      const originalToken = pairingToken(Date.now() + 20 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(originalToken)
+      expect(fetchFn).not.toHaveBeenCalled()
+    })
+
+    it('never renews a plain password', async () => {
+      const server = await createServer({
+        name: 'Studio',
+        baseUrl: 'https://studio.example.com',
+        password: 'super-secret',
+      })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('super-secret')
+      expect(fetchFn).not.toHaveBeenCalled()
+    })
+
+    it('skips disabled servers', async () => {
+      const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+      await registry.update(server.id, { enabled: false })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(originalToken)
+      expect(fetchFn).not.toHaveBeenCalled()
+    })
+
+    it('keeps the current token and does not throw when renewal fails', async () => {
+      const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        password: originalToken,
+      })
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      fetchFn.mockResolvedValue(new Response(null, { status: 500 }))
+
+      await expect(registry.renewExpiringPairingTokens()).resolves.toBeUndefined()
+
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(originalToken)
+      expect(fetchFn.mock.calls.map((call) => call[0])).toEqual(['https://studio.example.com/api/pair'])
+      expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
     })
   })
 

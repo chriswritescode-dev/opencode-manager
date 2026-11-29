@@ -27,8 +27,10 @@ const DEFAULT_ACCOUNT = 'https://manager.example.com'
 export function createCliHome(options: CliHomeOptions = {}): CliHome {
   const savedHome = process.env.HOME
   const savedToken = process.env.OCM_TOKEN
+  const savedPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
   const home = mkdtempSync(join(tmpdir(), 'ocm-home-'))
   process.env.HOME = home
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
   if (options.envToken) process.env.OCM_TOKEN = options.envToken
   else delete process.env.OCM_TOKEN
 
@@ -63,6 +65,7 @@ export function createCliHome(options: CliHomeOptions = {}): CliHome {
       else process.env.HOME = savedHome
       if (savedToken === undefined) delete process.env.OCM_TOKEN
       else process.env.OCM_TOKEN = savedToken
+      if (savedPlatform) Object.defineProperty(process, 'platform', savedPlatform)
       rmSync(home, { recursive: true, force: true })
     },
   }

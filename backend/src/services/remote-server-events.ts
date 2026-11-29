@@ -22,7 +22,7 @@ export interface RemoteServerEventApi {
 
 export type RemoteServerEventHubRegistry = Pick<
   OpenCodeServerRegistry,
-  'list' | 'get' | 'getConnection' | 'onChange' | 'test'
+  'list' | 'get' | 'getConnection' | 'onChange' | 'test' | 'renewExpiringPairingTokens'
 > & {
   getClient(serverId: string): { api: RemoteServerEventApi }
 }
@@ -73,6 +73,8 @@ const streamErrorSchema = z.object({
 
 const streamErrorTextSchema = z.string()
 
+const PAIRING_TOKEN_RENEWAL_INTERVAL_MS = 12 * 60 * 60 * 1000
+
 function describeStreamError(cause: unknown): string {
   const text = streamErrorTextSchema.safeParse(cause)
   if (text.success && text.data) return text.data
@@ -90,6 +92,7 @@ export class RemoteServerEventHub {
   private unsubscribeRegistry: (() => void) | null = null
   private started = false
   private versionProbeSequence = 0
+  private renewalTimer: ReturnType<typeof setInterval> | null = null
   private readonly buildReplayEvent: ReplayEventBuilder = createReplayEventBuilder('ocm_replay_remote_')
 
   constructor(
@@ -105,11 +108,18 @@ export class RemoteServerEventHub {
       this.replayPendingActions(clientId, serverId, directory))
     this.aggregator.setRemoteSubagentResolver((serverId, sessionId) => this.isSubagentSession(serverId, sessionId))
     this.unsubscribeRegistry = this.registry.onChange(change => this.handleRegistryChange(change))
+    this.renewPairingTokens()
+    this.renewalTimer = setInterval(() => this.renewPairingTokens(), PAIRING_TOKEN_RENEWAL_INTERVAL_MS)
+    this.renewalTimer.unref?.()
     this.connectAll()
   }
 
   shutdown(): void {
     this.started = false
+    if (this.renewalTimer) {
+      clearInterval(this.renewalTimer)
+      this.renewalTimer = null
+    }
     if (this.unsubscribeRegistry) {
       this.unsubscribeRegistry()
       this.unsubscribeRegistry = null
@@ -378,6 +388,12 @@ export class RemoteServerEventHub {
         logger.warn(`remote status replay: failed to resolve the directory of ${sessionID} on ${serverId}: ${String(error)}`)
       }
     }))
+  }
+
+  private renewPairingTokens(): void {
+    void this.registry.renewExpiringPairingTokens().catch((error) => {
+      logger.warn('Failed to renew OpenCode pairing tokens:', error)
+    })
   }
 
   private async refreshVersion(serverId: string): Promise<void> {

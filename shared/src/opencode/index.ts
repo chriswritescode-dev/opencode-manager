@@ -130,23 +130,6 @@ export type {
 } from './mcp'
 
 export {
-  createOpenCodePairingNonce,
-  createOpenCodePairingProof,
-  decryptOpenCodePairingCredentials,
-  encryptOpenCodePairingCredentials,
-  isOpenCodePairingCredentials,
-  isOpenCodePairingNonce,
-  verifyOpenCodePairingProof,
-} from './pairing'
-
-export type {
-  OpenCodePairingCredentials,
-  OpenCodePairingDecryptOptions,
-  OpenCodePairingEncryptedCredentials,
-  OpenCodePairingKeyOptions,
-} from './pairing'
-
-export {
   OPENCODE_MIN_VERSION,
   OPENCODE_PINNED_VERSION,
   OPENCODE_SUPPORTED_VERSION_RANGE,

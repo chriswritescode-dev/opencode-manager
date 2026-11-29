@@ -106,9 +106,6 @@ const PatchBodySchema = z.object({
   directory: z.string().optional(),
 })
 
-const LEGACY_UPGRADE_MESSAGE = 'this ocm CLI is too old for this server; upgrade to ocm-cli >= 0.1.2 (the mirror upload protocol changed to chunked uploads)'
-const LEGACY_MOVE_UPGRADE_MESSAGE = 'this ocm CLI is too old for this server; upgrade to ocm-cli >= 0.4.0 (/ocm-move now moves sessions into OpenCode worktrees)'
-
 function gitRaw(repoPath: string, args: string[], env: NodeJS.ProcessEnv = process.env, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn('git', args, { cwd: repoPath, env })
@@ -371,10 +368,6 @@ export function createInternalRepoMirrorRoutes(
 ) {
   const app = new Hono()
 
-  app.post('/:repoId/mirror', (c) => {
-    return c.json({ error: 'cli_too_old', message: LEGACY_UPGRADE_MESSAGE }, 410)
-  })
-
   app.post('/:repoId/mirror/begin', async (c) => {
     const repoIdRaw = c.req.param('repoId')
     const parsedBody = await parseJsonBody(c, BeginBodySchema, { invalidMessage: 'invalid json body' })
@@ -609,14 +602,6 @@ export function createInternalRepoMirrorRoutes(
     } finally {
       if (bundleDir) await fsp.rm(bundleDir, { recursive: true, force: true }).catch(() => {})
     }
-  })
-
-  app.get('/:repoId/mirror/target', (c) => {
-    return c.json({ error: 'cli_too_old', message: LEGACY_MOVE_UPGRADE_MESSAGE }, 410)
-  })
-
-  app.post('/:repoId/mirror/target', (c) => {
-    return c.json({ error: 'cli_too_old', message: LEGACY_MOVE_UPGRADE_MESSAGE }, 410)
   })
 
   app.get('/:repoId/mirror/checkouts', async (c) => {
