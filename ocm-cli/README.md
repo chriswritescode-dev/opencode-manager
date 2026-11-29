@@ -44,9 +44,8 @@ Manager is too old for ocm goals; the Manager is not too old. Upgrade ocm to
 
 Attachment works with OpenCode Manager >= 0.19.0. The sync worktree targeting of
 `ocm push` / `ocm pull` and `/ocm-move` worktree moves need ocm 0.4.0+ and
-OpenCode Manager 1.0.0+; an older CLI is told to upgrade, and an older Manager is
-reported as needing an upgrade (push and pull fall back to the main checkout
-instead).
+OpenCode Manager 1.0.0+; an older Manager is reported as needing an upgrade
+(push and pull fall back to the main checkout instead).
 
 ## Install
 
