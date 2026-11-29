@@ -4,12 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { AlertTriangle, CheckCircle2, Loader2, ScanLine, XCircle } from 'lucide-react'
 import {
-  OPENCODE_SERVER_LINK_VERSION,
   OPENCODE_SERVER_USERNAME,
-  parseOpenCodeServerLink,
-  readOpenCodeServerLinkVersion,
+  parseOpenCodeConnectLink,
+  type OpenCodeConnectPairing,
   type OpenCodeServer,
-  type OpenCodeServerLink,
   type OpenCodeServerTestResult,
 } from '@opencode-manager/shared/schemas'
 import { isSameOpenCodeMajor } from '@opencode-manager/shared/opencode'
@@ -47,7 +45,7 @@ export interface OpenCodeServerFormValues {
   password: string
   enabled: boolean
   clearPassword: boolean
-  pairing: OpenCodeServerLink['pairing'] | null
+  pairing: OpenCodeConnectPairing | null
 }
 
 interface OpenCodeServerDialogProps {
@@ -137,7 +135,7 @@ export function OpenCodeServerDialog({
     resolver: zodResolver(serverFormSchema),
     defaultValues: buildDefaultValues(server),
   })
-  const [pairingLink, setPairingLink] = useState<OpenCodeServerLink | null>(null)
+  const [pairingLink, setPairingLink] = useState<ReturnType<typeof parseOpenCodeConnectLink>>(null)
   const [linkInput, setLinkInput] = useState('')
   const [linkError, setLinkError] = useState<string | null>(null)
   const [isScannerOpen, setIsScannerOpen] = useState(false)
@@ -169,12 +167,11 @@ export function OpenCodeServerDialog({
   const isSubmitting = form.formState.isSubmitting
 
   const applyPairingLink = (text: string) => {
-    const link = parseOpenCodeServerLink(text)
+    const link = parseOpenCodeConnectLink(text)
     if (!link) {
-      const version = readOpenCodeServerLinkVersion(text)
-      setLinkError(version !== null && version !== OPENCODE_SERVER_LINK_VERSION
-        ? `This pairing link uses link version ${version}, but this Manager expects version ${OPENCODE_SERVER_LINK_VERSION}. Update the Manager or the ocm CLI and generate a new QR code.`
-        : 'That is not a valid OpenCode pairing link.')
+      setLinkError(
+        'That is not a valid OpenCode pairing link. Run `opencode pair --remote` on the server and paste the link it prints.',
+      )
       return
     }
     setPairingLink(link)
@@ -243,7 +240,8 @@ export function OpenCodeServerDialog({
                     <div>
                       <p className="text-sm font-medium">Pair from QR code</p>
                       <p className="text-xs text-muted-foreground">
-                        Scan the code shown by the server, or paste its pairing link.
+                        Run <code>opencode pair --remote</code> on the server (or <code>opencode pair</code> on the same
+                        network), then scan its QR code or paste the link.
                       </p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={() => setIsScannerOpen(true)}>
@@ -261,7 +259,7 @@ export function OpenCodeServerDialog({
                         setLinkInput(event.target.value)
                         setLinkError(null)
                       }}
-                      placeholder={`ocm://link?v=${OPENCODE_SERVER_LINK_VERSION}&kind=opencode&...`}
+                      placeholder="https://…/auth/connect/…"
                       rows={2}
                       className="font-mono"
                     />
@@ -287,6 +285,12 @@ export function OpenCodeServerDialog({
                     {linkError && (
                       <p role="alert" className="text-sm text-destructive">
                         {linkError}
+                      </p>
+                    )}
+                    {pairingLink && (
+                      <p className="text-xs text-muted-foreground">
+                        OpenCode pairing links sign this Manager in for 30 days. The Manager renews them automatically
+                        while the server stays reachable.
                       </p>
                     )}
                   </div>

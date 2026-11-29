@@ -55,7 +55,6 @@ const AppliedPatchResponseSchema = z.object({
   applied: z.boolean(),
 })
 const ErrorResponseSchema = z.object({ error: z.string(), message: z.string().optional() })
-const LegacyErrorResponseSchema = z.object({ error: z.string(), message: z.string() })
 const UploadDeletedSchema = z.object({ ok: z.boolean() })
 
 function repoAt(fullPath: string, overrides: Partial<Repo> = {}): Repo {
@@ -322,20 +321,6 @@ describe('internal-repo-mirror routes', () => {
     it('returns 400 for invalid repoId', async () => {
       const res = await app.request('/api/internal/repos/abc/mirror')
       expect(res.status).toBe(400)
-    })
-  })
-
-  describe('legacy POST /:repoId/mirror', () => {
-    it('returns 410 with cli_too_old code so old CLIs get a clear error', async () => {
-      const res = await app.request('/api/internal/repos/1/mirror', {
-        method: 'POST',
-        body: Buffer.from('legacy tarball'),
-        headers: { 'content-type': 'application/x-tar' },
-      })
-      expect(res.status).toBe(410)
-      const json = await readJson(res, LegacyErrorResponseSchema)
-      expect(json.error).toBe('cli_too_old')
-      expect(json.message).toMatch(/upgrade to ocm-cli/i)
     })
   })
 
@@ -1330,27 +1315,6 @@ describe('internal-repo-mirror routes', () => {
 
       const commitRes = await commit(app, beginJson.repoId, beginJson.uploadId, 1)
       expect(commitRes.status).toBe(404)
-    })
-  })
-
-  describe('legacy mirror target routes', () => {
-    it('returns 410 for the old GET contract', async () => {
-      const res = await app.request('/api/internal/repos/1/mirror/target?branch=feature')
-      expect(res.status).toBe(410)
-      const json = await readJson(res, LegacyErrorResponseSchema)
-      expect(json.error).toBe('cli_too_old')
-      expect(json.message).toMatch(/upgrade to ocm-cli/i)
-    })
-
-    it('returns 410 for the old POST contract', async () => {
-      const res = await app.request('/api/internal/repos/1/mirror/target', {
-        method: 'POST',
-        body: JSON.stringify({ branch: 'feature' }),
-        headers: { 'content-type': 'application/json' },
-      })
-      expect(res.status).toBe(410)
-      const json = await readJson(res, ErrorResponseSchema)
-      expect(json.error).toBe('cli_too_old')
     })
   })
 

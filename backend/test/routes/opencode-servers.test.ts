@@ -147,14 +147,14 @@ describe('opencode server routes', () => {
 
   it('returns 502 when pairing fails', async () => {
     fetchMock.mockImplementation(async (input) => {
-      expect(String(input)).toBe(`${SERVER_BASE_URL}/pair`)
+      expect(String(input)).toBe(`${SERVER_BASE_URL}/auth/connect/AbC_12-x`)
       return new Response(null, { status: 403 })
     })
 
     const response = await createServer({
       name: 'Studio',
       baseUrl: SERVER_BASE_URL,
-      pairing: { pairUrl: `${SERVER_BASE_URL}/pair`, code: '0123456789abcdef' },
+      pairing: { connectCode: 'AbC_12-x' },
     })
 
     expect(response.status).toBe(502)

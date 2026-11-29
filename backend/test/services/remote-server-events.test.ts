@@ -320,6 +320,7 @@ function createRegistry(servers: OpenCodeServer[], fixture: ApiFixture = {}): Fa
       return () => { listeners.delete(listener) }
     }),
     test: vi.fn(async () => ({ ok: true, version: '2.0.15', versionSupported: true, error: null })),
+    renewExpiringPairingTokens: vi.fn(async () => {}),
   }
 
   return {
@@ -801,6 +802,39 @@ describe('RemoteServerEventHub reconnection', () => {
     const client = createCapturingClient()
     sseAggregator.addClient('after-shutdown', client.callback, client.writeFrame, ['srv_a|/repo'])
     expect(fake.api.permission.request.list).not.toHaveBeenCalled()
+  })
+})
+
+describe('RemoteServerEventHub pairing token renewal', () => {
+  let hub: RemoteServerEventHub
+  let fake: FakeRegistry
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sseAggregator.shutdown()
+    sseAggregator.setOpenCodeClient(null)
+    sseAggregator.setScheduledSessionsResolver(() => [])
+    fake = createRegistry([SERVER_A])
+    hub = new RemoteServerEventHub(fake.registry, sseAggregator)
+  })
+
+  afterEach(() => {
+    hub.shutdown()
+    sseAggregator.shutdown()
+    vi.useRealTimers()
+  })
+
+  it('renews pairing tokens on start and every twelve hours until shutdown', async () => {
+    hub.start()
+    const renew = vi.mocked(fake.registry.renewExpiringPairingTokens)
+    expect(renew).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000)
+    expect(renew).toHaveBeenCalledTimes(2)
+
+    hub.shutdown()
+    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000)
+    expect(renew).toHaveBeenCalledTimes(2)
   })
 })
 
