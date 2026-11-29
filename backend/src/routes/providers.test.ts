@@ -9,7 +9,7 @@ import type { JsonObject, JsonValue } from '@opencode-manager/shared/utils'
 import { createProvidersRoutes } from './providers'
 import { createStubOpenCodeClient } from '../../test/helpers/stub-opencode-client'
 import { FetchOpenCodeClient } from '../services/opencode/client'
-import { resolveOpenCode2Binary, startOpenCodeServe } from '../../test/helpers/opencode-binary'
+import { resolveOpenCode2Binary, startOpenCodeServe, waitForOpenCodePluginsLoaded } from '../../test/helpers/opencode-binary'
 import { buildOpenCodeBasicAuth } from '@opencode-manager/shared/opencode'
 import { ClientError } from '@opencode-manager/shared/opencode'
 import type { IntegrationInfo } from '@opencode-manager/shared/opencode'
@@ -502,7 +502,7 @@ describe.skipIf(!openCodeBinary)('providers routes against a real OpenCode 2 ser
       const app = new Hono()
       app.route('/providers', createProvidersRoutes(client))
 
-      await client.api.integration.list()
+      await waitForOpenCodePluginsLoaded(client)
 
       const connectResponse = await app.request('/providers/anthropic/credentials', {
         method: 'POST',
@@ -534,7 +534,7 @@ describe.skipIf(!openCodeBinary)('providers routes against a real OpenCode 2 ser
       const app = new Hono()
       app.route('/providers', createProvidersRoutes(client))
 
-      await client.api.integration.list()
+      await waitForOpenCodePluginsLoaded(client)
 
       const rejected = await app.request('/providers/azure/credentials', {
         method: 'POST',
