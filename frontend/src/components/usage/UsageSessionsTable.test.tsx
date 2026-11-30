@@ -386,6 +386,41 @@ describe('UsageSessionsTable', () => {
     expect(rowTitles()).toEqual(['Updated later', 'Active in range'])
   })
 
+  it('excludes sessions created after the range end', async () => {
+    const sessions = [
+      makeSession({
+        id: 'ses_future',
+        title: 'Created later',
+        cost: 0.4,
+        tokens: spentTokens,
+        time: { created: 5000, updated: 6000 },
+      }),
+      makeSession({
+        id: 'ses_inside',
+        title: 'Created in range',
+        cost: 0.2,
+        tokens: spentTokens,
+        time: { created: 1000, updated: 2000 },
+      }),
+    ]
+
+    renderWithProviders(
+      <UsageSessionsTable
+        serverId={LOCAL_OPENCODE_SERVER_ID}
+        range={{ from: 1000, to: 3000 }}
+      />,
+      {
+        ...localOptions,
+        fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      },
+    )
+
+    await screen.findByText('Created in range')
+
+    expect(rowTitles()).toEqual(['Created in range'])
+    expect(screen.queryByText('Created later')).not.toBeInTheDocument()
+  })
+
   it('renders an error banner when the session list request fails', async () => {
     renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SessionStatsInfo } from '@opencode-manager/shared/opencode'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
@@ -302,7 +302,7 @@ describe('UsageDashboard', () => {
     expect(window.localStorage.getItem('oc:usage:models')).toBe('[]')
   })
 
-  it('prunes stored models that are missing from the loaded stats', async () => {
+  it('keeps stored models that are missing from the loaded stats', async () => {
     window.localStorage.setItem(
       'oc:usage:models',
       JSON.stringify(['anthropic/claude', 'ghost/model']),
@@ -314,11 +314,15 @@ describe('UsageDashboard', () => {
       fetchFallback: sessionMessageFallback,
     })
 
-    await waitFor(() =>
-      expect(JSON.parse(window.localStorage.getItem('oc:usage:models') ?? '[]')).toEqual([
-        'anthropic/claude',
-      ]),
+    await screen.findByText(hiddenSectionsNote)
+
+    expect(screen.getByRole('button', { name: 'Filter by model' })).toHaveTextContent(
+      'anthropic/claude',
     )
+    expect(JSON.parse(window.localStorage.getItem('oc:usage:models') ?? 'null')).toEqual([
+      'anthropic/claude',
+      'ghost/model',
+    ])
   })
 
   it('renders an error banner when the stats request fails', async () => {

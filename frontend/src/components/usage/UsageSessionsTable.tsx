@@ -39,8 +39,10 @@ function hasSpendOrTokens(session: SessionInfo): boolean {
   return session.cost > 0 || totalTokens(session.tokens) > 0
 }
 
-function isSessionActiveFrom(session: SessionInfo, range: ResolvedUsageRange): boolean {
-  return range.from === undefined || session.time.updated >= range.from
+function isSessionActiveInRange(session: SessionInfo, range: ResolvedUsageRange): boolean {
+  if (range.from !== undefined && session.time.updated < range.from) return false
+  if (range.to !== undefined && session.time.created > range.to) return false
+  return true
 }
 
 const sessionMetricsCache = new WeakMap<SessionUsageMessages, SessionMetrics>()
@@ -113,7 +115,7 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
   const sortedSessions = useMemo(
     () =>
       sessions
-        .filter((session) => isSessionActiveFrom(session, range) && hasSpendOrTokens(session))
+        .filter((session) => isSessionActiveInRange(session, range) && hasSpendOrTokens(session))
         .sort((a, b) => b.cost - a.cost || totalTokens(b.tokens) - totalTokens(a.tokens)),
     [sessions, range],
   )

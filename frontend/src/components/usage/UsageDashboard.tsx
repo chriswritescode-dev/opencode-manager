@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { format } from 'date-fns'
 import type { SessionStatsInfo } from '@opencode-manager/shared/opencode'
 import { ActivitySpinner } from '@/components/ui/activity-spinner'
@@ -58,18 +58,17 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
   )
   const data = stats.data
 
-  useEffect(() => {
-    if (!data) return
+  const selectedModels = useMemo(() => {
+    if (!data) return models
     const available = new Set(data.models.map((entry) => modelUsageKey(entry.model)))
-    const pruned = models.filter((key) => available.has(key))
-    if (pruned.length !== models.length) setModels(pruned)
-  }, [data, models, setModels])
+    return models.filter((key) => available.has(key))
+  }, [data, models])
 
-  const isFiltered = models.length > 0
+  const isFiltered = selectedModels.length > 0
   const showReset = isFiltered || !isDefaultUsageRange(range)
 
   function renderStats(statsData: SessionStatsInfo, activeRange: ResolvedUsageRange) {
-    const totals = filterModelUsage(statsData.models, models)
+    const totals = filterModelUsage(statsData.models, selectedModels)
     return (
       <div className="space-y-6">
         <p className="text-xs text-muted-foreground">
@@ -81,7 +80,7 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
             <UsageTokenComposition tokens={totals.tokens} />
             <UsageModelsTable
               models={statsData.models.filter((entry) =>
-                models.includes(modelUsageKey(entry.model)),
+                selectedModels.includes(modelUsageKey(entry.model)),
               )}
             />
             <p className="text-xs text-muted-foreground">
@@ -145,7 +144,7 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
         <UsageRangePicker value={range} onChange={setSelection} />
         <UsageModelFilter
           models={data?.models.map((entry) => modelUsageKey(entry.model)) ?? []}
-          selected={models}
+          selected={selectedModels}
           onChange={setModels}
         />
         {showReset && (
