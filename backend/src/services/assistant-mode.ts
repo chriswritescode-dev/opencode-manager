@@ -665,6 +665,7 @@ Retrieve the user's full settings, including all preferences. Stored credentials
   preferences: {
     theme: 'dark' | 'light' | 'system',
     colorTheme?: string, // one of: ${[MANAGER_COLOR_THEME_ID, ...OPENCODE_THEMES.map((theme) => theme.id)].join(', ')}
+    fontSize?: 'small' | 'medium' | 'large' | 'xlarge',
     mode: 'plan' | 'build',
     defaultModel?: string,
     defaultAgent?: string,

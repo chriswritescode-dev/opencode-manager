@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   APPEARANCE_STORAGE_KEY,
   AppearanceSnapshotSchema,
+  FONT_SIZE_STORAGE_KEY,
   applyColorTheme,
+  applyFontSize,
   readableTextColor,
   resolveColorThemeTokens,
 } from './colorTheme'
@@ -146,5 +148,30 @@ describe('applyColorTheme', () => {
 
   it('keeps the boot replay storage key in sync with index.html', () => {
     expect(indexHtml).toContain(APPEARANCE_STORAGE_KEY)
+  })
+})
+
+describe('applyFontSize', () => {
+  beforeEach(() => {
+    document.documentElement.removeAttribute('style')
+    window.localStorage.clear()
+  })
+
+  it('applies the scale to the root element and persists it for boot replay', () => {
+    applyFontSize(document.documentElement, 'large')
+
+    expect(document.documentElement.style.fontSize).toBe('112.5%')
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('112.5%')
+  })
+
+  it('falls back to the default scale when no preference is set', () => {
+    applyFontSize(document.documentElement, undefined)
+
+    expect(document.documentElement.style.fontSize).toBe('100%')
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('100%')
+  })
+
+  it('keeps the boot replay storage key in sync with index.html', () => {
+    expect(indexHtml).toContain(FONT_SIZE_STORAGE_KEY)
   })
 })
