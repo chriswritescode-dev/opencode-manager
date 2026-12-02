@@ -6,7 +6,6 @@ import {
   sessionUsageQueryKey,
   usageStatsQueryKey,
   useSessionUsage,
-  useSessionUsageQueries,
   useUsageStats,
 } from './useUsage'
 import { renderHookWithProviders } from '@/test/render'
@@ -174,30 +173,5 @@ describe('useSessionUsage', () => {
 
     const request = fetchFake.lastRequest('GET', '/api/opencode/api/session/ses_1/message')
     expect(request?.searchParams.toString()).toBe('limit=200&order=desc&type=assistant')
-  })
-})
-
-describe('useSessionUsageQueries', () => {
-  it('loads usage for every requested session', async () => {
-    const { result, fetchFake } = renderHookWithProviders(
-      () => useSessionUsageQueries(['ses_1', 'ses_2'], LOCAL_OPENCODE_SERVER_ID),
-      {
-        ...hookProviders,
-        fetchRoutes: [
-          messagesRoute('ses_1', [assistantMessage('msg_1', 1000)]),
-          messagesRoute('ses_2', [assistantMessage('msg_2', 2000)]),
-        ],
-      },
-    )
-
-    await waitFor(() =>
-      expect(result.current.map((query) => query.data?.steps.map((step) => step.id))).toEqual([
-        ['msg_1'],
-        ['msg_2'],
-      ]),
-    )
-
-    expect(fetchFake.findRequests('GET', '/api/opencode/api/session/ses_1/message')).toHaveLength(1)
-    expect(fetchFake.findRequests('GET', '/api/opencode/api/session/ses_2/message')).toHaveLength(1)
   })
 })

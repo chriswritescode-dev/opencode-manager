@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getSessionStats, loadSessionUsageMessages } from '@/api/usage'
 import { serverScopedKey } from '@/lib/serverScope'
 import { resolveUsageRange, type UsageRangeSelection } from '@/lib/usageRange'
@@ -46,10 +46,4 @@ function buildSessionUsageQueryOptions(sessionID: string | undefined, serverId: 
 
 export function useSessionUsage(sessionID: string | undefined, serverId: string) {
   return useQuery(buildSessionUsageQueryOptions(sessionID, serverId))
-}
-
-export function useSessionUsageQueries(sessionIDs: readonly string[], serverId: string) {
-  return useQueries({
-    queries: sessionIDs.map((sessionID) => buildSessionUsageQueryOptions(sessionID, serverId)),
-  })
 }

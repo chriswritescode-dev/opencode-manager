@@ -1,32 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import type { UseQueryResult } from '@tanstack/react-query'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
-import type { SessionUsageMessages } from '@/api/usage'
 import { findRepoForDirectory } from '@/components/navigation/sidebar-session-tree'
 import { ErrorBanner } from '@/components/ui/error-banner'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
-import { useSessionUsageQueries } from '@/hooks/useUsage'
 import { formatCompactTokens } from '@/lib/contextUsage'
 import { getServerSessionPath, getSessionPath, withQueryParam } from '@/lib/navigation'
 import type { ResolvedUsageRange } from '@/lib/usageRange'
-import {
-  formatTokensPerSecond,
-  formatUsd,
-  summarizeSessionSteps,
-  totalTokens,
-} from '@/lib/usageStats'
+import { formatUsd, totalTokens } from '@/lib/usageStats'
 
 interface UsageSessionsTableProps {
   serverId: string
   range: ResolvedUsageRange
-}
-
-interface SessionMetrics {
-  steps: string
-  throughput: string
 }
 
 const SESSION_PAGE_LIMIT = 100
@@ -43,24 +30,6 @@ function isSessionActiveInRange(session: SessionInfo, range: ResolvedUsageRange)
   if (range.from !== undefined && session.time.updated < range.from) return false
   if (range.to !== undefined && session.time.created > range.to) return false
   return true
-}
-
-const sessionMetricsCache = new WeakMap<SessionUsageMessages, SessionMetrics>()
-
-function sessionMetrics(
-  query: UseQueryResult<SessionUsageMessages> | undefined,
-): SessionMetrics {
-  if (!query || query.isPending) return { steps: '…', throughput: '…' }
-  if (!query.data) return { steps: '—', throughput: '—' }
-  const cached = sessionMetricsCache.get(query.data)
-  if (cached) return cached
-  const summary = summarizeSessionSteps(query.data.steps, { range: {}, models: [] })
-  const metrics = {
-    steps: query.data.truncated ? `${summary.steps}+` : String(summary.steps),
-    throughput: formatTokensPerSecond(summary.averageTokensPerSecond),
-  }
-  sessionMetricsCache.set(query.data, metrics)
-  return metrics
 }
 
 export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps) {
@@ -121,10 +90,6 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
   )
 
   const visibleSessions = sortedSessions.slice(0, showCount)
-  const usageQueries = useSessionUsageQueries(
-    visibleSessions.map((session) => session.id),
-    serverId,
-  )
 
   function sessionLinkPath(path: string): string {
     return panelId ? withQueryParam(path, 'panel', panelId) : path
@@ -175,14 +140,11 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-sm">
+            <table className="w-full min-w-[32rem] text-sm">
               <thead className="border-b border-border/60 text-xs uppercase text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-3 py-2.5 text-left font-medium">
                     Session
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
-                    Steps
                   </th>
                   <th scope="col" className="px-3 py-2.5 text-right font-medium">
                     Input
@@ -194,36 +156,28 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
                     Cache read
                   </th>
                   <th scope="col" className="px-3 py-2.5 text-right font-medium">
-                    Avg tokens/s
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
                     Cost
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {visibleSessions.map((session, index) => {
-                  const metrics = sessionMetrics(usageQueries[index])
-                  return (
-                    <tr key={session.id}>
-                      <td className="px-3 py-2.5">{renderTitle(session)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{metrics.steps}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {formatCompactTokens(session.tokens.input)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {formatCompactTokens(session.tokens.output)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {formatCompactTokens(session.tokens.cache.read)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{metrics.throughput}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {formatUsd(session.cost)}
-                      </td>
-                    </tr>
-                  )
-                })}
+                {visibleSessions.map((session) => (
+                  <tr key={session.id}>
+                    <td className="px-3 py-2.5">{renderTitle(session)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatCompactTokens(session.tokens.input)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatCompactTokens(session.tokens.output)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatCompactTokens(session.tokens.cache.read)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatUsd(session.cost)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

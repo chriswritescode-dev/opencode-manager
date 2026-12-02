@@ -19,19 +19,6 @@ const zeroTokens = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write:
 
 const spentTokens = { input: 1000, output: 500, reasoning: 0, cache: { read: 0, write: 0 } }
 
-function assistantStep(id: string) {
-  return {
-    id,
-    type: 'assistant' as const,
-    agent: 'build',
-    model: { providerID: 'anthropic', id: 'claude' },
-    time: { created: 1000, streamed: 2000 },
-    content: [],
-    cost: 0.1,
-    tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
-  }
-}
-
 function reposRoute(): FetchRoute {
   return {
     method: 'GET',
@@ -67,50 +54,11 @@ function pagedSessionsRoute(pages: SessionInfo[][]): FetchRoute {
   }
 }
 
-function messagesRoute(serverId = LOCAL_OPENCODE_SERVER_ID): FetchRoute {
-  const path =
-    serverId === LOCAL_OPENCODE_SERVER_ID
-      ? '/api/opencode/api/session/:sessionID/message'
-      : `/api/opencode/servers/${serverId}/api/session/:sessionID/message`
-  return {
-    method: 'GET',
-    path,
-    respond: (_request, params) => ({
-      json: { data: [assistantStep(`msg_${params.sessionID}`)], cursor: {} },
-    }),
-  }
-}
-
-const localMessagesPath = '/api/opencode/api/session/:sessionID/message'
-
-function pagedMessagesRoute(pageSizes: number[]): FetchRoute {
-  return {
-    method: 'GET',
-    path: localMessagesPath,
-    respond: (request, params) => {
-      const cursor = request.searchParams.get('cursor')
-      const index = cursor === null ? 0 : Number(cursor)
-      const size = pageSizes[index] ?? 0
-      const data = Array.from({ length: size }, (_, itemIndex) =>
-        assistantStep(`msg_${params.sessionID}_${index}_${itemIndex}`),
-      )
-      const next = index + 1 <= pageSizes.length ? { next: String(index + 1) } : {}
-      return { json: { data, cursor: next } }
-    },
-  }
-}
-
 function rowTitles(): string[] {
   return screen
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent ?? '')
-}
-
-function cellsFor(title: string): HTMLElement[] {
-  const row = screen.getByText(title).closest('tr')
-  if (!row) throw new Error(`No row for ${title}`)
-  return within(row).getAllByRole('cell')
 }
 
 describe('UsageSessionsTable', () => {
@@ -146,37 +94,19 @@ describe('UsageSessionsTable', () => {
       }),
     ]
 
-    renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
+    const result = renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
     })
 
     await screen.findByText('High spend')
 
     expect(rowTitles()).toEqual(['High spend', 'Mid spend', 'Low spend'])
     expect(screen.queryByText('Free session')).not.toBeInTheDocument()
-  })
-
-  it('renders step counts and average token throughput per session', async () => {
-    const sessions = [
-      makeSession({
-        id: 'ses_demo',
-        title: 'Demo session',
-        cost: 0.4,
-        tokens: spentTokens,
-        time: { created: 1000, updated: 2000 },
-      }),
-    ]
-
-    renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
-      ...localOptions,
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
-    })
-
-    await screen.findByText('Demo session')
-
-    await waitFor(() => expect(cellsFor('Demo session')[1]).toHaveTextContent('1'))
-    expect(cellsFor('Demo session')[5]).toHaveTextContent('50.0 tok/s')
+    expect(
+      result.fetchFake.findRequests('GET', '/api/opencode/api/session/:sessionID/message'),
+    ).toHaveLength(0)
+    expect(screen.queryByRole('columnheader', { name: 'Steps' })).not.toBeInTheDocument()
   })
 
   it('links local sessions to a matching repo and leaves unmatched directories as plain text', async () => {
@@ -201,7 +131,7 @@ describe('UsageSessionsTable', () => {
 
     renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
     })
 
     const link = await screen.findByRole('link', { name: 'Demo session' })
@@ -227,7 +157,7 @@ describe('UsageSessionsTable', () => {
       <UsageSessionsTable serverId={serverId} range={{ from: 0 }} />,
       {
         ...localOptions,
-        fetchRoutes: [sessionsRoute(sessions, serverId), messagesRoute(serverId)],
+        fetchRoutes: [sessionsRoute(sessions, serverId)],
       },
     )
 
@@ -251,7 +181,7 @@ describe('UsageSessionsTable', () => {
 
     renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
     })
 
     await screen.findByText('Session 1')
@@ -297,7 +227,7 @@ describe('UsageSessionsTable', () => {
       />,
       {
         ...localOptions,
-        fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+        fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
       },
     )
 
@@ -323,7 +253,7 @@ describe('UsageSessionsTable', () => {
     renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,
       initialEntries: ['/?assistant=1&repoTab=x&usage=open'],
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
     })
 
     const link = await screen.findByRole('link', { name: 'Demo session' })
@@ -345,7 +275,7 @@ describe('UsageSessionsTable', () => {
     renderWithProviders(<UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />, {
       ...localOptions,
       initialEntries: ['/?panel=files&usage=open'],
-      fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+      fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
     })
 
     const link = await screen.findByRole('link', { name: 'Demo session' })
@@ -377,7 +307,7 @@ describe('UsageSessionsTable', () => {
       />,
       {
         ...localOptions,
-        fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+        fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
       },
     )
 
@@ -411,7 +341,7 @@ describe('UsageSessionsTable', () => {
       />,
       {
         ...localOptions,
-        fetchRoutes: [reposRoute(), sessionsRoute(sessions), messagesRoute()],
+        fetchRoutes: [reposRoute(), sessionsRoute(sessions)],
       },
     )
 
@@ -431,7 +361,6 @@ describe('UsageSessionsTable', () => {
           path: localSessionsPath,
           respond: () => ({ status: 500, json: { error: 'boom' } }),
         },
-        messagesRoute(),
       ],
     })
 
@@ -466,7 +395,6 @@ describe('UsageSessionsTable', () => {
               ? { json: { data: firstPage, cursor: { next: '1' } } }
               : { status: 500, json: { error: 'boom' } },
         },
-        messagesRoute(),
       ],
     })
 
@@ -501,11 +429,7 @@ describe('UsageSessionsTable', () => {
       <UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />,
       {
         ...localOptions,
-        fetchRoutes: [
-          reposRoute(),
-          pagedSessionsRoute([firstPage, secondPage]),
-          messagesRoute(),
-        ],
+        fetchRoutes: [reposRoute(), pagedSessionsRoute([firstPage, secondPage])],
       },
     )
 
@@ -540,18 +464,12 @@ describe('UsageSessionsTable', () => {
       <UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 5000 }} />,
       {
         ...localOptions,
-        fetchRoutes: [
-          reposRoute(),
-          pagedSessionsRoute([firstPage, secondPage]),
-          messagesRoute(),
-        ],
+        fetchRoutes: [reposRoute(), pagedSessionsRoute([firstPage, secondPage])],
       },
     )
 
     await screen.findByText('First page 0')
-    await waitFor(() =>
-      expect(result.fetchFake.findRequests('GET', localMessagesPath)).toHaveLength(10),
-    )
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(11))
 
     expect(result.fetchFake.findRequests('GET', localSessionsPath)).toHaveLength(1)
     expect(screen.queryByText('Beyond range session')).not.toBeInTheDocument()
@@ -574,7 +492,7 @@ describe('UsageSessionsTable', () => {
       <UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />,
       {
         ...localOptions,
-        fetchRoutes: [reposRoute(), pagedSessionsRoute(pages), messagesRoute()],
+        fetchRoutes: [reposRoute(), pagedSessionsRoute(pages)],
       },
     )
 
@@ -585,35 +503,5 @@ describe('UsageSessionsTable', () => {
     expect(
       screen.getByText('Ranked from the 500 most recently active sessions.'),
     ).toBeInTheDocument()
-  })
-
-  it('marks a truncated step count with a plus', async () => {
-    const sessions = [
-      makeSession({
-        id: 'ses_long',
-        title: 'Long session',
-        cost: 0.4,
-        tokens: spentTokens,
-        time: { created: 1000, updated: 2000 },
-      }),
-    ]
-
-    const result = renderWithProviders(
-      <UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />,
-      {
-        ...localOptions,
-        fetchRoutes: [
-          reposRoute(),
-          sessionsRoute(sessions),
-          pagedMessagesRoute([200, 200, 200, 200, 200]),
-        ],
-      },
-    )
-
-    await screen.findByText('Long session')
-
-    await waitFor(() => expect(cellsFor('Long session')[1]).toHaveTextContent('1000+'))
-    expect(cellsFor('Long session')[5]).toHaveTextContent('50.0 tok/s')
-    expect(result.fetchFake.findRequests('GET', localMessagesPath)).toHaveLength(5)
   })
 })
