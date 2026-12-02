@@ -102,6 +102,7 @@ export const AssistantSTTPatchSchema = z.object({
 export const AssistantSettingsPatchSchema = UserPreferencesSchema.pick({
   theme: true,
   colorTheme: true,
+  fontSize: true,
   mode: true,
   defaultModel: true,
   walkthroughModel: true,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSettings } from '@/hooks/useSettings'
 import { useAuth } from '@/hooks/useAuth'
-import { applyColorTheme, getDocumentThemeMode, type ThemeMode } from '@/lib/theme/colorTheme'
+import { applyColorTheme, applyFontSize, getDocumentThemeMode, type ThemeMode } from '@/lib/theme/colorTheme'
 import { ThemeContext } from './theme-context'
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -11,6 +11,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const hasPreferences = preferences !== undefined
   const theme = preferences?.theme || 'dark'
   const colorTheme = preferences?.colorTheme
+  const fontSize = preferences?.fontSize
+
+  useEffect(() => {
+    if (!hasPreferences) return
+
+    applyFontSize(document.documentElement, fontSize)
+  }, [hasPreferences, fontSize])
 
   useEffect(() => {
     if (!hasPreferences) return

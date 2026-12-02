@@ -26,6 +26,8 @@
       (function () {
         try {
           var snapshot = JSON.parse(localStorage.getItem('ocm-appearance'));
+          var fontSize = localStorage.getItem('ocm-font-size');
+          if (fontSize) document.documentElement.style.fontSize = fontSize;
           if (!snapshot) return;
           var root = document.documentElement;
           if (snapshot.dark) {
