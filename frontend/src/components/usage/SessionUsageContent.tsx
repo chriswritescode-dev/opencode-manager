@@ -47,10 +47,11 @@ export function SessionUsageContent({ sessionId, compact }: SessionUsageContentP
   )
 
   useEffect(() => {
+    if (resolvedRange === null || steps === undefined) return
     const available = new Set(summary.availableModels)
     const remaining = models.filter((key) => available.has(key))
     if (remaining.length !== models.length) setModels(remaining)
-  }, [models, summary.availableModels])
+  }, [models, resolvedRange, steps, summary.availableModels])
 
   const toolTotals = useMemo(
     () =>

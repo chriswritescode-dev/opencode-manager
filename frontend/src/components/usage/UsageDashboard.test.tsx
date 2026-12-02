@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { SessionStatsInfo } from '@opencode-manager/shared/opencode'
+import type { SessionInfo, SessionStatsInfo } from '@opencode-manager/shared/opencode'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { renderWithProviders } from '@/test/render'
 import { installPointerCapture } from '@/test/browserFakes'
@@ -57,13 +57,18 @@ function statsRoute(path: string = statsPath): FetchRoute {
   return { method: 'GET', path, respond: () => ({ json: { data: statsFixture } }) }
 }
 
-function localSessionsRoute(): FetchRoute {
+const inRangeTime = {
+  created: statsFixture.range.from + 1000,
+  updated: statsFixture.range.from + 2000,
+}
+
+function localSessionsRoute(sessions?: SessionInfo[]): FetchRoute {
   return {
     method: 'GET',
     path: '/api/opencode/api/session',
     respond: () => ({
       json: {
-        data: [
+        data: sessions ?? [
           makeSession({
             id: 'ses_1',
             title: 'Fix tests',
@@ -75,7 +80,7 @@ function localSessionsRoute(): FetchRoute {
               reasoning: 0,
               cache: { read: 0, write: 0 },
             },
-            time: { created: 1, updated: 2 },
+            time: inRangeTime,
           }),
         ],
         cursor: {},
@@ -95,7 +100,7 @@ function remoteSessionsRoute(serverId: string): FetchRoute {
             id: 'ses_remote',
             title: 'Remote session',
             cost: 1,
-            time: { created: 1, updated: 2 },
+            time: inRangeTime,
           }),
         ],
         cursor: {},
@@ -178,6 +183,44 @@ describe('UsageDashboard', () => {
     expect(screen.getByText('Fix tests')).toBeInTheDocument()
 
     expect(screen.queryByRole('heading', { name: 'Activity' })).not.toBeInTheDocument()
+  })
+
+  it('lists only sessions inside the range reported by the stats response', async () => {
+    freezeNow()
+
+    const beforeRange = makeSession({
+      id: 'ses_before',
+      title: 'Before stats range',
+      cost: 2,
+      tokens: {
+        input: 100,
+        output: 50,
+        reasoning: 0,
+        cache: { read: 0, write: 0 },
+      },
+      time: { created: statsFixture.range.from - 5000, updated: statsFixture.range.from - 1000 },
+    })
+    const insideRange = makeSession({
+      id: 'ses_inside',
+      title: 'Inside stats range',
+      cost: 0.5,
+      tokens: {
+        input: 10,
+        output: 5,
+        reasoning: 0,
+        cache: { read: 0, write: 0 },
+      },
+      time: inRangeTime,
+    })
+
+    renderWithProviders(<UsageDashboard serverId={LOCAL_OPENCODE_SERVER_ID} />, {
+      ...providerOptions,
+      fetchRoutes: [statsRoute(), localSessionsRoute([beforeRange, insideRange]), reposRoute()],
+      fetchFallback: sessionMessageFallback,
+    })
+
+    expect(await screen.findByText('Inside stats range')).toBeInTheDocument()
+    expect(screen.queryByText('Before stats range')).not.toBeInTheDocument()
   })
 
   it('shows the activity chart for a whole-day range', async () => {

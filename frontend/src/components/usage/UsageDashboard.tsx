@@ -15,7 +15,6 @@ import {
   describeUnresolvedUsageRange,
   rangeHasDailyActivity,
   resolveUsageRange,
-  type ResolvedUsageRange,
   type UsageRangeSelection,
 } from '@/lib/usageRange'
 import { filterModelUsage, modelUsageKey } from '@/lib/usageStats'
@@ -67,7 +66,7 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
   const isFiltered = selectedModels.length > 0
   const showReset = isFiltered || !isDefaultUsageRange(range)
 
-  function renderStats(statsData: SessionStatsInfo, activeRange: ResolvedUsageRange) {
+  function renderStats(statsData: SessionStatsInfo) {
     const totals = filterModelUsage(statsData.models, selectedModels)
     return (
       <div className="space-y-6">
@@ -106,7 +105,7 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
             {statsData.tools.mode === 'detail' && (
               <UsageToolsTable totals={statsData.tools.totals} usage={statsData.tools.usage} />
             )}
-            <UsageSessionsTable serverId={serverId} range={activeRange} />
+            <UsageSessionsTable serverId={serverId} range={statsData.range} />
           </>
         )}
       </div>
@@ -135,7 +134,7 @@ export function UsageDashboard({ serverId }: UsageDashboardProps) {
       )
     }
     if (!stats.data) return null
-    return renderStats(stats.data, resolvedRange)
+    return renderStats(stats.data)
   }
 
   return (

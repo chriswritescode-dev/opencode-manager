@@ -65,21 +65,13 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
     (oldestLoadedUpdated !== undefined && oldestLoadedUpdated >= range.from)
   const isAtSessionCap = sessions.length >= SESSION_CAP
   const showsCapNote = isAtSessionCap && hasNextPage && isOldestLoadedInRange
+  const willLoadMoreSessions =
+    hasLoadedSessions && hasNextPage === true && !isError && !isAtSessionCap && isOldestLoadedInRange
 
   useEffect(() => {
-    if (!hasLoadedSessions || !hasNextPage || isFetchingNextPage || isError) return
-    if (isAtSessionCap || !isOldestLoadedInRange) return
+    if (!willLoadMoreSessions || isFetchingNextPage) return
     void fetchNextPage()
-  }, [
-    fetchNextPage,
-    hasLoadedSessions,
-    hasNextPage,
-    isAtSessionCap,
-    isError,
-    isFetchingNextPage,
-    isOldestLoadedInRange,
-    sessions.length,
-  ])
+  }, [fetchNextPage, isFetchingNextPage, sessions.length, willLoadMoreSessions])
 
   const sortedSessions = useMemo(
     () =>
@@ -133,7 +125,8 @@ export function UsageSessionsTable({ serverId, range }: UsageSessionsTableProps)
           summary="This OpenCode server could not list its sessions."
           detail={error instanceof Error ? error.message : undefined}
         />
-      ) : isLoading && sortedSessions.length === 0 ? (
+      ) : sortedSessions.length === 0 &&
+        (isLoading || isFetchingNextPage || willLoadMoreSessions) ? (
         <p className="text-sm text-muted-foreground">Loading sessions…</p>
       ) : sortedSessions.length === 0 ? (
         <p className="text-sm text-muted-foreground">No sessions in this range.</p>

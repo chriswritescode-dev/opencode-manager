@@ -269,6 +269,58 @@ describe('SessionUsageContent', () => {
     expect(statText('Steps')).toContain('1')
   })
 
+  it('keeps the selected model when the range becomes unresolved', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const user = userEvent.setup()
+
+    renderContent({
+      fetchRoutes: [
+        messagesRoute({
+          messages: [
+            assistantStep({
+              id: 'msg_a',
+              created: NOW - 60_000,
+              cost: 1,
+              input: 1000,
+              model: MODEL_A,
+            }),
+            assistantStep({
+              id: 'msg_b',
+              created: NOW - 120_000,
+              cost: 2,
+              input: 2000,
+              model: MODEL_B,
+            }),
+          ],
+        }),
+      ],
+    })
+
+    await screen.findByRole('heading', { name: 'Models' })
+
+    await user.click(screen.getByRole('button', { name: 'Filter by model' }))
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'anthropic/claude' }))
+    expect(screen.getByRole('button', { name: 'Filter by model' })).toHaveTextContent(
+      'anthropic/claude',
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'Range' }))
+    await user.click(screen.getByRole('option', { name: 'Custom' }))
+    expect(
+      screen.getByText('Choose a start and end time to see usage for a custom range.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('combobox', { name: 'Range' }))
+    await user.click(screen.getByRole('option', { name: 'Last 4 hours' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Filter by model' })).toHaveTextContent(
+        'anthropic/claude',
+      ),
+    )
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeInTheDocument()
+  })
+
   it('persists the range selection and keeps the model filter out of storage', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(NOW)
     const user = userEvent.setup()

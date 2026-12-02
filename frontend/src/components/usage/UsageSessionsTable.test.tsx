@@ -440,6 +440,73 @@ describe('UsageSessionsTable', () => {
     expect(sessionRequests[1]?.searchParams.get('cursor')).toBe('1')
   })
 
+  it('keeps the loading state while more sessions outside the filter will be fetched', async () => {
+    const firstPage = [
+      makeSession({
+        id: 'ses_free_1',
+        title: 'Free session 1',
+        cost: 0,
+        tokens: zeroTokens,
+        time: { created: 1000, updated: 10_000 },
+      }),
+      makeSession({
+        id: 'ses_free_2',
+        title: 'Free session 2',
+        cost: 0,
+        tokens: zeroTokens,
+        time: { created: 1000, updated: 9000 },
+      }),
+    ]
+    const secondPage = [
+      makeSession({
+        id: 'ses_spend',
+        title: 'Spending session',
+        cost: 0.5,
+        tokens: spentTokens,
+        time: { created: 1000, updated: 8000 },
+      }),
+    ]
+
+    let releaseSecondPage: () => void = () => {}
+    const secondPageGate = new Promise<void>((resolve) => {
+      releaseSecondPage = resolve
+    })
+
+    const result = renderWithProviders(
+      <UsageSessionsTable serverId={LOCAL_OPENCODE_SERVER_ID} range={{ from: 0 }} />,
+      {
+        ...localOptions,
+        fetchRoutes: [
+          reposRoute(),
+          {
+            method: 'GET',
+            path: localSessionsPath,
+            respond: async (request) => {
+              if (request.searchParams.get('cursor') === null) {
+                return { json: { data: firstPage, cursor: { next: '1' } } }
+              }
+              await secondPageGate
+              return { json: { data: secondPage, cursor: {} } }
+            },
+          },
+        ],
+      },
+    )
+
+    await waitFor(() =>
+      expect(result.fetchFake.findRequests('GET', localSessionsPath)).toHaveLength(2),
+    )
+
+    expect(screen.getByText('Loading sessions…')).toBeInTheDocument()
+    expect(screen.queryByText('No sessions in this range.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Spending session')).not.toBeInTheDocument()
+
+    releaseSecondPage()
+
+    expect(await screen.findByText('Spending session')).toBeInTheDocument()
+    expect(screen.queryByText('Loading sessions…')).not.toBeInTheDocument()
+  })
+
   it('does not load further pages once the oldest loaded session is older than the range start', async () => {
     const firstPage = Array.from({ length: 100 }, (_, index) =>
       makeSession({
