@@ -242,7 +242,7 @@ export function MultiRunCard({
             <div className="border-t border-border">
               <h4 className="flex items-center gap-2 px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Fusions
-                <span className="rounded-full border border-border px-1.5 text-[11px] font-medium normal-case">
+                <span className="rounded-full border border-border px-1.5 text-2xs font-medium normal-case">
                   {run.fusions.length}
                 </span>
               </h4>

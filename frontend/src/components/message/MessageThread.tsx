@@ -337,7 +337,7 @@ function QueuedPromptRow({ item }: { item: SessionInboxUser }) {
         />
         <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
           <span>{new Date(item.time.created).toLocaleTimeString()}</span>
-          <span className="font-mono text-[11px] font-semibold tracking-wider text-warning">
+          <span className="font-mono text-2xs font-semibold tracking-wider text-warning">
             {item.delivery === 'queue' ? 'QUEUED' : 'STEERING'}
           </span>
         </div>

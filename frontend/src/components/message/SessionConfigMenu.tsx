@@ -176,7 +176,7 @@ function ConfigSection({ label, children }: ConfigSectionProps) {
       className="flex flex-col gap-1"
     >
       {label ? (
-        <div id={labelId} className="px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div id={labelId} className="px-2 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
           {label}
         </div>
       ) : null}
@@ -608,9 +608,9 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
           · {modelName || 'Select model'}
         </span>
         {showVariant && currentVariant ? (
-          <span className="shrink-0 text-[11px] text-muted-foreground">{capitalize(currentVariant)}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground">{capitalize(currentVariant)}</span>
         ) : null}
-        <span className={cn('shrink-0 text-[11px] font-medium', usageLabel ? usageTone : 'text-muted-foreground')}>
+        <span className={cn('shrink-0 text-2xs font-medium', usageLabel ? usageTone : 'text-muted-foreground')}>
           {usageLabel ?? 'No context yet'}
         </span>
       </span>

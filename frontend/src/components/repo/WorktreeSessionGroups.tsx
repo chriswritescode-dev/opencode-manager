@@ -233,10 +233,10 @@ export function WorktreeSessionGroups({
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-sm font-medium">{label}</span>
                 {sourceLabel && source && (
-                  <span className={`shrink-0 rounded-none border px-1.5 text-[10px] leading-4 ${OWNER_BADGE_CLASS[source]}`}>{sourceLabel}</span>
+                  <span className={`shrink-0 rounded-none border px-1.5 text-2xs leading-4 ${OWNER_BADGE_CLASS[source]}`}>{sourceLabel}</span>
                 )}
                 {isInUse && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/40 bg-success/15 px-1.5 text-[10px] leading-4 text-success">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/40 bg-success/15 px-1.5 text-2xs leading-4 text-success">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
                     in use
                   </span>
@@ -245,7 +245,7 @@ export function WorktreeSessionGroups({
                   {group.sessions.length} {group.sessions.length === 1 ? 'session' : 'sessions'}
                 </span>
               </div>
-              <div className="truncate font-mono text-[11px] text-muted-foreground" title={group.directory}>{group.directory}</div>
+              <div className="truncate font-mono text-2xs text-muted-foreground" title={group.directory}>{group.directory}</div>
             </div>
           </button>
           {renderWorktreeActions(group, label, false)}

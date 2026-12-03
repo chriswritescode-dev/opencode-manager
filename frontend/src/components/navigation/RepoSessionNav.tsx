@@ -82,7 +82,7 @@ export function RepoNavGroup({
           )}
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-[15px] font-bold tracking-tight text-highlight">
+            <span className="truncate text-sm font-bold tracking-tight text-highlight">
               {name}
             </span>
             {indicator}
@@ -141,7 +141,7 @@ export function SessionNavRow({ item, isCurrent, onSelect, repoLabel }: SessionN
         <span className="max-w-24 shrink-0 truncate text-xs text-highlight">{repoLabel}</span>
       )}
       {item.worktreeBranch && (
-        <span className="max-w-24 shrink-0 truncate font-mono text-[11px] text-primary">
+        <span className="max-w-24 shrink-0 truncate font-mono text-2xs text-primary">
           {item.worktreeBranch}
         </span>
       )}

@@ -144,7 +144,7 @@ export function VoiceConversationBar({
         </div>
       </div>
       <div className="flex flex-col items-center">
-        <p className={cn(RESERVED_LINE_CLASS, 'text-[11px] text-muted-foreground')}>{notice ?? ''}</p>
+        <p className={cn(RESERVED_LINE_CLASS, 'text-2xs text-muted-foreground')}>{notice ?? ''}</p>
         <p className={cn(RESERVED_LINE_CLASS, 'text-xs text-muted-foreground')}>{hint}</p>
       </div>
     </div>

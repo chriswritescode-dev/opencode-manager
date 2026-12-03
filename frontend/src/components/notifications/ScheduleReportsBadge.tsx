@@ -12,7 +12,7 @@ export function ScheduleReportsBadge({ total, failed, className }: ScheduleRepor
   return (
     <span
       className={cn(
-        'absolute -top-1 -right-1 min-w-4 rounded-full px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground',
+        'absolute -top-1 -right-1 min-w-4 rounded-full px-1 text-center text-2xs font-medium leading-4 text-primary-foreground',
         failed > 0 ? 'bg-destructive' : 'bg-primary',
         className,
       )}
