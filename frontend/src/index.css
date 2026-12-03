@@ -6,7 +6,9 @@
   --color-foreground: #fafafa;
   --color-card: #141414;
   --color-card-hover: #1a1a1a;
+  --color-card-foreground: #fafafa;
   --color-border: #2a2a2a;
+  --color-ring: #d4d4d8;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-foreground: #fafafa;
@@ -16,6 +18,7 @@
   --color-input: #323232;
   --color-muted: #18181b;
   --color-popover: #18181b;
+  --color-popover-foreground: #fafafa;
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
   --color-secondary: #27272a;
@@ -53,7 +56,9 @@
   --color-foreground: #111827;
   --color-card: #f9fafb;
   --color-card-hover: #f3f4f6;
+  --color-card-foreground: #111827;
   --color-border: #e5e7eb;
+  --color-ring: #6b7280;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-foreground: #ffffff;
@@ -63,6 +68,7 @@
   --color-input: #e5e7eb;
   --color-muted: #f4f4f5;
   --color-popover: #ffffff;
+  --color-popover-foreground: #111827;
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
   --color-secondary: #f4f4f5;

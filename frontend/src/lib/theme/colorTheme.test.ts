@@ -1,4 +1,5 @@
 import indexHtml from '../../../index.html?raw'
+import indexCss from '../../index.css?raw'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   APPEARANCE_STORAGE_KEY,
@@ -12,6 +13,10 @@ import {
 
 function themeColorMeta(): string | null {
   return document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? null
+}
+
+function countOccurrences(source: string, needle: string): number {
+  return source.split(needle).length - 1
 }
 
 function appearanceSnapshot() {
@@ -35,7 +40,31 @@ describe('applyColorTheme', () => {
     expect(root.style.getPropertyValue('--color-foreground')).toBe('#f8f8f2')
     expect(root.style.getPropertyValue('--color-primary')).toBe('#bd93f9')
     expect(root.style.getPropertyValue('--color-destructive')).toBe('#ff5555')
+    expect(root.style.getPropertyValue('--color-ring')).toBe('color-mix(in oklab, #f8f8f2 62%, #1d1e28)')
+    expect(root.style.getPropertyValue('--color-card-foreground')).toBe('#f8f8f2')
+    expect(root.style.getPropertyValue('--color-popover-foreground')).toBe('#f8f8f2')
     expect(themeColorMeta()).toBe('#1d1e28')
+  })
+
+  it('derives the focus ring and the card and popover foregrounds from the palette', () => {
+    const dark = resolveColorThemeTokens('dracula', true)
+    const light = resolveColorThemeTokens('dracula', false)
+
+    expect(dark?.ring).toBe(dark?.['muted-foreground'])
+    expect(dark?.['card-foreground']).toBe('#f8f8f2')
+    expect(dark?.['popover-foreground']).toBe('#f8f8f2')
+    expect(light?.['card-foreground']).toBe('#1f1f2f')
+    expect(light?.['popover-foreground']).toBe('#1f1f2f')
+    expect(resolveColorThemeTokens('oc-2', true)?.ring).toBe('#707070')
+  })
+
+  it('defines every themed token once for dark mode and once for light mode', () => {
+    const keys = Object.keys(resolveColorThemeTokens('dracula', true) ?? {})
+
+    expect(keys).toEqual(expect.arrayContaining(['ring', 'card-foreground', 'popover-foreground']))
+    for (const key of keys) {
+      expect(countOccurrences(indexCss, `--color-${key}:`)).toBe(2)
+    }
   })
 
   it('applies the Dracula light palette when the mode is light', () => {
