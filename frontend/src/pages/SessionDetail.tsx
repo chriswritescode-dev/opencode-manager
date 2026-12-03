@@ -839,13 +839,13 @@ export function SessionDetail() {
                     handleParentSessionClick();
                   }}
                   aria-label="Parent session"
-                  className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full border border-info/40 px-2 py-0.5 text-[10px] sm:text-xs text-info transition-colors hover:bg-info/10"
+                  className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full border border-info/40 px-2 py-0.5 text-2xs sm:text-xs text-info transition-colors hover:bg-info/10"
                 >
                   <CornerUpLeft className="h-3 w-3 shrink-0" />
                   <span className="truncate">Parent session</span>
                 </button>
               ) : (
-                <p className="flex min-w-0 items-center gap-1 text-[10px] sm:text-xs text-muted-foreground">
+                <p className="flex min-w-0 items-center gap-1 text-2xs sm:text-xs text-muted-foreground">
                   {isRemoteServer && (
                     <Server aria-label="Remote server" className="h-3 w-3 shrink-0 text-highlight" />
                   )}
@@ -861,7 +861,7 @@ export function SessionDetail() {
                 variant="outline"
                 data-testid="session-branch"
                 title={`Branch: ${headerBranch}`}
-                className="hidden sm:inline-flex max-w-44 shrink-0 items-center gap-1 border-border bg-card px-2 font-mono text-[11px] font-normal text-muted-foreground"
+                className="hidden sm:inline-flex max-w-44 shrink-0 items-center gap-1 border-border bg-card px-2 font-mono text-2xs font-normal text-muted-foreground"
               >
                 <GitBranch className="h-3 w-3 shrink-0" />
                 <span className="truncate">{headerBranch}</span>

@@ -29,7 +29,7 @@ function isUnreadRun(lastRun: ScheduleRunSummary): boolean {
 
 function ScheduleJobNewPill() {
   return (
-    <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+    <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary">
       NEW
     </span>
   )
@@ -187,7 +187,7 @@ export function ScheduleJobsTable({
                     {job.retainedWorktreeCount > 0 && (
                       <span
                         title="Worktrees this schedule has left on disk. Manage them from the job details."
-                        className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                        className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground"
                       >
                         {job.retainedWorktreeCount} worktree{job.retainedWorktreeCount === 1 ? '' : 's'}
                       </span>

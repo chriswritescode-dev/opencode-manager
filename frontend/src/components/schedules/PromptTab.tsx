@@ -35,10 +35,10 @@ export function PromptTemplateCard({ template, selected = false, onApply, onEdit
   const content = (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge className="border-transparent bg-highlight text-[10px] uppercase tracking-wide text-highlight-foreground">
+        <Badge className="border-transparent bg-highlight text-2xs uppercase tracking-wide text-highlight-foreground">
           {template.category}
         </Badge>
-        <Badge className="border-transparent bg-muted text-[10px] uppercase tracking-wide text-foreground">
+        <Badge className="border-transparent bg-muted text-2xs uppercase tracking-wide text-foreground">
           {template.cadenceHint}
         </Badge>
       </div>

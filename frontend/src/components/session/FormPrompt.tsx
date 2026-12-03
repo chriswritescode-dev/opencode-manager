@@ -453,7 +453,7 @@ function FieldLabel({
         {required && <span className="text-destructive ml-0.5">*</span>}
       </label>
       {description && (
-        <p id={`${id}-description`} className="text-[15px] text-foreground/70 md:text-xs">
+        <p id={`${id}-description`} className="text-sm text-foreground/70 md:text-xs">
           {description}
         </p>
       )}
@@ -478,7 +478,7 @@ function FieldGroup({
         {label}
         {required && <span className="text-destructive ml-0.5">*</span>}
       </legend>
-      {description && <p className="text-[15px] text-foreground/70 md:text-xs">{description}</p>}
+      {description && <p className="text-sm text-foreground/70 md:text-xs">{description}</p>}
       {children}
     </fieldset>
   )

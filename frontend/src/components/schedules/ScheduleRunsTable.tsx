@@ -98,7 +98,7 @@ export function ScheduleRunsTable({
                       {getRunTitle(run)}
                     </button>
                     {isUnread && (
-                      <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">NEW</span>
+                      <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary">NEW</span>
                     )}
                   </span>
                   {run.errorText && (

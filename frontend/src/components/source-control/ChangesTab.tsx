@@ -184,7 +184,7 @@ export function ChangesTab({ repoId, onFileSelect, onClearFileSelection, selecte
               )}
               Commit {stagedFiles.length > 0 && `(${stagedFiles.length} staged)`}
             </Button>
-            <p className="text-[10px] text-muted-foreground text-center">
+            <p className="text-2xs text-muted-foreground text-center">
               {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter to commit
             </p>
           </div>

@@ -14,7 +14,7 @@ export function ActivityCountPill({ needsInput, running, className }: ActivityCo
     <span
       aria-hidden="true"
       className={cn(
-        'flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none',
+        'flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-semibold leading-none',
         needsInput > 0 ? 'bg-warning text-warning-foreground' : 'bg-primary text-primary-foreground',
         className,
       )}

@@ -48,6 +48,7 @@
   --color-syntax-variable: #ffa657;
   --color-syntax-operator: #79c0ff;
   --color-syntax-punctuation: #d4d4d8;
+  --text-2xs: 0.625rem;
 }
 
 :root:not(.dark) {

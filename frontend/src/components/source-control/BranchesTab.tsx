@@ -330,10 +330,10 @@ export function BranchesTab({ repoId, currentBranch }: BranchesTabProps) {
                     )}
                     <span className="flex-1 text-sm truncate">{branch.name}</span>
                     {(isCheckedOutElsewhere || (isCurrent && isRepoWorktree)) && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-primary">worktree</span>
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-primary/20 text-primary">worktree</span>
                     )}
                     {branch.type === 'local' && !branch.upstream && !branch.isWorktree && !(isCurrent && isRepoWorktree) && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">local</span>
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">local</span>
                     )}
                     {isCurrent && <Check className={`w-4 h-4 ${GIT_UI_COLORS.current}`} />}
                   </button>

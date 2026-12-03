@@ -129,7 +129,7 @@ export function PromptSuggestions<T>({
             )}
           </span>
           {item.tag && (
-            <span className="flex-shrink-0 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border opacity-80">
+            <span className="flex-shrink-0 text-2xs font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border opacity-80">
               {item.tag}
             </span>
           )}

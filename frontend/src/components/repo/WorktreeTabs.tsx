@@ -41,7 +41,7 @@ export function WorktreeTabs({
             <TabsTrigger value="workspaces" className={tabClassName}>
               <Layers className="h-3 w-3 shrink-0 text-primary" />
               <span className={`min-w-0 truncate ${activeLabelClassName}`}>Worktrees</span>
-              <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-[11px] leading-4 text-muted-foreground">
+              <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-2xs leading-4 text-muted-foreground">
                 {workspaces.length}
               </span>
             </TabsTrigger>

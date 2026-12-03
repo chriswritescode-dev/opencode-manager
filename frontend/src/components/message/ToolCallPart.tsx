@@ -266,7 +266,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
         {isCompleted && <span className="text-success text-sm font-medium">✓</span>}
         {isError && <span className="text-destructive text-sm font-medium">✗</span>}
         <span className="font-medium text-foreground truncate">{description}</span>
-        <span className="text-[11px] font-medium text-highlight shrink-0">sub-agent</span>
+        <span className="text-2xs font-medium text-highlight shrink-0">sub-agent</span>
         {backgroundIndicator}
         {subagentSessionId && <ExternalLink className="w-3 h-3 shrink-0 text-primary" />}
       </div>

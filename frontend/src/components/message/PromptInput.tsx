@@ -1209,7 +1209,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
             }`}
           >
             {key.symbol}
-            <span className="truncate font-sans text-[11px] font-medium opacity-80">{key.label}</span>
+            <span className="truncate font-sans text-2xs font-medium opacity-80">{key.label}</span>
           </button>
         )
       })}
@@ -1249,7 +1249,7 @@ return (
       {composerModeStyle && (
         <span
           data-testid="composer-mode-badge"
-          className={`absolute -top-2.5 left-3 z-10 px-1.5 py-0.5 rounded text-[10px] font-bold tracking-widest pointer-events-none ${composerModeStyle.badge}`}
+          className={`absolute -top-2.5 left-3 z-10 px-1.5 py-0.5 rounded text-2xs font-bold tracking-widest pointer-events-none ${composerModeStyle.badge}`}
         >
           {composerModeStyle.label}
         </span>
