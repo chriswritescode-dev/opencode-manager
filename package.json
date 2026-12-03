@@ -40,6 +40,7 @@
     "docker:restart": "docker-compose restart"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@oxlint/plugins": "1.93.0",
     "@playwright/test": "^1.64.0",
     "concurrently": "^9.1.0",

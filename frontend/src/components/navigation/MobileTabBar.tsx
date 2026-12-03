@@ -192,21 +192,23 @@ function buildScheduleTabs(scheduleTab: ScheduleTab, setScheduleTab: (tab: Sched
 
 interface TabBarRowProps {
   tabs: TabDef[]
+  label: string
 }
 
-const TabBarRow = memo(function TabBarRow({ tabs }: TabBarRowProps) {
+const TabBarRow = memo(function TabBarRow({ tabs, label }: TabBarRowProps) {
   return (
-    <div className="fixed bottom-0 inset-x-0 z-40 flex border-t border-border bg-card/90 backdrop-blur-sm pb-safe">
+    <nav aria-label={label} className="fixed bottom-0 inset-x-0 z-40 flex border-t border-border bg-card/90 backdrop-blur-sm pb-safe">
       {tabs.map((tab) => {
         const Icon = tab.icon
         return (
           <button
             key={tab.key}
             type="button"
+            aria-current={tab.active ? 'true' : undefined}
             className={cn(
               'relative flex-1 flex flex-col items-center justify-center gap-1 px-2 py-2 text-xs font-medium border-b-2 transition-colors',
               tab.active
-                ? 'text-primary border-primary'
+                ? 'text-foreground border-primary'
                 : 'text-muted-foreground border-transparent hover:text-foreground',
             )}
             onClick={tab.onClick}
@@ -225,7 +227,7 @@ const TabBarRow = memo(function TabBarRow({ tabs }: TabBarRowProps) {
           </button>
         )
       })}
-    </div>
+    </nav>
   )
 })
 
@@ -276,5 +278,5 @@ export const MobileTabBar = memo(function MobileTabBar() {
   if (!isMobile) return null
   if (routeState.mode === 'hidden') return null
 
-  return <TabBarRow tabs={tabs} />
+  return <TabBarRow tabs={tabs} label={routeState.mode === 'schedule' ? 'Schedule navigation' : 'Primary navigation'} />
 })

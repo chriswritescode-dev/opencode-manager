@@ -195,17 +195,39 @@ describe('MobileTabBar', () => {
   it('Sessions tab is active when pathname is / and no sheet is open', () => {
     renderTabBar('/')
 
-    const sessionsButton = screen.getByText('Sessions').closest('button')
-    expect(sessionsButton).toHaveClass('text-primary')
+    const sessionsButton = screen.getByRole('button', { name: 'Sessions' })
+    expect(sessionsButton).toHaveAttribute('aria-current', 'true')
+    expect(sessionsButton).toHaveClass('text-foreground')
     expect(sessionsButton).toHaveClass('border-primary')
+    expect(sessionsButton).not.toHaveClass('text-primary')
+    expect(screen.getByRole('button', { name: 'Files' })).not.toHaveAttribute('aria-current')
   })
 
   it('Sessions tab is active when openSheet is sessions regardless of pathname', () => {
     renderTabBar('/repos/123?mobileTab=sessions')
 
-    const sessionsButton = screen.getByText('Sessions').closest('button')
-    expect(sessionsButton).toHaveClass('text-primary')
+    const sessionsButton = screen.getByRole('button', { name: 'Sessions' })
+    expect(sessionsButton).toHaveAttribute('aria-current', 'true')
+    expect(sessionsButton).toHaveClass('text-foreground')
     expect(sessionsButton).toHaveClass('border-primary')
+  })
+
+  it('wraps the global tabs in a Primary navigation landmark', () => {
+    renderTabBar('/schedules')
+
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    const schedulesButton = screen.getByRole('button', { name: 'Schedules' })
+    expect(nav).toContainElement(schedulesButton)
+    expect(schedulesButton).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('wraps the schedule tabs in a Schedule navigation landmark', () => {
+    renderTabBar('/repos/123/schedules')
+
+    const nav = screen.getByRole('navigation', { name: 'Schedule navigation' })
+    expect(nav).toContainElement(screen.getByRole('button', { name: 'Jobs' }))
+    expect(screen.getByRole('button', { name: 'Jobs' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('button', { name: 'Runs' })).not.toHaveAttribute('aria-current')
   })
 
   it('does not render tab bar on SessionDetail path /repos/:id/sessions/:sid', () => {
