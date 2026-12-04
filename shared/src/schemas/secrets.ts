@@ -83,6 +83,13 @@ export const SecretAllowedHostSchema = z
         code: 'custom',
         message: 'Host must be a hostname or a *.wildcard hostname without a scheme, port, path, or IP address',
       })
+      return
+    }
+    if (host.startsWith('*.') && !host.slice(2).includes('.')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Wildcard hosts must cover a domain with at least two labels, such as *.example.com',
+      })
     }
   })
   .transform((host) => host.toLowerCase())

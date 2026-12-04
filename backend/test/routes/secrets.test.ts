@@ -186,6 +186,8 @@ describe('secret routes', () => {
     const bodies = [
       { value: 'v', agentHidden: true },
       { value: 'v', agentHidden: true, allowedHosts: ['*'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['*.com'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['*.io'] },
       { value: 'v', agentHidden: true, allowedHosts: ['https://example.com'] },
       { value: 'v', agentHidden: true, allowedHosts: ['example.com:443'] },
       { value: 'v', agentHidden: true, allowedHosts: ['example.com/path'] },
