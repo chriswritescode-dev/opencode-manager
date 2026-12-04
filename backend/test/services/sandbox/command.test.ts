@@ -713,6 +713,7 @@ describe('sandbox secret specs', () => {
   })
 
   it('refuses to derive a placeholder without an AUTH_SECRET', async () => {
+    const previousAuthSecret = process.env.AUTH_SECRET
     process.env.AUTH_SECRET = ''
     try {
       vi.resetModules()
@@ -721,7 +722,12 @@ describe('sandbox secret specs', () => {
       )
       expect(() => placeholderForEmptySecret(VM_NAME, SECRET_NAME)).toThrow('AUTH_SECRET')
     } finally {
-      delete process.env.AUTH_SECRET
+      if (previousAuthSecret === undefined) {
+        delete process.env.AUTH_SECRET
+      } else {
+        process.env.AUTH_SECRET = previousAuthSecret
+      }
+      vi.resetModules()
     }
   })
 
