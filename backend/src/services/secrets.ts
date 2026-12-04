@@ -18,6 +18,8 @@ const secretValueRowSchema = z.object({
   environment: z.string(),
   name: z.string(),
   value: z.string(),
+  agent_hidden: z.number(),
+  allowed_hosts: z.string(),
 })
 
 const secretRowSchema = secretValueRowSchema.extend({ updated_at: z.number() })
@@ -29,6 +31,16 @@ type SecretRow = z.infer<typeof secretRowSchema>
 export interface ResolvedSecretValues {
   secrets: Record<string, string>
   vars: Record<string, string>
+  hidden: Record<string, string[]>
+}
+
+function parseAllowedHosts(row: SecretValueRow): string[] | null {
+  try {
+    const parsed = z.array(z.string()).safeParse(JSON.parse(row.allowed_hosts))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
 }
 
 export class SecretsService {
@@ -38,10 +50,20 @@ export class SecretsService {
     return this.selectRows(kind, repoId).map((row) => this.toEntry(kind, row))
   }
 
-  set(kind: SecretKind, repoId: number | null, environment: string | null, name: string, value: string): void {
+  set(
+    kind: SecretKind,
+    repoId: number | null,
+    environment: string | null,
+    name: string,
+    value: string,
+    hidden: { agentHidden: boolean; allowedHosts: string[] } = { agentHidden: false, allowedHosts: [] },
+  ): void {
     const normalizedEnvironment = environment ?? ''
     if (repoId === null && normalizedEnvironment !== '') {
       throw new SecretsServiceError('Environments are only supported for repository secrets', 400)
+    }
+    if (kind === 'variable' && hidden.agentHidden) {
+      throw new SecretsServiceError('Only secrets can be hidden from agents', 400)
     }
 
     const now = Date.now()
@@ -49,11 +71,21 @@ export class SecretsService {
 
     this.db
       .prepare(
-        `INSERT INTO secrets (kind, repo_id, environment, name, value, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(kind, COALESCE(repo_id, ${GLOBAL_SECRETS_SCOPE_ID}), environment, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        `INSERT INTO secrets (kind, repo_id, environment, name, value, agent_hidden, allowed_hosts, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(kind, COALESCE(repo_id, ${GLOBAL_SECRETS_SCOPE_ID}), environment, name) DO UPDATE SET value = excluded.value, agent_hidden = excluded.agent_hidden, allowed_hosts = excluded.allowed_hosts, updated_at = excluded.updated_at`,
       )
-      .run(kind, repoId, normalizedEnvironment, name, storedValue, now, now)
+      .run(
+        kind,
+        repoId,
+        normalizedEnvironment,
+        name,
+        storedValue,
+        hidden.agentHidden ? 1 : 0,
+        JSON.stringify(hidden.allowedHosts),
+        now,
+        now,
+      )
   }
 
   delete(kind: SecretKind, repoId: number | null, environment: string | null, name: string): boolean {
@@ -68,7 +100,7 @@ export class SecretsService {
     const rows: SecretValueRow[] = secretValueRowSchema.array().parse(
       this.db
         .prepare(
-          `SELECT kind, repo_id, environment, name, value FROM secrets
+          `SELECT kind, repo_id, environment, name, value, agent_hidden, allowed_hosts FROM secrets
            WHERE repo_id IS NULL OR repo_id = ?
            ORDER BY CASE WHEN repo_id IS NULL THEN 0 WHEN environment = '' THEN 1 ELSE 2 END`,
         )
@@ -77,6 +109,7 @@ export class SecretsService {
 
     const secrets: Record<string, string> = {}
     const vars: Record<string, string> = {}
+    const hidden: Record<string, string[]> = {}
 
     for (const row of rows) {
       if (row.repo_id !== null && row.environment !== '' && row.environment !== environment) {
@@ -88,20 +121,31 @@ export class SecretsService {
           secrets[row.name] = decryptSecret(row.value)
         } catch {
           logger.warn(`Skipping secret "${row.name}" because it could not be decrypted`)
+          continue
+        }
+
+        const allowedHosts = parseAllowedHosts(row)
+        if (allowedHosts === null) {
+          logger.warn(`Skipping hidden settings for secret "${row.name}" because its allowed hosts are invalid`)
+          delete hidden[row.name]
+        } else if (row.agent_hidden === 1) {
+          hidden[row.name] = allowedHosts
+        } else {
+          delete hidden[row.name]
         }
       } else {
         vars[row.name] = row.value
       }
     }
 
-    return { secrets, vars }
+    return { secrets, vars, hidden }
   }
 
   private selectRows(kind: SecretKind, repoId: number | null): SecretRow[] {
     return secretRowSchema.array().parse(
       this.db
         .prepare(
-          'SELECT kind, repo_id, environment, name, value, updated_at FROM secrets WHERE kind = ? AND repo_id IS ? ORDER BY name',
+          'SELECT kind, repo_id, environment, name, value, agent_hidden, allowed_hosts, updated_at FROM secrets WHERE kind = ? AND repo_id IS ? ORDER BY name',
         )
         .all(kind, repoId),
     )
@@ -113,7 +157,12 @@ export class SecretsService {
       environment: row.environment === '' ? null : row.environment,
       updatedAt: row.updated_at,
     }
-    if (kind === 'variable') entry.value = row.value
+    if (kind === 'variable') {
+      entry.value = row.value
+      return entry
+    }
+    entry.agentHidden = row.agent_hidden === 1
+    entry.allowedHosts = parseAllowedHosts(row) ?? []
     return entry
   }
 }
