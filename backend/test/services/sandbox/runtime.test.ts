@@ -353,7 +353,7 @@ function hiddenRepoEnv(secrets: TestHiddenSecret[]) {
           policy.kind === 'reveal'
             ? secret.value
             : policy.kind === 'placeholder'
-              ? policy.placeholderFor(secret.name)
+              ? policy.placeholderFor(secret.name, secret)
               : ''
       }
       return { env, maskValues: [], hiddenSecrets }
@@ -1004,7 +1004,7 @@ describe('SandboxRuntimeService', () => {
             policy.kind === 'reveal'
               ? binding.value
               : policy.kind === 'placeholder'
-                ? policy.placeholderFor(binding.name)
+                ? policy.placeholderFor(binding.name, binding)
                 : ''
         }
         return { env, maskValues: [], hiddenSecrets: bindings.map((binding) => ({ ...binding })) }
@@ -1023,6 +1023,40 @@ describe('SandboxRuntimeService', () => {
     expect(readFileSync(path.join(fakeMsbStateDir, 'vms', VM_NAME, 'secrets.json'), 'utf8')).not.toContain(
       'OCM_SECRET_OTHER',
     )
+  })
+
+  it('withholds a working directory hidden secret whose value differs from the session secret', async () => {
+    enableEnforcement()
+    installFakeMsb(new Map())
+    const nested = path.join(repoADir, 'nested')
+    mkdirSync(nested, { recursive: true })
+    const sessionSecret: TestHiddenSecret = { name: 'TOKEN', value: 'hunter2', allowedHosts: ['api.example.com'] }
+    const workingSecret: TestHiddenSecret = { name: 'TOKEN', value: 'other-value', allowedHosts: ['api.example.com'] }
+    const repoEnv = {
+      resolveForDirectory: vi.fn(async (dir: string, policy: HiddenSecretPolicy = { kind: 'withhold' }) => {
+        const bindings = dir === repoADir ? [sessionSecret] : [workingSecret]
+        const env: Record<string, string> = {}
+        for (const binding of bindings) {
+          env[binding.name] =
+            policy.kind === 'reveal'
+              ? binding.value
+              : policy.kind === 'placeholder'
+                ? policy.placeholderFor(binding.name, binding)
+                : ''
+        }
+        return { env, maskValues: [], hiddenSecrets: bindings.map((binding) => ({ ...binding })) }
+      }),
+    } satisfies Pick<RepoEnvService, 'resolveForDirectory'>
+    const withSecrets = new SandboxRuntimeService(db, repoEnv)
+
+    const plan = await withSecrets.planShell(nested, shellTarget(repoADir))
+
+    expect(plan).toEqual({
+      mode: 'sandbox',
+      name: VM_NAME,
+      workdir: nested,
+      env: { TOKEN: '' },
+    })
   })
 
   it('leaves a hidden secret with no allowed hosts out of the VM and withholds it', async () => {

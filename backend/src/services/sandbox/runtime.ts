@@ -1281,10 +1281,20 @@ export class SandboxRuntimeService {
       }
       let mask: string[] = []
       if (this.repoEnvService) {
-        const placeholders = new Map(secrets.map((secret) => [secret.name, secret.placeholder]))
+        const secretsByName = new Map(secrets.map((secret) => [secret.name, secret]))
         const repoEnv = await this.repoEnvService.resolveForDirectory(directory, {
           kind: 'placeholder',
-          placeholderFor: (secretName) => placeholders.get(secretName) ?? '',
+          placeholderFor: (secretName, binding) => {
+            const secret = secretsByName.get(secretName)
+            if (!secret || secret.value !== binding.value) return ''
+            const specHosts = new Set(secret.allowedHosts)
+            const bindingHosts = new Set(binding.allowedHosts)
+            if (specHosts.size !== bindingHosts.size) return ''
+            for (const host of specHosts) {
+              if (!bindingHosts.has(host)) return ''
+            }
+            return secret.placeholder
+          },
         })
         Object.assign(env, repoEnv.env)
         mask = repoEnv.maskValues

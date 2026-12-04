@@ -24,7 +24,7 @@ export interface HiddenSecretBinding {
 export type HiddenSecretPolicy =
   | { kind: 'withhold' }
   | { kind: 'reveal' }
-  | { kind: 'placeholder'; placeholderFor: (name: string) => string }
+  | { kind: 'placeholder'; placeholderFor: (name: string, binding: HiddenSecretBinding) => string }
 
 export interface ResolvedRepoEnv {
   env: Record<string, string>
@@ -100,14 +100,15 @@ export class RepoEnvService {
       const hiddenSecrets = new Map<string, HiddenSecretBinding>()
 
       const hiddenValue = (name: string, value: string, allowedHosts: string[]): string => {
+        const binding: HiddenSecretBinding = { name, value, allowedHosts }
         if (!hiddenSecrets.has(name)) {
-          hiddenSecrets.set(name, { name, value, allowedHosts })
+          hiddenSecrets.set(name, binding)
         }
         if (policy.kind === 'reveal') {
           return value
         }
         if (policy.kind === 'placeholder') {
-          return policy.placeholderFor(name)
+          return policy.placeholderFor(name, binding)
         }
         return ''
       }

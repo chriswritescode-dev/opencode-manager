@@ -333,7 +333,7 @@ describe('RepoEnvService', () => {
       expect(result.maskValues).toEqual(['plain-value'])
       expect(result.hiddenSecrets).toEqual([hiddenBinding])
       expect(placeholderFor).toHaveBeenCalledTimes(2)
-      expect(placeholderFor).toHaveBeenCalledWith('HID')
+      expect(placeholderFor).toHaveBeenCalledWith('HID', hiddenBinding)
     })
 
     it('keeps a hidden secret with an empty host list hidden', async () => {
