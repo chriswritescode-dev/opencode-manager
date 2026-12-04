@@ -1,10 +1,11 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
+import { createHmac } from 'crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { ENV, getAssistantOpenCodeDir, getForgeWorktreesPath, getOpenCodeAgentTmpPath, getOpenCodeGlobalSkillsPath, getOpenCodeToolOutputPath, getOpenCodeWorktreesPath, getReposPath, getScheduleWorktreesPath } from '@opencode-manager/shared/config/env'
-import { unwrapSandboxExecCommand } from '@opencode-manager/shared/utils'
+import { unwrapSandboxExecCommand, type JsonValue } from '@opencode-manager/shared/utils'
 import {
   SESSION_SANDBOX_NAME_PATTERN,
   SANDBOX_UNAVAILABLE_PREFIX,
@@ -18,12 +19,16 @@ import {
   buildSandboxProvisionArgs,
   buildSandboxPullArgs,
   buildSandboxRemoveArgs,
+  buildSandboxSecretConf,
+  buildSandboxSecretEnv,
   buildSandboxStartArgs,
   buildSandboxStopArgs,
   buildSandboxStopManagedArgs,
+  buildSandboxTrustCaArgs,
   buildSandboxVerifyProvisionArgs,
   buildSandboxVersionArgs,
   buildSandboxVolumeRemoveArgs,
+  buildSandboxModifySecretArgs,
   parseMemoryMib,
   quoteForShell,
   resolveExpectedSandboxNetworkPolicy,
@@ -35,8 +40,12 @@ import {
   sandboxDockerDataVolumeName,
   sandboxMountRoots,
   sandboxNetworkPolicyMismatch,
+  sandboxSecretEnvName,
+  sandboxSecretPlaceholder,
+  sandboxSecretsMismatch,
   sandboxVmMountRoots,
   sessionSandboxName,
+  type SandboxSecretSpec,
   type SandboxVmSpec,
 } from '../../../src/services/sandbox/command'
 import { isPathWithinRoot } from '../../../src/utils/fs-safe'
@@ -52,6 +61,7 @@ function vmSpec(overrides: Partial<SandboxVmSpec> = {}): SandboxVmSpec {
     projectMounts: [getReposPath()],
     cpus: ENV.SANDBOX.CPUS,
     memoryMib: parseMemoryMib(ENV.SANDBOX.MEMORY) ?? 0,
+    secrets: [],
     ...overrides,
   }
 }
@@ -640,6 +650,235 @@ describe('sandbox command builders', () => {
       process.env.PATH = originalPath
       rmSync(fakeBin, { recursive: true, force: true })
     }
+  })
+})
+
+describe('sandbox secret specs', () => {
+  const SECRET_NAME = 'API_TOKEN'
+  const ENV_VAR = sandboxSecretEnvName(SECRET_NAME)
+  const ALLOWED_HOSTS = ['api.example.com', '*.example.org']
+
+  function secret(overrides: Partial<SandboxSecretSpec> = {}): SandboxSecretSpec {
+    return {
+      name: SECRET_NAME,
+      envVar: ENV_VAR,
+      placeholder: sandboxSecretPlaceholder(VM_NAME, SECRET_NAME),
+      allowedHosts: [...ALLOWED_HOSTS],
+      value: 'real-secret-value',
+      ...overrides,
+    }
+  }
+
+  type InspectedSecretEntry = {
+    env_var: JsonValue
+    value?: JsonValue
+    source?: JsonValue
+    placeholder: JsonValue
+    allowed_hosts: JsonValue
+    substitution: JsonValue
+    passthrough_hosts?: JsonValue
+    require_tls_identity?: JsonValue
+  }
+
+  function inspectedEntry(overrides: Partial<InspectedSecretEntry> = {}): InspectedSecretEntry {
+    return {
+      env_var: ENV_VAR,
+      value: '',
+      source: { kind: 'env', var: ENV_VAR },
+      placeholder: sandboxSecretPlaceholder(VM_NAME, SECRET_NAME),
+      allowed_hosts: [{ exact: 'api.example.com' }, { wildcard: 'example.org' }],
+      substitution: { headers: true, query: false, body: false },
+      passthrough_hosts: [],
+      require_tls_identity: true,
+      ...overrides,
+    }
+  }
+
+  function inspected(entry: JsonValue = inspectedEntry()): JsonValue {
+    return { secrets: [entry] }
+  }
+
+  it('derives a stable, per-VM placeholder with 32 hex characters', () => {
+    const placeholder = sandboxSecretPlaceholder(VM_NAME, SECRET_NAME)
+    const expected = `ocm-secret-${createHmac('sha256', ENV.AUTH.SECRET)
+      .update(`${VM_NAME}\u0000${SECRET_NAME}`)
+      .digest('hex')
+      .slice(0, 32)}`
+
+    expect(placeholder).toBe(expected)
+    expect(placeholder).toMatch(/^ocm-secret-[0-9a-f]{32}$/)
+    expect(sandboxSecretPlaceholder(VM_NAME, SECRET_NAME)).toBe(placeholder)
+    expect(sandboxSecretPlaceholder(sessionSandboxName('ses_other'), SECRET_NAME)).not.toBe(placeholder)
+    expect(sandboxSecretPlaceholder(VM_NAME, 'OTHER_SECRET')).not.toBe(placeholder)
+  })
+
+  it('refuses to derive a placeholder without an AUTH_SECRET', async () => {
+    process.env.AUTH_SECRET = ''
+    try {
+      vi.resetModules()
+      const { sandboxSecretPlaceholder: placeholderForEmptySecret } = await import(
+        '../../../src/services/sandbox/command'
+      )
+      expect(() => placeholderForEmptySecret(VM_NAME, SECRET_NAME)).toThrow('AUTH_SECRET')
+    } finally {
+      delete process.env.AUTH_SECRET
+    }
+  })
+
+  it('derives the OCM_SECRET_ env var name for a secret', () => {
+    expect(ENV_VAR).toBe('OCM_SECRET_API_TOKEN')
+    expect(sandboxSecretEnvName('OTHER')).toBe('OCM_SECRET_OTHER')
+  })
+
+  it('builds a value-free secret conf keyed and sorted by env var with headers-only substitution', () => {
+    const spec = vmSpec({
+      secrets: [
+        secret({ name: 'ZED', envVar: sandboxSecretEnvName('ZED'), placeholder: sandboxSecretPlaceholder(VM_NAME, 'ZED') }),
+        secret(),
+      ],
+    })
+    const conf = JSON.parse(buildSandboxSecretConf(spec))
+
+    expect(Object.keys(conf)).toEqual([ENV_VAR, sandboxSecretEnvName('ZED')])
+    expect(conf[ENV_VAR]).toEqual({
+      value: { $msb_env: ENV_VAR },
+      placeholder: sandboxSecretPlaceholder(VM_NAME, SECRET_NAME),
+      allow: ALLOWED_HOSTS,
+      substitution: { headers: true, query: false, body: false },
+    })
+    expect(buildSandboxSecretConf(spec)).not.toContain('real-secret-value')
+  })
+
+  it('returns secret values only through the child-process environment map', () => {
+    expect(buildSandboxSecretEnv(vmSpec({ secrets: [secret()] }))).toEqual({ [ENV_VAR]: 'real-secret-value' })
+    expect(buildSandboxSecretEnv(vmSpec())).toEqual({})
+  })
+
+  it('adds --secret-conf only when a path is supplied and keeps it before the image', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+    expect(buildSandboxCreateArgs(spec)).not.toContain('--secret-conf')
+
+    const args = buildSandboxCreateArgs(spec, { secretConfPath: '/run/ocm/secrets.json' })
+    const confIndex = args.indexOf('--secret-conf')
+    expect(confIndex).toBeGreaterThan(-1)
+    expect(args[confIndex + 1]).toBe('/run/ocm/secrets.json')
+    expect(confIndex).toBeLessThan(args.indexOf(ENV.SANDBOX.IMAGE))
+    expect(buildCanonicalSandboxSpec(spec)).toEqual(buildCanonicalSandboxSpec(vmSpec()))
+  })
+
+  it('builds modify args that name the env var and allowed hosts without the value', () => {
+    expect(buildSandboxModifySecretArgs(VM_NAME, secret())).toEqual([
+      'modify',
+      VM_NAME,
+      '--secret',
+      `${ENV_VAR}@api.example.com,*.example.org`,
+    ])
+    expect(buildSandboxModifySecretArgs(VM_NAME, secret()).join(' ')).not.toContain('real-secret-value')
+  })
+
+  it('accepts the exact expected secret set and ignores an absent or empty block when no secrets are expected', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+    expect(sandboxSecretsMismatch(inspected(), spec)).toBeNull()
+    expect(sandboxSecretsMismatch(undefined, vmSpec())).toBeNull()
+    expect(sandboxSecretsMismatch(null, vmSpec())).toBeNull()
+    expect(sandboxSecretsMismatch({ secrets: [] }, vmSpec())).toBeNull()
+  })
+
+  it('accepts an absent value and wildcard hosts written with a leading star', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+    const entry = inspectedEntry()
+    delete entry.value
+    entry.allowed_hosts = [{ exact: 'api.example.com' }, { wildcard: '*.example.org' }]
+
+    expect(sandboxSecretsMismatch(inspected(entry), spec)).toBeNull()
+  })
+
+  it('rejects a non-empty value, a literal source, and a changed placeholder', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+
+    expect(sandboxSecretsMismatch(inspected(inspectedEntry({ value: 'leaked' })), spec)).toContain(
+      `${ENV_VAR} must not carry a value`,
+    )
+    const literal = inspectedEntry()
+    delete literal.source
+    expect(sandboxSecretsMismatch(inspected(literal), spec)).toContain(ENV_VAR)
+    expect(
+      sandboxSecretsMismatch(inspected(inspectedEntry({ placeholder: `ocm-secret-${'0'.repeat(32)}` })), spec),
+    ).toContain(`${ENV_VAR} does not match the expected placeholder`)
+  })
+
+  it('rejects an extra, missing, or renamed secret', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+    const extra = inspectedEntry({
+      env_var: sandboxSecretEnvName('EXTRA'),
+      source: { kind: 'env', var: sandboxSecretEnvName('EXTRA') },
+    })
+
+    expect(sandboxSecretsMismatch({ secrets: [inspectedEntry(), extra] }, spec)).toContain('expected 1, found 2')
+    expect(sandboxSecretsMismatch({ secrets: [] }, spec)).toContain('expected 1, found 0')
+    expect(
+      sandboxSecretsMismatch(inspected(inspectedEntry({ env_var: sandboxSecretEnvName('RENAMED') })), spec),
+    ).toContain(`${ENV_VAR} is missing`)
+  })
+
+  it('rejects an any, changed, or malformed allowed host set', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+
+    expect(sandboxSecretsMismatch(inspected(inspectedEntry({ allowed_hosts: ['any'] })), spec)).toContain(
+      'must not allow any host',
+    )
+    expect(
+      sandboxSecretsMismatch(inspected(inspectedEntry({ allowed_hosts: [{ exact: 'evil.example.com' }] })), spec),
+    ).toContain('allowed hosts do not match')
+    expect(sandboxSecretsMismatch(inspected(inspectedEntry({ allowed_hosts: 'api.example.com' })), spec)).toContain(
+      'malformed allowed hosts',
+    )
+  })
+
+  it('rejects query or body substitution and any passthrough host', () => {
+    const spec = vmSpec({ secrets: [secret()] })
+
+    expect(
+      sandboxSecretsMismatch(
+        inspected(inspectedEntry({ substitution: { headers: true, query: true, body: false } })),
+        spec,
+      ),
+    ).toContain('must substitute only HTTPS request headers')
+    expect(
+      sandboxSecretsMismatch(
+        inspected(inspectedEntry({ substitution: { headers: true, query: false, body: true } })),
+        spec,
+      ),
+    ).toContain('must substitute only HTTPS request headers')
+    expect(
+      sandboxSecretsMismatch(inspected(inspectedEntry({ passthrough_hosts: ['api.example.com'] })), spec),
+    ).toContain('must not pass through any host')
+    expect(sandboxSecretsMismatch(inspected(inspectedEntry({ require_tls_identity: false })), spec)).toContain(
+      'must require the TLS identity',
+    )
+  })
+
+  it('rejects a malformed block and a non-empty block when no secrets are expected', () => {
+    expect(sandboxSecretsMismatch('nope', vmSpec())).toBe('sandbox configuration network.secrets is malformed')
+    expect(sandboxSecretsMismatch({ secrets: 'nope' }, vmSpec())).toBe(
+      'sandbox configuration network.secrets is malformed',
+    )
+    expect(sandboxSecretsMismatch(inspected(), vmSpec())).toBe(
+      'sandbox configuration network.secrets must be empty',
+    )
+  })
+
+  it('builds CA trust args that import the interception certificate into the Chromium NSS database', () => {
+    const args = buildSandboxTrustCaArgs(VM_NAME)
+
+    expect(args.slice(0, 6)).toEqual(['exec', VM_NAME, '--no-tty', '-q', '-u', resolveSandboxExecUser()])
+    expect(args.slice(6, 9)).toEqual(['--', '/bin/sh', '-c'])
+    const script = args[9]
+    expect(script).toContain('/.msb/tls/ca.pem')
+    expect(script).toContain('command -v certutil')
+    expect(script).toContain('mkdir -p "$HOME/.pki/nssdb"')
+    expect(script).toContain('certutil -N -d sql:"$HOME/.pki/nssdb" --empty-password')
+    expect(script).toContain('certutil -A -d sql:"$HOME/.pki/nssdb" -n microsandbox-interception -t C,, -i "$ca"')
   })
 })
 

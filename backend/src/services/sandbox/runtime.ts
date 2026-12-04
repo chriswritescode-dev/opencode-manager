@@ -1137,6 +1137,7 @@ export class SandboxRuntimeService {
       projectMounts,
       cpus: target.resources.cpus,
       memoryMib: target.resources.memoryMib,
+      secrets: [],
     }
     const state = vmState(spec.name)
     state.lastUsedAt = Date.now()
