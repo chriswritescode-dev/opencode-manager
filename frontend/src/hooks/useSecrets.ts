@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { SecretEntry, SecretKind } from '@opencode-manager/shared/schemas'
+import type { SecretEntry, SecretKind, SetSecretRequest } from '@opencode-manager/shared/schemas'
 import { deleteSecret, listSecrets, setSecret, type SecretScope } from '@/api/secrets'
 
 interface SetSecretVariables {
@@ -7,6 +7,24 @@ interface SetSecretVariables {
   name: string
   value: string
   environment?: string
+  agentHidden?: boolean
+  allowedHosts?: string[]
+}
+
+function buildSetSecretRequest({
+  kind,
+  value,
+  environment,
+  agentHidden,
+  allowedHosts,
+}: Omit<SetSecretVariables, 'name'>): SetSecretRequest {
+  if (kind !== 'secret') {
+    return environment ? { value, environment } : { value }
+  }
+  const request: SetSecretRequest = { value, agentHidden: agentHidden ?? false }
+  if (environment) request.environment = environment
+  if (agentHidden && allowedHosts && allowedHosts.length > 0) request.allowedHosts = allowedHosts
+  return request
 }
 
 interface DeleteSecretVariables {
@@ -34,8 +52,8 @@ export function useSetSecret(scope: SecretScope) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ kind, name, value, environment }: SetSecretVariables) =>
-      setSecret(scope, kind, name, environment ? { value, environment } : { value }),
+    mutationFn: ({ kind, name, ...variables }: SetSecretVariables) =>
+      setSecret(scope, kind, name, buildSetSecretRequest({ kind, ...variables })),
     onSuccess: (_result, variables) => {
       queryClient.invalidateQueries({ queryKey: secretsQueryKey(scope, variables.kind) })
     },
