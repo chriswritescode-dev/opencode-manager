@@ -21,8 +21,9 @@ function buildSetSecretRequest({
   if (kind !== 'secret') {
     return environment ? { value, environment } : { value }
   }
-  const request: SetSecretRequest = { value, agentHidden: agentHidden ?? false }
+  const request: SetSecretRequest = { value }
   if (environment) request.environment = environment
+  if (agentHidden !== undefined) request.agentHidden = agentHidden
   if (agentHidden && allowedHosts && allowedHosts.length > 0) request.allowedHosts = allowedHosts
   return request
 }
