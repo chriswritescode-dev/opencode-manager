@@ -1,5 +1,5 @@
 import path from 'path'
-import { createHash } from 'crypto'
+import { createHash, createHmac } from 'crypto'
 import { accessSync, constants, realpathSync, statSync } from 'fs'
 import { lstat, readFile, realpath } from 'fs/promises'
 import {
@@ -32,12 +32,54 @@ export function sandboxDockerDataVolumeName(name: string): string {
   return `${name}-docker-data`
 }
 
+export type SandboxSecretSpec = {
+  name: string
+  envVar: string
+  placeholder: string
+  allowedHosts: string[]
+  value: string
+}
+
 export type SandboxVmSpec = {
   name: string
   rootSessionId: string
   projectMounts: string[]
   cpus: number
   memoryMib: number
+  secrets: SandboxSecretSpec[]
+}
+
+export function sandboxSecretEnvName(name: string): string {
+  return `OCM_SECRET_${name}`
+}
+
+export function sandboxSecretPlaceholder(vmName: string, name: string): string {
+  const secret = ENV.AUTH.SECRET
+  if (secret.trim() === '') {
+    throw new Error('AUTH_SECRET is required to derive sandbox secret placeholders')
+  }
+  return `ocm-secret-${createHmac('sha256', secret).update(vmName).update('\u0000').update(name).digest('hex').slice(0, 32)}`
+}
+
+function sortedSandboxSecrets(spec: SandboxVmSpec): SandboxSecretSpec[] {
+  return [...spec.secrets].sort((left, right) => left.envVar.localeCompare(right.envVar))
+}
+
+export function buildSandboxSecretConf(spec: SandboxVmSpec): string {
+  const conf: Record<string, JsonValue> = {}
+  for (const secret of sortedSandboxSecrets(spec)) {
+    conf[secret.envVar] = {
+      value: { $msb_env: secret.envVar },
+      placeholder: secret.placeholder,
+      allow: [...secret.allowedHosts],
+      substitution: { headers: true, query: false, body: false },
+    }
+  }
+  return JSON.stringify(conf)
+}
+
+export function buildSandboxSecretEnv(spec: SandboxVmSpec) {
+  return Object.fromEntries(spec.secrets.map((secret) => [secret.envVar, secret.value]))
 }
 
 export const SANDBOX_UNAVAILABLE_PREFIX = 'Sandbox enforcement is on but the sandbox is unavailable: '
@@ -224,7 +266,10 @@ function parseSandboxNamedMountSpec(spec: string) {
   return { name, guest }
 }
 
-export function buildSandboxCreateArgs(spec: SandboxVmSpec, options: { replace?: boolean } = {}): string[] {
+export function buildSandboxCreateArgs(
+  spec: SandboxVmSpec,
+  options: { replace?: boolean; secretConfPath?: string } = {},
+): string[] {
   const tmpfsSizeMib = resolveSandboxRuntimeTmpfsSizeMib(spec.memoryMib)
   if (tmpfsSizeMib === null) throw new Error('sandbox memory must be positive to size the runtime tmpfs')
   const workdir = spec.projectMounts[0]
@@ -260,6 +305,7 @@ export function buildSandboxCreateArgs(spec: SandboxVmSpec, options: { replace?:
     '/usr/bin/env',
     '--shell',
     '/bin/sh',
+    ...(options.secretConfPath !== undefined ? ['--secret-conf', options.secretConfPath] : []),
     ENV.SANDBOX.IMAGE,
     '--',
     'sleep',
@@ -293,6 +339,10 @@ export function buildSandboxVolumeRemoveArgs(volume: string): string[] {
 
 export function buildSandboxStopManagedArgs(): string[] {
   return ['stop', '--label', 'ocm.managed=true']
+}
+
+export function buildSandboxModifySecretArgs(name: string, secret: SandboxSecretSpec): string[] {
+  return ['modify', name, '--secret', `${secret.envVar}@${secret.allowedHosts.join(',')}`]
 }
 
 export type SandboxNetworkPolicyRule = {
@@ -402,6 +452,130 @@ export function sandboxNetworkPolicyMismatch(inspected: JsonValue | undefined, e
     if (sortedInspected[index] !== sortedExpected[index]) {
       return 'sandbox network policy contains a rule that does not match the configured network profile'
     }
+  }
+  return null
+}
+
+function canonicalExpectedAllowedHost(host: string): string {
+  return host.startsWith('*.') ? `wildcard|${host.slice(2)}` : `exact|${host}`
+}
+
+function canonicalInspectedAllowedHost(entry: JsonValue): string | null | undefined {
+  if (entry === 'any') return null
+  const record = parseJsonObject(entry)
+  if (record === null) return undefined
+  const exact = parseJsonString(record.exact) ?? parseJsonString(record.Exact)
+  if (exact !== null) {
+    return `exact|${exact.toLowerCase()}`
+  }
+  const wildcardValue = record.wildcard ?? record.Wildcard
+  const wildcardString = parseJsonString(wildcardValue)
+  const wildcardRecord = parseJsonObject(wildcardValue)
+  const wildcard =
+    wildcardString ??
+    (wildcardRecord === null
+      ? null
+      : parseJsonString(wildcardRecord.domain) ?? parseJsonString(wildcardRecord.suffix))
+  if (wildcard !== null) {
+    return `wildcard|${wildcard.toLowerCase().replace(/^\*\./, '')}`
+  }
+  return undefined
+}
+
+function sandboxSecretEntryMismatch(entry: JsonValue, secret: SandboxSecretSpec): string | null {
+  const record = parseJsonObject(entry)
+  if (record === null) return `sandbox secret ${secret.envVar} is malformed`
+  const value = record.value
+  if (value !== undefined && value !== null && parseJsonString(value) !== '') {
+    return `sandbox secret ${secret.envVar} must not carry a value`
+  }
+  const source = parseJsonObject(record.source)
+  if (source === null || parseJsonString(source.kind) !== 'env' || parseJsonString(source.var) !== secret.envVar) {
+    return `sandbox secret ${secret.envVar} must come from the ${secret.envVar} environment variable`
+  }
+  if (parseJsonString(record.placeholder) !== secret.placeholder) {
+    return `sandbox secret ${secret.envVar} does not match the expected placeholder`
+  }
+  if (!Array.isArray(record.allowed_hosts)) {
+    return `sandbox secret ${secret.envVar} has malformed allowed hosts`
+  }
+  const inspectedHosts: string[] = []
+  for (const hostEntry of record.allowed_hosts) {
+    const canonical = canonicalInspectedAllowedHost(hostEntry)
+    if (canonical === null) {
+      return `sandbox secret ${secret.envVar} must not allow any host`
+    }
+    if (canonical === undefined) {
+      return `sandbox secret ${secret.envVar} has malformed allowed hosts`
+    }
+    inspectedHosts.push(canonical)
+  }
+  const expectedHosts = secret.allowedHosts.map(canonicalExpectedAllowedHost)
+  if (
+    inspectedHosts.length !== expectedHosts.length ||
+    [...inspectedHosts].sort().join('\n') !== [...expectedHosts].sort().join('\n')
+  ) {
+    return `sandbox secret ${secret.envVar} allowed hosts do not match the expected hosts`
+  }
+  const substitution = parseJsonObject(record.substitution)
+  if (
+    substitution === null ||
+    substitution.headers !== true ||
+    substitution.query === true ||
+    substitution.body === true
+  ) {
+    return `sandbox secret ${secret.envVar} must substitute only HTTPS request headers`
+  }
+  if (record.passthrough_hosts !== undefined && record.passthrough_hosts !== null) {
+    if (!Array.isArray(record.passthrough_hosts) || record.passthrough_hosts.length > 0) {
+      return `sandbox secret ${secret.envVar} must not pass through any host`
+    }
+  }
+  if (record.require_tls_identity === false) {
+    return `sandbox secret ${secret.envVar} must require the TLS identity`
+  }
+  return null
+}
+
+export function sandboxSecretsMismatch(inspected: JsonValue | undefined, spec: SandboxVmSpec): string | null {
+  const expected = sortedSandboxSecrets(spec)
+  if (expected.length === 0) {
+    if (inspected === undefined || inspected === null) return null
+    const record = parseJsonObject(inspected)
+    if (record === null || !Array.isArray(record.secrets)) {
+      return 'sandbox configuration network.secrets is malformed'
+    }
+    if (record.secrets.length > 0) {
+      return 'sandbox configuration network.secrets must be empty'
+    }
+    return null
+  }
+  const record = parseJsonObject(inspected)
+  if (record === null || !Array.isArray(record.secrets)) {
+    return 'sandbox configuration network.secrets is malformed'
+  }
+  const entries = new Map<string, JsonValue>()
+  for (const entry of record.secrets) {
+    const entryRecord = parseJsonObject(entry)
+    const envVar = entryRecord === null ? null : parseJsonString(entryRecord.env_var)
+    if (entryRecord === null || envVar === null) {
+      return 'sandbox configuration network.secrets contains a malformed entry'
+    }
+    if (entries.has(envVar)) {
+      return `sandbox secret ${envVar} is duplicated`
+    }
+    entries.set(envVar, entry)
+  }
+  if (entries.size !== expected.length) {
+    return `sandbox network secrets do not match the expected set (expected ${expected.length}, found ${entries.size})`
+  }
+  for (const secret of expected) {
+    const entry = entries.get(secret.envVar)
+    if (entry === undefined) {
+      return `sandbox secret ${secret.envVar} is missing`
+    }
+    const mismatch = sandboxSecretEntryMismatch(entry, secret)
+    if (mismatch !== null) return mismatch
   }
   return null
 }
@@ -540,6 +714,7 @@ function parseSandboxCreateArgs(args: string[]): SandboxCreateArgs {
       case '-w': workdir = value ?? ''; i += 1; break
       case '--entrypoint': if (value !== undefined) entrypoint = [value]; i += 1; break
       case '--shell': if (value !== undefined) shell = value; i += 1; break
+      case '--secret-conf': i += 1; break
       case '-d': break
       default:
         if (image === '' && !token.startsWith('-')) image = token
@@ -747,4 +922,15 @@ export function buildSandboxProvisionArgs(name: string): string[] {
       `usermod -aG docker "$(getent passwd ${uid} | cut -d: -f1)" || exit 1; ` +
       `fi`,
   ]
+}
+
+export function buildSandboxTrustCaArgs(name: string): string[] {
+  const script = [
+    'ca=/.msb/tls/ca.pem',
+    'if [ ! -f "$ca" ] || ! command -v certutil >/dev/null 2>&1; then exit 0; fi',
+    'mkdir -p "$HOME/.pki/nssdb" || exit 1',
+    'if [ ! -f "$HOME/.pki/nssdb/cert9.db" ]; then certutil -N -d sql:"$HOME/.pki/nssdb" --empty-password || exit 1; fi',
+    'certutil -A -d sql:"$HOME/.pki/nssdb" -n microsandbox-interception -t C,, -i "$ca"',
+  ].join('; ')
+  return ['exec', name, '--no-tty', '-q', '-u', resolveSandboxExecUser(), '--', '/bin/sh', '-c', script]
 }

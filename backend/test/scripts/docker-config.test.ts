@@ -303,6 +303,10 @@ describe('sandbox guest image', () => {
     expect(sandboxDockerfile).not.toContain('corepack')
   })
 
+  it('installs libnss3-tools so chromium can trust the microsandbox interception CA', () => {
+    expect(sandboxDockerfile).toMatch(/apt-get install -y --no-install-recommends[\s\S]*libnss3-tools/)
+  })
+
   it('pins bun through the installer tag and asserts the installed version', () => {
     expect(sandboxDockerfile).toMatch(/ARG BUN_VERSION=1\.4\.2/)
     expect(sandboxDockerfile).toContain('bash -s "bun-v${BUN_VERSION}"')

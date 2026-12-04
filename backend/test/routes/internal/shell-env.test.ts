@@ -33,7 +33,7 @@ describe('internal shell-env routes', () => {
     settingsService.updateSettings({
       gitCredentials: [{ name: 'github', host: 'github.com', type: 'pat', token: 'ghp_test_token' }],
     })
-    const repoEnvService = createRepoEnvService(async () => ({ env: {}, maskValues: [] }))
+    const repoEnvService = createRepoEnvService(async () => ({ env: {}, maskValues: [], hiddenSecrets: [] }))
     const app = appWith(repoEnvService)
 
     const res = await app.request('/')
@@ -47,7 +47,7 @@ describe('internal shell-env routes', () => {
   })
 
   it('returns an empty GH env when no GitHub credential exists', async () => {
-    const app = appWith(createRepoEnvService(async () => ({ env: {}, maskValues: [] })))
+    const app = appWith(createRepoEnvService(async () => ({ env: {}, maskValues: [], hiddenSecrets: [] })))
 
     const res = await app.request('/')
 
@@ -63,6 +63,7 @@ describe('internal shell-env routes', () => {
     const repoEnvService = createRepoEnvService(async () => ({
       env: { API_URL: 'https://internal.example', GITHUB_TOKEN: 'mapped' },
       maskValues: ['super-secret'],
+      hiddenSecrets: [],
     }))
     const app = appWith(repoEnvService)
 
@@ -76,6 +77,24 @@ describe('internal shell-env routes', () => {
     expect(repoEnvService.resolveForDirectory).toHaveBeenCalledWith('/tmp/any-repo')
   })
 
+  it('returns the withheld empty value for a hidden secret without masking it', async () => {
+    const repoEnvService = createRepoEnvService(async () => ({
+      env: { HIDDEN: '', PLAIN: 'plain-value' },
+      maskValues: ['plain-value'],
+      hiddenSecrets: [{ name: 'HIDDEN', value: 'hidden-value', allowedHosts: ['api.example.com'] }],
+    }))
+    const app = appWith(repoEnvService)
+
+    const res = await app.request('/?cwd=/tmp/any-repo')
+
+    expect(res.status).toBe(200)
+    expect(await readJson(res, ShellEnvResponseSchema)).toEqual({
+      env: { HIDDEN: '', PLAIN: 'plain-value' },
+      mask: ['plain-value'],
+    })
+    expect(repoEnvService.resolveForDirectory).toHaveBeenCalledWith('/tmp/any-repo')
+  })
+
   it('skips the repository env resolution when the shell is sandboxed', async () => {
     settingsService.updateSettings({
       gitCredentials: [{ name: 'github', host: 'github.com', type: 'pat', token: 'ghp_repo_token' }],
@@ -83,6 +102,7 @@ describe('internal shell-env routes', () => {
     const repoEnvService = createRepoEnvService(async () => ({
       env: { API_URL: 'https://internal.example' },
       maskValues: ['super-secret'],
+      hiddenSecrets: [],
     }))
     const app = appWith(repoEnvService)
 
