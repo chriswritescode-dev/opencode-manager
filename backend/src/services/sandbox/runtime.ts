@@ -107,7 +107,6 @@ export type SandboxStatus = {
 type VmState = {
   inFlightBoot: Promise<void> | null
   inFlightRemoval: Promise<void> | null
-  inFlightSecretSync: Promise<void> | null
   lastKnownRunningAt: number | null
   lastUsedAt: number
   inFlightProvision: Promise<void> | null
@@ -131,7 +130,6 @@ function vmState(name: string): VmState {
   const created: VmState = {
     inFlightBoot: null,
     inFlightRemoval: null,
-    inFlightSecretSync: null,
     lastKnownRunningAt: null,
     lastUsedAt: 0,
     inFlightProvision: null,
@@ -180,7 +178,6 @@ export function resetSandboxRuntimeState(): void {
     state.inFlightProvision = null
     state.inFlightBoot = null
     state.inFlightRemoval = null
-    state.inFlightSecretSync = null
     resetSandboxSecretState(state)
   }
   vmStates.clear()
@@ -235,14 +232,14 @@ function ensureSessionSandbox(spec: SandboxVmSpec, maxRunningVms: number): Promi
       await inFlightRemoval.catch(() => undefined)
     }
     if (
-      state.lastKnownRunningAt !== null &&
-      Date.now() - state.lastKnownRunningAt < SANDBOX_LS_CACHE_MS &&
-      state.secretSetKey === sandboxSecretSetKey(spec)
+      state.lastKnownRunningAt === null ||
+      Date.now() - state.lastKnownRunningAt >= SANDBOX_LS_CACHE_MS ||
+      state.secretSetKey !== sandboxSecretSetKey(spec)
     ) {
-      return
+      await validateSandboxVmMountRoots(spec)
+      await bootSessionSandbox(spec, maxRunningVms)
     }
-    await validateSandboxVmMountRoots(spec)
-    await bootSessionSandbox(spec, maxRunningVms)
+    await syncSandboxSecretValues(spec, maxRunningVms)
   })().finally(() => {
     state.inFlightBoot = null
   })
@@ -1057,38 +1054,30 @@ async function startSessionSandbox(spec: SandboxVmSpec): Promise<void> {
   throw new Error(`msb start failed with code ${result.exitCode}: ${result.stderr || result.stdout}`)
 }
 
-function syncSandboxSecretValues(spec: SandboxVmSpec, maxRunningVms: number): Promise<void> {
+async function syncSandboxSecretValues(spec: SandboxVmSpec, maxRunningVms: number): Promise<void> {
   const state = vmState(spec.name)
-  if (state.inFlightSecretSync) {
-    return state.inFlightSecretSync
-  }
-  state.inFlightSecretSync = (async () => {
-    for (const secret of spec.secrets) {
-      const fingerprint = sandboxSecretFingerprint(secret.value)
-      if (state.secretFingerprints.get(secret.envVar) === fingerprint) continue
-      const result = await executeCommand(
-        [sandboxExecutablePath(), ...buildSandboxModifySecretArgs(spec.name, secret)],
-        {
-          env: buildSandboxSecretEnv(spec),
-          ignoreExitCode: true,
-          timeout: ENV.SANDBOX.START_TIMEOUT_MS,
-        },
-      )
-      if (result.exitCode === 0) {
-        state.secretFingerprints.set(secret.envVar, fingerprint)
-        continue
-      }
-      logger.warn(
-        `Sandbox secret ${secret.envVar} update for ${spec.name} was refused with code ${result.exitCode}: ${result.stderr || result.stdout}; recreating the sandbox`,
-      )
-      await removeSessionSandboxVm(spec.name)
-      await createSessionSandbox(spec, maxRunningVms)
-      return
+  for (const secret of spec.secrets) {
+    const fingerprint = sandboxSecretFingerprint(secret.value)
+    if (state.secretFingerprints.get(secret.envVar) === fingerprint) continue
+    const result = await executeCommand(
+      [sandboxExecutablePath(), ...buildSandboxModifySecretArgs(spec.name, secret)],
+      {
+        env: buildSandboxSecretEnv(spec),
+        ignoreExitCode: true,
+        timeout: ENV.SANDBOX.START_TIMEOUT_MS,
+      },
+    )
+    if (result.exitCode === 0) {
+      state.secretFingerprints.set(secret.envVar, fingerprint)
+      continue
     }
-  })().finally(() => {
-    state.inFlightSecretSync = null
-  })
-  return state.inFlightSecretSync
+    logger.warn(
+      `Sandbox secret ${secret.envVar} update for ${spec.name} was refused with code ${result.exitCode}: ${result.stderr || result.stdout}; recreating the sandbox`,
+    )
+    await removeSessionSandboxVm(spec.name)
+    await createSessionSandbox(spec, maxRunningVms)
+    return
+  }
 }
 
 async function withStartAdmission<T>(name: string, maxRunningVms: number, run: () => Promise<T>): Promise<T> {
@@ -1284,7 +1273,6 @@ export class SandboxRuntimeService {
       }
       const maxRunningVms = sandboxMaxRunningVms(this.db)
       await ensureSessionSandbox(spec, maxRunningVms)
-      await syncSandboxSecretValues(spec, maxRunningVms)
       ensureIdleSweepStarted(this.db)
       state.lastUsedAt = Date.now()
       const env = {

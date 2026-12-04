@@ -903,6 +903,31 @@ describe('SandboxRuntimeService', () => {
     expectLoggedMessage('was refused with code 1', 'warn')
   })
 
+  it('recreates once when concurrent shells hit a refused modify', async () => {
+    enableEnforcement()
+    installFakeMsb(new Map())
+    const first = new SandboxRuntimeService(
+      db,
+      hiddenRepoEnv([{ name: 'TOKEN', value: 'value-one', allowedHosts: ['api.example.com'] }]),
+    )
+    const rotated = new SandboxRuntimeService(
+      db,
+      hiddenRepoEnv([{ name: 'TOKEN', value: 'value-two', allowedHosts: ['api.example.com'] }]),
+    )
+
+    await first.planShell(repoADir, shellTarget(repoADir))
+    writeFailureFile('modify', 'secret update refused')
+    const plans = await Promise.all([
+      rotated.planShell(repoADir, shellTarget(repoADir)),
+      rotated.planShell(repoADir, shellTarget(repoADir)),
+    ])
+
+    expect(plans.map((plan) => plan.mode)).toEqual(['sandbox', 'sandbox'])
+    expect(modifyCalls()).toHaveLength(1)
+    expect(msbCalls('rm')).toHaveLength(1)
+    expect(runCalls()).toHaveLength(2)
+  })
+
   it('rotates each secret once after a Manager restart and then stops modifying', async () => {
     enableEnforcement()
     installFakeMsb(new Map())

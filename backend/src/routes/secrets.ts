@@ -42,10 +42,16 @@ async function putEntry(
   if (!body.ok) return body.response
 
   try {
-    secretsService.set(kind, repoId, body.data.environment ?? null, name.name, body.data.value, {
-      agentHidden: body.data.agentHidden === true,
-      allowedHosts: body.data.allowedHosts ?? [],
-    })
+    secretsService.set(
+      kind,
+      repoId,
+      body.data.environment ?? null,
+      name.name,
+      body.data.value,
+      body.data.agentHidden === undefined
+        ? undefined
+        : { agentHidden: body.data.agentHidden, allowedHosts: body.data.allowedHosts ?? [] },
+    )
     return c.body(null, 204)
   } catch (error: unknown) {
     return handleServiceError(c, error, 'Failed to store secret', SecretsServiceError)

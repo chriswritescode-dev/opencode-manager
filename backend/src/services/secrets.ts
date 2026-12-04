@@ -56,13 +56,13 @@ export class SecretsService {
     environment: string | null,
     name: string,
     value: string,
-    hidden: { agentHidden: boolean; allowedHosts: string[] } = { agentHidden: false, allowedHosts: [] },
+    hidden?: { agentHidden: boolean; allowedHosts: string[] },
   ): void {
     const normalizedEnvironment = environment ?? ''
     if (repoId === null && normalizedEnvironment !== '') {
       throw new SecretsServiceError('Environments are only supported for repository secrets', 400)
     }
-    if (kind === 'variable' && hidden.agentHidden) {
+    if (kind === 'variable' && hidden?.agentHidden) {
       throw new SecretsServiceError('Only secrets can be hidden from agents', 400)
     }
 
@@ -72,8 +72,12 @@ export class SecretsService {
     this.db
       .prepare(
         `INSERT INTO secrets (kind, repo_id, environment, name, value, agent_hidden, allowed_hosts, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(kind, COALESCE(repo_id, ${GLOBAL_SECRETS_SCOPE_ID}), environment, name) DO UPDATE SET value = excluded.value, agent_hidden = excluded.agent_hidden, allowed_hosts = excluded.allowed_hosts, updated_at = excluded.updated_at`,
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+         ON CONFLICT(kind, COALESCE(repo_id, ${GLOBAL_SECRETS_SCOPE_ID}), environment, name) DO UPDATE SET
+           value = excluded.value,
+           agent_hidden = CASE WHEN ?9 = 1 THEN excluded.agent_hidden ELSE secrets.agent_hidden END,
+           allowed_hosts = CASE WHEN ?9 = 1 THEN excluded.allowed_hosts ELSE secrets.allowed_hosts END,
+           updated_at = excluded.updated_at`,
       )
       .run(
         kind,
@@ -81,10 +85,10 @@ export class SecretsService {
         normalizedEnvironment,
         name,
         storedValue,
-        hidden.agentHidden ? 1 : 0,
-        JSON.stringify(hidden.allowedHosts),
+        hidden?.agentHidden ? 1 : 0,
+        JSON.stringify(hidden?.allowedHosts ?? []),
         now,
-        now,
+        hidden === undefined ? 0 : 1,
       )
   }
 
@@ -124,12 +128,12 @@ export class SecretsService {
           continue
         }
 
-        const allowedHosts = parseAllowedHosts(row)
-        if (allowedHosts === null) {
-          logger.warn(`Skipping hidden settings for secret "${row.name}" because its allowed hosts are invalid`)
-          delete hidden[row.name]
-        } else if (row.agent_hidden === 1) {
-          hidden[row.name] = allowedHosts
+        if (row.agent_hidden === 1) {
+          const allowedHosts = parseAllowedHosts(row)
+          if (allowedHosts === null) {
+            logger.warn(`Withholding secret "${row.name}" from agents because its allowed hosts are invalid`)
+          }
+          hidden[row.name] = allowedHosts ?? []
         } else {
           delete hidden[row.name]
         }

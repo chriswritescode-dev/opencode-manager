@@ -219,7 +219,7 @@ describe('secret routes', () => {
     expect(await res.json()).toMatchObject({ error: 'Only secrets can be hidden from agents' })
   })
 
-  it('clears hidden settings when a secret is saved again without them', async () => {
+  it('keeps hidden settings when a secret is saved again without agentHidden', async () => {
     await app.request('/secrets/token', {
       method: 'PUT',
       headers: jsonHeaders,
@@ -229,6 +229,24 @@ describe('secret routes', () => {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify({ value: 'v2' }),
+    })
+
+    const items = await readItems(await app.request('/secrets'))
+    expect(items).toEqual([
+      expect.objectContaining({ name: 'TOKEN', agentHidden: true, allowedHosts: ['example.com'] }),
+    ])
+  })
+
+  it('clears hidden settings when a secret is saved with agentHidden false', async () => {
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v', agentHidden: true, allowedHosts: ['example.com'] }),
+    })
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v2', agentHidden: false }),
     })
 
     const items = await readItems(await app.request('/secrets'))
