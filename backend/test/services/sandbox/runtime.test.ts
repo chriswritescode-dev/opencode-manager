@@ -656,6 +656,7 @@ describe('SandboxRuntimeService', () => {
       resolveForDirectory: vi.fn(async () => ({
         env: { REPO_SECRET: 's3cret', GIT_AUTHOR_NAME: 'Repo User' },
         maskValues: ['s3cret'],
+        hiddenSecrets: [],
       })),
     } satisfies Pick<RepoEnvService, 'resolveForDirectory'>
     const withRepoEnv = new SandboxRuntimeService(db, repoEnvService)
