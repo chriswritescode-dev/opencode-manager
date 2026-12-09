@@ -46,6 +46,12 @@ const PAIRED_INPUT: WorkbenchTabInput = {
   terminalTarget: { kind: 'repo', repoId: 1 },
 }
 
+const SECOND_CHAT_INPUT: WorkbenchTabInput = {
+  ...CHAT_INPUT,
+  title: 'Second chat',
+  sessionId: 'session-2',
+}
+
 function PaneHarness({ input }: { input: WorkbenchTabInput }) {
   const workbench = useWorkbench()
   const tab = workbench?.state.tabs[0]
@@ -57,6 +63,43 @@ function PaneHarness({ input }: { input: WorkbenchTabInput }) {
       {tab ? <WorkbenchLayoutSwitcher tab={tab} /> : null}
     </div>
   )
+}
+
+function FloatingBodyHarness() {
+  const workbench = useWorkbench()
+
+  return (
+    <div>
+      <button onClick={() => workbench?.openSession(CHAT_INPUT, 'floating')}>open one</button>
+      <button onClick={() => workbench?.openSession(SECOND_CHAT_INPUT, 'floating')}>open two</button>
+      <span data-testid="floating-order">{workbench?.state.floatingOrder.join(',') ?? ''}</span>
+      {workbench?.state.tabs.map((tab) => <WorkbenchPaneBody key={tab.id} tab={tab} />)}
+    </div>
+  )
+}
+
+function renderTwoFloatingPanes() {
+  renderWithProviders(
+    <KeyboardShortcutsProvider>
+      <WorkbenchProvider>
+        <FloatingBodyHarness />
+      </WorkbenchProvider>
+    </KeyboardShortcutsProvider>,
+    {
+      route: '/repos/1/sessions/session-1',
+      events: true,
+      tts: true,
+      fetchRoutes: sessionPageRoutes({ extraRoutes: terminalRoutes }),
+    },
+  )
+  fireEvent.click(screen.getByText('open one'))
+  fireEvent.click(screen.getByText('open two'))
+}
+
+function paneRoot(id: string): HTMLElement {
+  const pane = document.querySelector<HTMLElement>(`[data-workbench-pane="${id}"]`)
+  if (!pane) throw new Error(`pane ${id} missing`)
+  return pane
 }
 
 function renderPane(input: WorkbenchTabInput) {
@@ -152,5 +195,23 @@ describe('WorkbenchPaneBody', () => {
     })
 
     expect(eventStream.posts.filter((post) => post.path === '/api/sse/visibility')).toHaveLength(0)
+  })
+
+  it('raises its floating tab when the pane root receives a pointer down', async () => {
+    renderTwoFloatingPanes()
+    expect(screen.getByTestId('floating-order')).toHaveTextContent('wb-1,wb-2')
+
+    fireEvent.pointerDown(paneRoot('wb-1'), { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+
+    await waitFor(() => expect(screen.getByTestId('floating-order')).toHaveTextContent('wb-2,wb-1'))
+  })
+
+  it('raises its floating tab when focus enters the pane root', async () => {
+    renderTwoFloatingPanes()
+    expect(screen.getByTestId('floating-order')).toHaveTextContent('wb-1,wb-2')
+
+    fireEvent.focusIn(paneRoot('wb-1'))
+
+    await waitFor(() => expect(screen.getByTestId('floating-order')).toHaveTextContent('wb-2,wb-1'))
   })
 })

@@ -60,7 +60,16 @@ export function WorkbenchPaneBody({ tab }: { tab: WorkbenchTab }) {
   const showTerminal = terminalTarget !== undefined && layout !== 'chat'
 
   return (
-    <div data-workbench-pane={tab.id} className="flex h-full min-h-0 w-full">
+    <div
+      data-workbench-pane={tab.id}
+      className="flex h-full min-h-0 w-full"
+      onPointerDownCapture={() => {
+        if (tab.mode === 'floating') workbench.raise(tab.id)
+      }}
+      onFocusCapture={() => {
+        if (tab.mode === 'floating') workbench.raise(tab.id)
+      }}
+    >
       <div
         className={cn(
           'grid min-h-0 flex-1',
