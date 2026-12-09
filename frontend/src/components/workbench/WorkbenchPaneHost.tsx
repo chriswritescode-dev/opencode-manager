@@ -20,17 +20,11 @@ const WorkbenchPaneHostContext = createContext<WorkbenchPaneHostRegistry | null>
 
 export function WorkbenchPaneHostProvider({ children }: { children: ReactNode }) {
   const workbench = useWorkbench()
-  const tabs = workbench?.state.tabs ?? []
+  const tabs = useMemo(() => workbench?.state.tabs ?? [], [workbench])
   const hostsRef = useRef(new Map<string, HTMLDivElement>())
   const parkingRef = useRef<HTMLDivElement>(null)
   const hosts = hostsRef.current
 
-  const liveIds = new Set(tabs.map((tab) => tab.id))
-  for (const [id, host] of hosts) {
-    if (liveIds.has(id)) continue
-    host.remove()
-    hosts.delete(id)
-  }
   for (const tab of tabs) {
     if (hosts.has(tab.id)) continue
     const host = document.createElement('div')
@@ -38,6 +32,15 @@ export function WorkbenchPaneHostProvider({ children }: { children: ReactNode })
     host.dataset.workbenchPaneHost = ''
     hosts.set(tab.id, host)
   }
+
+  useLayoutEffect(() => {
+    const liveIds = new Set(tabs.map((tab) => tab.id))
+    for (const [id, host] of hosts) {
+      if (liveIds.has(id)) continue
+      host.remove()
+      hosts.delete(id)
+    }
+  }, [tabs, hosts])
 
   const registry = useMemo<WorkbenchPaneHostRegistry>(() => ({ hosts, parkingRef }), [hosts])
 
