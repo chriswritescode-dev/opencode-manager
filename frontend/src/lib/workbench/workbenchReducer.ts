@@ -368,6 +368,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
             ? dockTab(floated, frontmost, true)
             : floated
         }
+        if (frontmostFloatingId(state) === tab.id) {
+          return dockTab(state, tab.id, true)
+        }
         return raiseTab(state, tab.id)
       }
 

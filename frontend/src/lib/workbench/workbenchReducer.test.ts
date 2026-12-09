@@ -281,6 +281,31 @@ describe('activate', () => {
     expect(tabBySession(state, 'ses-a').mode).toBe('floating')
   })
 
+  it('minimizes the frontmost floating tab while collapsed', () => {
+    let state = createInitialWorkbenchState()
+    state = open(state, input({ sessionId: 'ses-a' }), 'docked')
+    state = open(state, input({ sessionId: 'ses-b' }), 'floating')
+    state = dispatch(state, { type: 'setDockExpanded', expanded: false })
+
+    const id = tabBySession(state, 'ses-b').id
+    const rect = tabBySession(state, 'ses-b').floatingRect
+    expect(rect).toBeDefined()
+    expect(state.dockExpanded).toBe(false)
+
+    state = dispatch(state, { type: 'activate', id, viewport })
+
+    expect(tabBySession(state, 'ses-b').mode).toBe('docked')
+    expect(state.dockExpanded).toBe(false)
+    expect(state.floatingOrder).not.toContain(id)
+    expect(tabBySession(state, 'ses-b').lastFloatingRect).toEqual(rect)
+
+    state = dispatch(state, { type: 'activate', id, viewport })
+
+    expect(tabBySession(state, 'ses-b').mode).toBe('floating')
+    expect(tabBySession(state, 'ses-b').floatingRect).toEqual(rect)
+    expect(state.floatingOrder).toEqual([id])
+  })
+
   it('selects a docked tab while expanded', () => {
     let state = createInitialWorkbenchState()
     state = open(state, input({ sessionId: 'ses-a' }), 'docked')
