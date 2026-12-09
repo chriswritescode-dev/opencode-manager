@@ -27,6 +27,7 @@ interface RenderSseOptions {
   directory?: string
   sessionId?: string
   serverId?: string
+  reportVisibility?: boolean
 }
 
 interface SseHarness {
@@ -34,6 +35,7 @@ interface SseHarness {
   fetchFake: ReturnType<typeof renderHookWithProviders>['fetchFake']
   queryClient: ReturnType<typeof createTestQueryClient>
   result: ReturnType<typeof renderHookWithProviders>['result']
+  unmount: () => void
   push: (event: JsonObject) => void
 }
 
@@ -53,8 +55,8 @@ function seed(harness: SseHarness, key: readonly unknown[], data: JsonValue): vo
   harness.queryClient.setQueryData(key, data)
 }
 
-function useSseHook(directory: string, sessionId: string) {
-  return useSSE(directory, sessionId)
+function useSseHook(directory: string, sessionId: string, reportVisibility?: boolean) {
+  return useSSE(directory, sessionId, { reportVisibility })
 }
 
 async function renderSse(options: RenderSseOptions = {}): Promise<SseHarness> {
@@ -73,7 +75,7 @@ async function renderSse(options: RenderSseOptions = {}): Promise<SseHarness> {
     ],
   }
   if (options.serverId !== undefined) providerOptions.serverId = options.serverId
-  const rendered = renderHookWithProviders(() => useSseHook(directory, sessionId), providerOptions)
+  const rendered = renderHookWithProviders(() => useSseHook(directory, sessionId, options.reportVisibility), providerOptions)
 
   await connectTestEventStream(transport)
 
@@ -82,12 +84,17 @@ async function renderSse(options: RenderSseOptions = {}): Promise<SseHarness> {
     fetchFake: rendered.fetchFake,
     queryClient,
     result: rendered.result,
+    unmount: rendered.unmount,
     push: (event) => {
       act(() => {
         transport.message(event)
       })
     },
   }
+}
+
+function visibilityPosts(harness: SseHarness): Array<{ path: string }> {
+  return harness.transport.posts.filter((post) => post.path === '/api/sse/visibility')
 }
 
 function subscribedDirectories(transport: TestEventStreamTransport): string[] {
@@ -474,6 +481,23 @@ describe('useSSE', () => {
 
     expect(harness.transport.openedUrls).toHaveLength(1)
     expect(subscribedDirectories(harness.transport)).toEqual(['srv_remote|/repo'])
+  })
+
+  it('reports visibility to the stream by default', async () => {
+    const harness = await renderSse()
+
+    await waitFor(() => expect(visibilityPosts(harness).length).toBeGreaterThan(0))
+  })
+
+  it('skips every visibility report when the caller opts out', async () => {
+    const harness = await renderSse({ reportVisibility: false })
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    harness.unmount()
+
+    expect(visibilityPosts(harness)).toHaveLength(0)
   })
 })
 

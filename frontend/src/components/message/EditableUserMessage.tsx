@@ -1,7 +1,7 @@
 import { memo, useState, useRef, useEffect } from 'react'
 import { Send, X, Pencil, Loader2 } from 'lucide-react'
 import { useRefreshMessage } from '@/hooks/useRemoveMessage'
-import { useUIState } from '@/stores/uiStateStore'
+import { clearEditingMessageSession, useUIState } from '@/stores/uiStateStore'
 import { useMobile } from '@/hooks/useMobile'
 import { useSessionAgent } from '@/hooks/useSessionAgent'
 
@@ -26,7 +26,7 @@ export const EditableUserMessage = memo(function EditableUserMessage({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isMobile = useMobile()
   const refreshMessage = useRefreshMessage({ sessionId, directory })
-  const setIsEditingMessage = useUIState((state) => state.setIsEditingMessage)
+  const setEditingMessageSessionId = useUIState((state) => state.setEditingMessageSessionId)
   const sessionAgent = useSessionAgent(sessionId, directory)
   const currentMode = sessionAgent.agent
 
@@ -49,9 +49,9 @@ export const EditableUserMessage = memo(function EditableUserMessage({
 
   useEffect(() => {
     return () => {
-      setIsEditingMessage(false)
+      clearEditingMessageSession(sessionId)
     }
-  }, [setIsEditingMessage])
+  }, [sessionId])
 
   const handleSubmit = () => {
     if (!editedContent.trim() || refreshMessage.isPending) return
@@ -85,7 +85,7 @@ export const EditableUserMessage = memo(function EditableUserMessage({
         value={editedContent}
         onChange={(e) => setEditedContent(e.target.value)}
         onKeyDown={handleKeyDown}
-        onFocus={() => setIsEditingMessage(true)}
+        onFocus={() => setEditingMessageSessionId(sessionId)}
         className="w-full p-3 rounded-lg bg-background border border-primary/50 focus:border-primary focus:ring-1 focus:ring-primary outline-none resize-none min-h-[60px] text-[16px] md:text-sm"
         placeholder="Edit your message..."
         disabled={refreshMessage.isPending}

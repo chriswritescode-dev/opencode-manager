@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, screen, waitFor } from '@testing-library/react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import {
   DEFAULT_DIRECT_SHORTCUTS,
   DEFAULT_KEYBOARD_SHORTCUTS,
@@ -28,6 +28,12 @@ function mountElement<K extends keyof HTMLElementTagNameMap>(tag: K, attributes:
 function ActionLayer({ actions, scope = 'page' }: { actions: ShortcutActions; scope?: 'global' | 'page' }) {
   useShortcutActions(actions, scope)
   return null
+}
+
+function ScopedLayer({ actions, children }: { actions: ShortcutActions; children?: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  useShortcutActions(actions, 'page', { scopeRef: containerRef })
+  return <div ref={containerRef}>{children}</div>
 }
 
 function ConditionalLayer({ show, actions }: { show: boolean; actions: ShortcutActions }) {
@@ -337,6 +343,62 @@ describe('KeyboardShortcutsProvider', () => {
 
     pressKey(document.body, { key: 'Escape' })
     expect(globalAbort).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers a scoped page layer over an unscoped page layer registered later', async () => {
+    const scopedAbort = vi.fn()
+    const pageAbort = vi.fn()
+    const { container } = await renderProvider(
+      <>
+        <ScopedLayer actions={{ abort: scopedAbort }}>
+          <div data-testid="scoped-target" />
+        </ScopedLayer>
+        <ActionLayer actions={{ abort: pageAbort }} />
+      </>,
+    )
+
+    pressKey(container.querySelector('[data-testid="scoped-target"]')!, { key: 'Escape' })
+
+    expect(scopedAbort).toHaveBeenCalledTimes(1)
+    expect(pageAbort).not.toHaveBeenCalled()
+  })
+
+  it('lets an unscoped page layer handle the key when it is pressed outside the scoped container', async () => {
+    const scopedAbort = vi.fn()
+    const pageAbort = vi.fn()
+    await renderProvider(
+      <>
+        <ScopedLayer actions={{ abort: scopedAbort }}>
+          <div data-testid="scoped-target" />
+        </ScopedLayer>
+        <ActionLayer actions={{ abort: pageAbort }} />
+      </>,
+    )
+    const outside = mountElement('div')
+
+    pressKey(outside, { key: 'Escape' })
+
+    expect(pageAbort).toHaveBeenCalledTimes(1)
+    expect(scopedAbort).not.toHaveBeenCalled()
+  })
+
+  it('falls through from an undefined scoped action to the global layer, never to the unscoped page layer', async () => {
+    const globalAbort = vi.fn()
+    const pageAbort = vi.fn()
+    const { container } = await renderProvider(
+      <>
+        <ScopedLayer actions={{ abort: undefined }}>
+          <div data-testid="scoped-target" />
+        </ScopedLayer>
+        <ActionLayer actions={{ abort: pageAbort }} />
+        <ActionLayer actions={{ abort: globalAbort }} scope="global" />
+      </>,
+    )
+
+    pressKey(container.querySelector('[data-testid="scoped-target"]')!, { key: 'Escape' })
+
+    expect(globalAbort).toHaveBeenCalledTimes(1)
+    expect(pageAbort).not.toHaveBeenCalled()
   })
 
   it('shows the leader indicator after the leader key and hides it after the follow-up key', async () => {

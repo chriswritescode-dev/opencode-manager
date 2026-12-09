@@ -118,7 +118,7 @@ const shellTool = (command: string): SessionMessageAssistantTool => ({
 
 describe('MessageThread', () => {
   beforeEach(() => {
-    useUIState.getState().setIsEditingMessage(false)
+    useUIState.getState().setEditingMessageSessionId(null)
   })
 
   it('collapses consecutive exploration tools into one expandable summary', () => {
@@ -701,13 +701,13 @@ describe('MessageThread', () => {
     fireEvent.click(screen.getByTitle('Edit message'))
     const textarea = screen.getByPlaceholderText('Edit your message...')
     fireEvent.focus(textarea)
-    expect(useUIState.getState().isEditingMessage).toBe(true)
+    expect(useUIState.getState().editingMessageSessionId).toBe('test-session')
 
     fireEvent.blur(textarea)
-    expect(useUIState.getState().isEditingMessage).toBe(true)
+    expect(useUIState.getState().editingMessageSessionId).toBe('test-session')
 
     unmount()
-    expect(useUIState.getState().isEditingMessage).toBe(false)
+    expect(useUIState.getState().editingMessageSessionId).toBeNull()
   })
 
   it('resends an edited prompt after the edit textarea blurs', async () => {

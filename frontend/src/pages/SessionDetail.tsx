@@ -332,7 +332,7 @@ export function SessionDetail() {
   const { modelRef } = useModelSelection(sessionDirectory, modelSelectionSession);
   const beginCompaction = useSessionStatus((state) => state.beginCompaction);
   const endCompaction = useSessionStatus((state) => state.endCompaction);
-  const isEditingMessage = useUIState((state) => state.isEditingMessage);
+  const isEditingMessage = useUIState((state) => state.editingMessageSessionId === sessionId);
   const { isEnabled: ttsEnabled } = useTTS();
   const { syncForSession: syncPermissionsForSession } = usePermissions();
   const { getForSession: getFormForSession, reply: replyToForm, cancel: cancelForm, syncForSession: syncFormsForSession, forgetPendingActionsForSession } = useForms();

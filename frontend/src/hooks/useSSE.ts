@@ -45,7 +45,11 @@ const patchSessionIfCached = (
   )
 }
 
-export const useSSE = (directory?: string | string[], currentSessionId?: string) => {
+export const useSSE = (
+  directory?: string | string[],
+  currentSessionId?: string,
+  { reportVisibility = true }: { reportVisibility?: boolean } = {},
+) => {
   const serverId = useOpenCodeServerId()
   const directoriesList = useMemo<string[]>(() => {
     if (!directory) return []
@@ -201,7 +205,9 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
         setError(null)
         syncCurrentSession()
         invalidateShellCaches(queryClient)
-        eventStreamSubscriptionRef.current?.reportVisibility(document.visibilityState === 'visible', sessionIdRef.current, serverId)
+        if (reportVisibility) {
+          eventStreamSubscriptionRef.current?.reportVisibility(document.visibilityState === 'visible', sessionIdRef.current, serverId)
+        }
       } else {
         setError('Connection lost. Reconnecting...')
       }
@@ -228,6 +234,7 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
     }
 
     const handleVisibilityChange = () => {
+      if (!reportVisibility) return
       subscription.reportVisibility(document.visibilityState === 'visible', sessionIdRef.current, serverId)
     }
 
@@ -240,19 +247,20 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('focus', handleReconnect)
       window.removeEventListener('online', handleReconnect)
-      subscription.reportVisibility(false, undefined, serverId)
+      if (reportVisibility) subscription.reportVisibility(false, undefined, serverId)
       subscription.dispose()
       if (eventStreamSubscriptionRef.current === subscription) {
         eventStreamSubscriptionRef.current = null
       }
     }
-  }, [directoryKey, directoriesList, handleSSEEvent, syncCurrentSession, refreshCurrentSession, queryClient, serverId])
+  }, [directoryKey, directoriesList, handleSSEEvent, syncCurrentSession, refreshCurrentSession, queryClient, serverId, reportVisibility])
 
   useEffect(() => {
+    if (!reportVisibility) return
     if (isConnected && document.visibilityState === 'visible') {
       eventStreamSubscriptionRef.current?.reportVisibility(true, currentSessionId, serverId)
     }
-  }, [currentSessionId, isConnected, serverId])
+  }, [currentSessionId, isConnected, serverId, reportVisibility])
 
   return { isConnected, error, isReconnecting }
 }
