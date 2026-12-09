@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
   type WindowRect,
   type WorkbenchViewport,
@@ -94,27 +94,49 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  const value: WorkbenchContextValue = {
-    state,
-    viewport,
-    openSession: open,
-    openTerminal: open,
-    close,
-    activate,
-    float,
-    dock,
-    minimize,
-    dockAll,
-    raise,
-    setFloatingRect,
-    toggleMaximize,
-    setPaneLayout,
-    selectDocked,
-    setDockExpanded,
-    toggleDockMaximized,
-    setDockHeight,
-    updateTab,
-  }
+  const value = useMemo<WorkbenchContextValue>(
+    () => ({
+      state,
+      viewport,
+      openSession: open,
+      openTerminal: open,
+      close,
+      activate,
+      float,
+      dock,
+      minimize,
+      dockAll,
+      raise,
+      setFloatingRect,
+      toggleMaximize,
+      setPaneLayout,
+      selectDocked,
+      setDockExpanded,
+      toggleDockMaximized,
+      setDockHeight,
+      updateTab,
+    }),
+    [
+      state,
+      viewport,
+      open,
+      close,
+      activate,
+      float,
+      dock,
+      minimize,
+      dockAll,
+      raise,
+      setFloatingRect,
+      toggleMaximize,
+      setPaneLayout,
+      selectDocked,
+      setDockExpanded,
+      toggleDockMaximized,
+      setDockHeight,
+      updateTab,
+    ],
+  )
 
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>
 }
