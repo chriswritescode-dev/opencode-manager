@@ -136,6 +136,22 @@ export function findMatchingTab(
   )
 }
 
+function applyInputToMatch(tab: WorkbenchTab, input: WorkbenchTabInput): WorkbenchTab {
+  const upgradesToPaired = input.terminalTarget !== undefined && tab.terminalTarget === undefined
+  const terminalId = input.terminalId ?? tab.terminalId
+  if (!upgradesToPaired && terminalId === tab.terminalId && input.title === tab.title) {
+    return tab
+  }
+
+  const updated: WorkbenchTab = { ...tab, title: input.title }
+  if (terminalId !== undefined) updated.terminalId = terminalId
+  if (upgradesToPaired && input.terminalTarget !== undefined) {
+    updated.terminalTarget = input.terminalTarget
+    updated.paneLayout = 'split'
+  }
+  return updated
+}
+
 function toDocked(tab: WorkbenchTab): WorkbenchTab {
   return {
     ...tab,
@@ -282,19 +298,24 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       const match = findMatchingTab(state, input)
 
       if (match !== null) {
+        const updated = applyInputToMatch(match, input)
+        const nextState =
+          updated === match
+            ? state
+            : { ...state, tabs: state.tabs.map((tab) => (tab.id === match.id ? updated : tab)) }
         if (action.placement === 'floating') {
-          return match.mode === 'floating'
-            ? raiseTab(state, match.id)
-            : floatTab(state, match.id, action.viewport)
+          return updated.mode === 'floating'
+            ? raiseTab(nextState, updated.id)
+            : floatTab(nextState, updated.id, action.viewport)
         }
-        if (match.mode === 'docked') {
+        if (updated.mode === 'docked') {
           return normalizeWorkbenchState({
-            ...state,
-            activeDockedTabId: match.id,
+            ...nextState,
+            activeDockedTabId: updated.id,
             dockExpanded: true,
           })
         }
-        return dockTab(state, match.id, false)
+        return dockTab(nextState, updated.id, false)
       }
 
       const kind =

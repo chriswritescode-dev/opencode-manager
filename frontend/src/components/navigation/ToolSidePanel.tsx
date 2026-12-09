@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { PictureInPicture2, X } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 import { FileBrowser } from '@/components/file-browser/FileBrowser'
 import { SourceControlContent } from '@/components/source-control'
@@ -35,9 +35,11 @@ import { useUIState } from '@/stores/uiStateStore'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TOOLTIP_OPEN_DELAY_MS } from '@/components/ui/tooltip'
 import { restoreOverlayFocus } from '@/lib/overlayFocus'
 import { useRestoreFocusOnClose } from '@/hooks/useRestoreFocusOnClose'
-import { cn } from '@/lib/utils'
+import { cn, getDirectoryName } from '@/lib/utils'
 import { useToolPanelLayout, useToolPanelWidth } from '@/hooks/useToolPanelLayout'
 import { isLocalOpenCodeServer, useRouteOpenCodeServerId } from '@/contexts/opencode-server-context'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { useWorkbench } from '@/components/workbench/workbench-context'
 
 interface PanelResizeState {
   pointerId: number
@@ -279,6 +281,7 @@ export function ToolSidePanel({
   const previousActiveToolRef = useRef(activeTool)
   const panelWidth = useToolPanelWidth()
   const { docked } = useToolPanelLayout()
+  const workbench = useWorkbench()
   const setToolRailMounted = useUIState((state) => state.setToolRailMounted)
   const floating = activeTool !== null && !docked
 
@@ -318,6 +321,29 @@ export function ToolSidePanel({
     else actionItems.push(item)
   }
   const activeLabel = panelTools.find(({ tool }) => tool === activeTool)?.item.label
+  const workbenchTerminalDirectory = terminalDirectory ?? directory
+  const showWorkbenchTerminal =
+    activeTool === 'terminal' &&
+    terminalWorkspaceTarget !== undefined &&
+    workbenchTerminalDirectory !== undefined &&
+    workbench !== null
+
+  const handleOpenTerminalInWorkbench = () => {
+    if (!workbench || !terminalWorkspaceTarget || !workbenchTerminalDirectory) return
+    workbench.openTerminal({
+      title: 'Terminal',
+      projectLabel: getDirectoryName(workbenchTerminalDirectory),
+      serverId:
+        terminalWorkspaceTarget.kind === 'server'
+          ? terminalWorkspaceTarget.serverId
+          : LOCAL_OPENCODE_SERVER_ID,
+      repoId: terminalWorkspaceTarget.kind === 'repo' ? terminalWorkspaceTarget.repoId : undefined,
+      directory: workbenchTerminalDirectory,
+      terminalTarget: terminalWorkspaceTarget,
+      terminalId: new URLSearchParams(location.search).get('terminal') ?? undefined,
+    })
+    closePanel()
+  }
 
   if (panelTools.length === 0 && actionItems.length === 0) return null
 
@@ -420,6 +446,16 @@ export function ToolSidePanel({
                 <ChangesWalkthroughCancel />
                 <ChangesWalkthroughRegenerate />
               </>
+            ) : null}
+            {showWorkbenchTerminal ? (
+              <button
+                type="button"
+                onClick={handleOpenTerminalInWorkbench}
+                aria-label="Open terminal in workbench"
+                className="rounded-sm p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <PictureInPicture2 className="h-4 w-4" />
+              </button>
             ) : null}
             <button
               type="button"

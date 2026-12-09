@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom'
+import type { ComponentType, ReactNode } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { SessionDetail } from '@/pages/SessionDetail'
 import { KeyboardShortcutsProvider } from '@/contexts/KeyboardShortcutsContext'
@@ -33,6 +34,7 @@ export interface SessionPageOptions {
   swipeNavigation?: { current: SwipeNavigationValue | null }
   serverId?: string
   queryClient?: QueryClient
+  wrapper?: ComponentType<{ children: ReactNode }>
 }
 
 function sessionMessagesRoute(messages: SessionMessageInfo[]): FetchRoute['respond'] {
@@ -228,10 +230,12 @@ function renderSessionTree(options: SessionPageOptions, fetchRoutes: FetchRoute[
       {routes}
     </SwipeNavigationProvider>
   ) : routes
+  const Wrapper = options.wrapper
+  const wrapped = Wrapper ? <Wrapper>{tree}</Wrapper> : tree
   const result = renderWithProviders(
     <KeyboardShortcutsProvider>
       <LocationCatcher capturedPathname={capturedPathname} capturedSearch={capturedSearch} />
-      {tree}
+      {wrapped}
     </KeyboardShortcutsProvider>,
     {
       route: options.route ?? '/repos/1/sessions/session-1',

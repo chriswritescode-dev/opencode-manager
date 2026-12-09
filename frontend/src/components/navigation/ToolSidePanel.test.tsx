@@ -14,6 +14,10 @@ import { makeRepo, makeSession } from '@/test/fixtures/api'
 import { permissionAsked, sessionStatusUpdated } from '@/test/fixtures/events'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { TerminalInfo } from '@opencode-manager/shared/types'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { readWorkbenchState } from '@/lib/workbench/workbenchStorage'
+import type { WorkbenchTab } from '@/lib/workbench/workbenchReducer'
+import { WorkbenchProvider } from '@/components/workbench/WorkbenchContext'
 
 function LocationProbe() {
   const location = useLocation()
@@ -98,11 +102,30 @@ function RepoHarness() {
   )
 }
 
+function WorkbenchTerminalHarness() {
+  const panel = useToolPanel(true)
+  return (
+    <>
+      <ToolSidePanel
+        panel={panel}
+        repoId={1}
+        sessionId="ses_1"
+        directory="/repo"
+        filesBasePath="repo"
+        repoDirectory="/repo"
+        terminalTarget={{ kind: 'repo', repoId: 1 }}
+      />
+      <LocationProbe />
+    </>
+  )
+}
+
 interface PanelOptions {
   docked?: boolean
   terminals?: TerminalInfo[]
   deleteActiveSessionPath?: string
   events?: boolean
+  workbench?: boolean
 }
 
 function terminalRoute(terminals: TerminalInfo[]): FetchRoute {
@@ -110,9 +133,16 @@ function terminalRoute(terminals: TerminalInfo[]): FetchRoute {
 }
 
 function renderPanel(route: string, options: PanelOptions = {}) {
+  const harness = options.workbench ? (
+    <WorkbenchProvider>
+      <WorkbenchTerminalHarness />
+    </WorkbenchProvider>
+  ) : (
+    <Harness docked={options.docked ?? true} deleteActiveSessionPath={options.deleteActiveSessionPath} />
+  )
   const result = renderWithProviders(
     <KeyboardShortcutsProvider>
-      <Harness docked={options.docked ?? true} deleteActiveSessionPath={options.deleteActiveSessionPath} />
+      {harness}
     </KeyboardShortcutsProvider>,
     {
       route: `/repos/1/sessions/ses_1${route}`,
@@ -152,6 +182,10 @@ function panelSearch(): URLSearchParams {
   return new URLSearchParams(
     screen.getByTestId('panel-search')?.textContent ?? '',
   )
+}
+
+function workbenchTabs(): WorkbenchTab[] {
+  return readWorkbenchState({ width: 1200, height: 800 }).tabs
 }
 
 async function openTool(user: ReturnType<typeof userEvent.setup>, label: string) {
@@ -486,6 +520,43 @@ describe('ToolSidePanel', () => {
     act(() => socketFake.connectionFor('/terminals/pty-1/connect')?.serverClose(1000))
 
     await waitFor(() => expect(panelSearch().has('panel')).toBe(false))
+  })
+
+  it('does not render the workbench terminal launcher without a workbench provider', async () => {
+    installMatchMedia(false)
+    installWebSocket()
+    renderPanel('?panel=terminal&terminal=pty-1', {
+      terminals: [{ id: 'pty-1', title: 'Terminal', kind: 'shell', cwd: '/repo', status: 'running' }],
+    })
+
+    expect(await screen.findByRole('complementary', { name: 'Terminal' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open terminal in workbench' })).not.toBeInTheDocument()
+  })
+
+  it('moves the selected terminal into the workbench and closes the panel', async () => {
+    installMatchMedia(false)
+    installWebSocket()
+    const user = userEvent.setup()
+    renderPanel('?panel=terminal&terminal=pty-1', {
+      terminals: [{ id: 'pty-1', title: 'Terminal', kind: 'shell', cwd: '/repo', status: 'running' }],
+      workbench: true,
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Open terminal in workbench' }))
+
+    await waitFor(() => expect(panelSearch().has('panel')).toBe(false))
+    await waitFor(() => expect(workbenchTabs()).toHaveLength(1))
+    expect(workbenchTabs()[0]).toMatchObject({
+      title: 'Terminal',
+      projectLabel: 'repo',
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      directory: '/repo',
+      terminalTarget: { kind: 'repo', repoId: 1 },
+      terminalId: 'pty-1',
+      paneLayout: 'terminal',
+      mode: 'floating',
+    })
+    expect(workbenchTabs()[0].sessionId).toBeUndefined()
   })
 
   it('falls back to the dialog when not docked', async () => {

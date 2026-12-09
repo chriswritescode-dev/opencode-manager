@@ -2,9 +2,16 @@ import { useState } from "react";
 import { useParams, useNavigate, Navigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { repoQueryOptions } from "@/lib/repoQuery";
-import { CornerUpLeft, GitBranch, Server } from "lucide-react";
+import { CornerUpLeft, GitBranch, Server, AppWindow } from "lucide-react";
 import { Header } from "@/components/ui/header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { getServerProjectPath, getSessionListPath, getSessionPath } from '@/lib/navigation'
 
 import { FileBrowserSheet } from "@/components/file-browser/FileBrowserSheet";
@@ -49,6 +56,8 @@ import { SessionChatPane } from "@/components/session/SessionChatPane";
 import { FetchError } from "@/api/fetchWrapper";
 import type { WalkthroughSource } from "@opencode-manager/shared/schemas";
 import { useToolPanel } from "@/hooks/useToolPanel";
+import { useWorkbench } from "@/components/workbench/workbench-context";
+import type { WorkbenchTabInput } from "@/lib/workbench/workbenchReducer";
 
 function isSessionNotFoundError(cause: unknown): boolean {
   return cause instanceof FetchError && (cause.statusCode === 400 || cause.statusCode === 404)
@@ -77,6 +86,7 @@ export function SessionDetail() {
   const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>();
 
   const isMobile = useMobile();
+  const workbench = useWorkbench();
   const { open: openMobileSheet } = useMobileTabBar();
   const { docked, showRail } = useToolPanelLayout();
   const sidePanel = useToolPanel(showRail);
@@ -294,6 +304,24 @@ export function SessionDetail() {
     ? remoteProjectBackPath
     : getSessionListPath(repoId, isAssistantSession, tabFromUrl);
 
+  const openInWorkbench = (withTerminal: boolean) => {
+    if (!workbench || !sessionId || !sessionDirectory) return;
+    const input: WorkbenchTabInput = {
+      title: session?.title || 'Untitled Session',
+      projectLabel: projectDisplayName,
+      serverId,
+      directory: sessionDirectory,
+      repoId: isRemoteServer ? undefined : repoId,
+      sessionId,
+    };
+    if (withTerminal) {
+      input.terminalTarget = isRemoteServer
+        ? { kind: 'server', serverId }
+        : { kind: 'repo', repoId };
+    }
+    workbench.openSession(input);
+  };
+
   return (
     <div
       className="h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col"
@@ -362,6 +390,28 @@ export function SessionDetail() {
               )}
               <PendingActionsGroup showScheduleReports={!isRemoteServer} />
             </div>
+            {workbench && !isMobile && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Open in workbench"
+                    className="h-10 w-10 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
+                  >
+                    <AppWindow className="h-5 w-5 sm:h-4 sm:w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem disabled={!sessionDirectory} onSelect={() => openInWorkbench(false)}>
+                    Chat
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={!sessionDirectory} onSelect={() => openInWorkbench(true)}>
+                    Chat and terminal
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <SessionMoreButton />
           </Header.Actions>
         </Header>

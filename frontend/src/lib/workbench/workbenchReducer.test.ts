@@ -207,6 +207,37 @@ describe('open', () => {
     expect(state.dockExpanded).toBe(true)
     expect(state.activeDockedTabId).toBe(state.tabs[0].id)
   })
+
+  it('applies the requested terminal and title to a reused terminal-only tab', () => {
+    const terminalTarget = { kind: 'repo' as const, repoId: 1 }
+    let state = open(
+      createInitialWorkbenchState(),
+      input({ sessionId: undefined, terminalTarget, terminalId: 'pty-1', title: 'Terminal' }),
+      'docked',
+    )
+    state = open(
+      state,
+      input({ sessionId: undefined, terminalTarget, terminalId: 'pty-2', title: 'Picked terminal' }),
+      'docked',
+    )
+
+    expect(state.tabs).toHaveLength(1)
+    expect(state.tabs[0].terminalId).toBe('pty-2')
+    expect(state.tabs[0].title).toBe('Picked terminal')
+  })
+
+  it('upgrades a reused chat tab to a paired tab with split layout', () => {
+    let state = open(createInitialWorkbenchState(), input({ sessionId: 'ses-1' }), 'floating')
+    state = open(
+      state,
+      input({ sessionId: 'ses-1', terminalTarget: { kind: 'repo', repoId: 1 } }),
+      'floating',
+    )
+
+    expect(state.tabs).toHaveLength(1)
+    expect(workbenchTabKind(state.tabs[0])).toBe('paired')
+    expect(state.tabs[0].paneLayout).toBe('split')
+  })
 })
 
 describe('activate', () => {
