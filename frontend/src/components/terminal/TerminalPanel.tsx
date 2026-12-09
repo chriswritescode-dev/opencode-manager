@@ -30,9 +30,18 @@ interface TerminalWorkspaceProps {
   directory: string | undefined
   isOpen: boolean
   onLastTerminalExited?: () => void
+  terminalId?: string | null
+  onTerminalIdChange?: (terminalId: string | null) => void
 }
 
-export function TerminalWorkspace({ target, directory, isOpen, onLastTerminalExited }: TerminalWorkspaceProps) {
+export function TerminalWorkspace({
+  target,
+  directory,
+  isOpen,
+  onLastTerminalExited,
+  terminalId,
+  onTerminalIdChange,
+}: TerminalWorkspaceProps) {
   const isMobile = useMobile()
   const { searchParams, updateParams } = useUrlParams()
   const openPreview = useOpenPreview()
@@ -49,6 +58,8 @@ export function TerminalWorkspace({ target, directory, isOpen, onLastTerminalExi
   const removingTerminalIdsRef = useRef(new Set<string>())
   const viewHandlesRef = useRef(new Map<string, TerminalViewHandle>())
   const autoCreateCheckedDirectoryRef = useRef<string | null>(null)
+  const selectedTerminalIdRef = useRef(terminalId)
+  selectedTerminalIdRef.current = terminalId
 
   const terminals = useMemo(
     () => (data ?? []).filter((terminal) => !dismissedTerminalIds.has(terminal.id)),
@@ -61,12 +72,16 @@ export function TerminalWorkspace({ target, directory, isOpen, onLastTerminalExi
   )
 
   const selectTerminal = useCallback((id: string) => {
+    if (onTerminalIdChange) {
+      onTerminalIdChange(id)
+      return
+    }
     updateParams((params) => {
       params.set('terminal', id)
     }, 'replace')
-  }, [updateParams])
+  }, [onTerminalIdChange, updateParams])
 
-  const requestedTerminalId = searchParams.get('terminal')
+  const requestedTerminalId = onTerminalIdChange === undefined ? searchParams.get('terminal') : (terminalId ?? null)
   const requestedTerminal = terminals.find((terminal) => terminal.id === requestedTerminalId)
   const runningTerminal = terminals.find((terminal) => terminal.status === 'running')
   const activeTerminalId = (requestedTerminal ?? runningTerminal ?? terminals[0])?.id
@@ -96,28 +111,32 @@ export function TerminalWorkspace({ target, directory, isOpen, onLastTerminalExi
 
   const performRemove = useCallback(
     (
-      terminalId: string,
+      removedTerminalId: string,
       options: { onRemoved?: () => void; onError?: () => void } = {},
     ) => {
-      if (removingTerminalIdsRef.current.has(terminalId)) return
-      removingTerminalIdsRef.current.add(terminalId)
+      if (removingTerminalIdsRef.current.has(removedTerminalId)) return
+      removingTerminalIdsRef.current.add(removedTerminalId)
       removeTerminal(
-        { ptyID: terminalId, directory },
+        { ptyID: removedTerminalId, directory },
         {
           onSuccess: () => {
-            updateParams((params) => {
-              if (params.get('terminal') === terminalId) params.delete('terminal')
-            }, 'replace')
+            if (onTerminalIdChange) {
+              if (selectedTerminalIdRef.current === removedTerminalId) onTerminalIdChange(null)
+            } else {
+              updateParams((params) => {
+                if (params.get('terminal') === removedTerminalId) params.delete('terminal')
+              }, 'replace')
+            }
             options.onRemoved?.()
           },
           onError: () => {
-            removingTerminalIdsRef.current.delete(terminalId)
+            removingTerminalIdsRef.current.delete(removedTerminalId)
             options.onError?.()
           },
         },
       )
     },
-    [removeTerminal, directory, updateParams],
+    [removeTerminal, directory, updateParams, onTerminalIdChange],
   )
 
   const closeTerminal = useCallback((terminal: TerminalInfo) => {
