@@ -1,7 +1,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, RouterProvider, Outlet, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
-import { useEffect, useRef, useCallback, type ReactNode } from 'react'
+import { useEffect, useRef, useCallback, type ReactNode, type RefObject } from 'react'
 import { DEVICE_PAIRING_PATH, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { Toaster } from 'sonner'
 import { Repos } from './pages/Repos'
@@ -51,6 +51,11 @@ import { useSidebarServerRouteSync } from '@/hooks/useSidebarServerSelection'
 import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessionSync'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
+import { DesktopWorkbench } from '@/components/workbench/DesktopWorkbench'
+import { WorkbenchProvider } from '@/components/workbench/WorkbenchContext'
+import { useWorkbench } from '@/components/workbench/workbench-context'
+import { useDesktop } from '@/hooks/useDesktop'
+import { cn } from '@/lib/utils'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -153,6 +158,28 @@ function RootLayout() {
   )
 }
 
+function AppShellLayout({ rootRef }: { rootRef: RefObject<HTMLDivElement | null> }) {
+  const isDesktop = useDesktop()
+  const workbench = useWorkbench()
+  const hideRouteArea = isDesktop && workbench?.state.dockMaximized === true
+
+  return (
+    <div className="flex h-dvh w-full min-w-0 flex-col">
+      <PwaUpdatePrompt />
+      <div
+        ref={rootRef}
+        className={cn('flex flex-1 min-h-0 w-full min-w-0', hideRouteArea && 'hidden')}
+      >
+        <DesktopSidebar />
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+          <Outlet />
+        </main>
+      </div>
+      <DesktopWorkbench />
+    </div>
+  )
+}
+
 export function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -228,15 +255,9 @@ export function AppShell() {
           <GlobalShortcuts />
           <SidebarServerRouteSync />
           <PushSubscriptionSessionSync />
-          <div className="flex h-dvh w-full min-w-0 flex-col">
-            <PwaUpdatePrompt />
-            <div ref={rootRef} className="flex flex-1 min-h-0 w-full min-w-0">
-              <DesktopSidebar />
-              <main className="flex-1 min-w-0 min-h-0 flex flex-col">
-                <Outlet />
-              </main>
-            </div>
-          </div>
+          <WorkbenchProvider>
+            <AppShellLayout rootRef={rootRef} />
+          </WorkbenchProvider>
           <MobileTabBar />
           <MobileSheetHost />
           <PermissionDialogWrapper />
