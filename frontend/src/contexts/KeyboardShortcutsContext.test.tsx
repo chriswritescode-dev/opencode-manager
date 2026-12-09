@@ -9,7 +9,7 @@ import {
 import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
 import { renderWithProviders } from '@/test/render'
 import { KeyboardShortcutsProvider } from './KeyboardShortcutsContext'
-import { useShortcutActions, type ShortcutActions } from './keyboard-shortcuts-context'
+import { ShortcutScopeContext, useShortcutActions, type ShortcutActions } from './keyboard-shortcuts-context'
 
 function pressKey(target: Element, init: KeyboardEventInit) {
   const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
@@ -34,6 +34,16 @@ function ScopedLayer({ actions, children }: { actions: ShortcutActions; children
   const containerRef = useRef<HTMLDivElement>(null)
   useShortcutActions(actions, 'page', { scopeRef: containerRef })
   return <div ref={containerRef}>{children}</div>
+}
+
+function InheritedScopeLayer({ actions, children }: { actions: ShortcutActions; children?: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  return (
+    <ShortcutScopeContext.Provider value={containerRef}>
+      <ActionLayer actions={actions} />
+      <div ref={containerRef}>{children}</div>
+    </ShortcutScopeContext.Provider>
+  )
 }
 
 function ConditionalLayer({ show, actions }: { show: boolean; actions: ShortcutActions }) {
@@ -380,6 +390,27 @@ describe('KeyboardShortcutsProvider', () => {
 
     expect(pageAbort).toHaveBeenCalledTimes(1)
     expect(scopedAbort).not.toHaveBeenCalled()
+  })
+
+  it('scopes a page layer to the element inherited from ShortcutScopeContext', async () => {
+    const inheritedAbort = vi.fn()
+    const pageAbort = vi.fn()
+    const { container } = await renderProvider(
+      <>
+        <InheritedScopeLayer actions={{ abort: inheritedAbort }}>
+          <div data-testid="inherited-target" />
+        </InheritedScopeLayer>
+        <ActionLayer actions={{ abort: pageAbort }} />
+      </>,
+    )
+
+    pressKey(container.querySelector('[data-testid="inherited-target"]')!, { key: 'Escape' })
+    expect(inheritedAbort).toHaveBeenCalledTimes(1)
+    expect(pageAbort).not.toHaveBeenCalled()
+
+    pressKey(mountElement('div'), { key: 'Escape' })
+    expect(inheritedAbort).toHaveBeenCalledTimes(1)
+    expect(pageAbort).toHaveBeenCalledTimes(1)
   })
 
   it('falls through from an undefined scoped action to the global layer, never to the unscoped page layer', async () => {

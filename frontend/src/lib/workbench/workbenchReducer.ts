@@ -303,19 +303,17 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           updated === match
             ? state
             : { ...state, tabs: state.tabs.map((tab) => (tab.id === match.id ? updated : tab)) }
+        if (updated.mode === 'floating') {
+          return raiseTab(nextState, updated.id)
+        }
         if (action.placement === 'floating') {
-          return updated.mode === 'floating'
-            ? raiseTab(nextState, updated.id)
-            : floatTab(nextState, updated.id, action.viewport)
+          return floatTab(nextState, updated.id, action.viewport)
         }
-        if (updated.mode === 'docked') {
-          return normalizeWorkbenchState({
-            ...nextState,
-            activeDockedTabId: updated.id,
-            dockExpanded: true,
-          })
-        }
-        return dockTab(nextState, updated.id, false)
+        return normalizeWorkbenchState({
+          ...nextState,
+          activeDockedTabId: updated.id,
+          dockExpanded: true,
+        })
       }
 
       const kind =

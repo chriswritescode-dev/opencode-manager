@@ -114,6 +114,25 @@ describe('FloatingWindow', () => {
     expect(Number.parseInt(windowNode('wb-1').style.top, 10)).toBeGreaterThanOrEqual(0)
   })
 
+  it('discards a titlebar drag on pointercancel and ignores further moves', async () => {
+    renderLayer()
+    const { bar } = openFirst()
+    const startLeft = windowNode('wb-1').style.left
+    const startTop = windowNode('wb-1').style.top
+
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 7, clientX: 200, clientY: 60 })
+    fireEvent.pointerMove(bar, { pointerId: 7, clientX: 300, clientY: 140 })
+    fireEvent.pointerCancel(bar, { pointerId: 7, clientX: 300, clientY: 140 })
+
+    expect(windowNode('wb-1').style.left).toBe(startLeft)
+    expect(windowNode('wb-1').style.top).toBe(startTop)
+
+    fireEvent.pointerMove(bar, { pointerId: 7, clientX: 480, clientY: 300 })
+
+    expect(windowNode('wb-1').style.left).toBe(startLeft)
+    expect(windowNode('wb-1').style.top).toBe(startTop)
+  })
+
   it('resizes from the west edge while pinning the right edge at the minimum width', async () => {
     renderLayer()
     const { node } = openFirst()

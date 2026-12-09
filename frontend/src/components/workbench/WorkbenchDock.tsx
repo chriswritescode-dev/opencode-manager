@@ -78,6 +78,13 @@ export function WorkbenchDock() {
     setDragHeight(null)
   }
 
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    setDragHeight(null)
+  }
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? WORKBENCH_DOCK_KEY_COARSE_STEP : WORKBENCH_DOCK_KEY_STEP
     let next: number | null = null
@@ -112,7 +119,8 @@ export function WorkbenchDock() {
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
+          onPointerCancel={handlePointerCancel}
+          onLostPointerCapture={handlePointerCancel}
           onKeyDown={handleKeyDown}
         >
           <span

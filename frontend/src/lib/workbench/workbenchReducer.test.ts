@@ -198,14 +198,24 @@ describe('open', () => {
     expect(state.dockExpanded).toBe(false)
   })
 
-  it('docks an existing floating tab when opened as docked', () => {
-    let state = open(createInitialWorkbenchState(), input(), 'floating')
-    state = open(state, input(), 'docked')
+  it('raises an existing floating tab when opened as docked', () => {
+    let state = open(createInitialWorkbenchState(), input({ sessionId: 'ses-docked' }), 'docked')
+    state = open(state, input({ sessionId: 'ses-float-a' }), 'floating')
+    state = open(state, input({ sessionId: 'ses-float-b' }), 'floating')
 
-    expect(state.tabs).toHaveLength(1)
-    expect(state.tabs[0].mode).toBe('docked')
-    expect(state.dockExpanded).toBe(true)
-    expect(state.activeDockedTabId).toBe(state.tabs[0].id)
+    const activeDockedTabId = state.activeDockedTabId
+    const dockExpanded = state.dockExpanded
+
+    state = open(state, input({ sessionId: 'ses-float-a' }), 'docked')
+
+    expect(state.tabs).toHaveLength(3)
+    expect(tabBySession(state, 'ses-float-a').mode).toBe('floating')
+    expect(state.floatingOrder).toEqual([
+      tabBySession(state, 'ses-float-b').id,
+      tabBySession(state, 'ses-float-a').id,
+    ])
+    expect(state.activeDockedTabId).toBe(activeDockedTabId)
+    expect(state.dockExpanded).toBe(dockExpanded)
   })
 
   it('applies the requested terminal and title to a reused terminal-only tab', () => {

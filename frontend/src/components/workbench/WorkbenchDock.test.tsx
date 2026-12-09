@@ -187,6 +187,21 @@ describe('WorkbenchDock', () => {
     await waitFor(() => expect(storedDockHeight()).toBe('330'))
   })
 
+  it('discards a pointer drag on pointercancel and leaves the height unchanged', async () => {
+    renderDock()
+    fireEvent.click(screen.getByText('open chat'))
+    await waitFor(() => expect(separator()).toHaveAttribute('aria-valuenow', '280'))
+
+    const handle = separator()
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 2, clientX: 200, clientY: 400 })
+    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 200, clientY: 350 })
+    fireEvent.pointerCancel(handle, { pointerId: 2, clientX: 200, clientY: 350 })
+
+    expect(separator()).toHaveAttribute('aria-valuenow', '280')
+    expect(dock().style.height).toBe('280px')
+    expect(storedDockHeight()).not.toBe('330')
+  })
+
   it('shows the pane switcher only for a paired tab', async () => {
     renderDock()
     fireEvent.click(screen.getByText('open chat'))

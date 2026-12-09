@@ -15,7 +15,7 @@ import { useSSE } from "@/hooks/useSSE";
 import { useUIState } from "@/stores/uiStateStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
-import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
+import { useShortcutActions, ShortcutScopeContext } from "@/contexts/keyboard-shortcuts-context";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useMobile } from "@/hooks/useMobile";
@@ -614,7 +614,7 @@ function SessionChatPaneContent({
     return <NotFoundState message="Session not found" fillContainer />;
   }
 
-  return (
+  const chatPane = (
     <div ref={rootRef} data-session-chat-pane className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <ReconnectingBanner key={sessionId} connected={streamConnected} />
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
@@ -766,4 +766,10 @@ function SessionChatPaneContent({
       )}
     </div>
   );
+
+  if (shortcutScope === 'pane') {
+    return <ShortcutScopeContext.Provider value={rootRef}>{chatPane}</ShortcutScopeContext.Provider>;
+  }
+
+  return chatPane;
 }

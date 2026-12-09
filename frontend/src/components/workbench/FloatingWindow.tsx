@@ -138,6 +138,13 @@ export function FloatingWindow({
     setFloatingRect(tab.id, dragRectTo(drag, event))
   }
 
+  const handleTitlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = titleDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    titleDragRef.current = null
+    setTitleDragRect(null)
+  }
+
   const handleTitleDoubleClick = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (targetIsButton(event.target)) return
     toggleMaximize(tab.id)
@@ -172,6 +179,13 @@ export function FloatingWindow({
     }
     setResizeDragRect(null)
     setFloatingRect(tab.id, rectFromResize(drag, event, viewport))
+  }
+
+  const handleResizePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = resizeDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    resizeDragRef.current = null
+    setResizeDragRect(null)
   }
 
   const kind = workbenchTabKind(tab)
@@ -212,7 +226,8 @@ export function FloatingWindow({
         onPointerDown={handleTitlePointerDown}
         onPointerMove={handleTitlePointerMove}
         onPointerUp={handleTitlePointerEnd}
-        onPointerCancel={handleTitlePointerEnd}
+        onPointerCancel={handleTitlePointerCancel}
+        onLostPointerCapture={handleTitlePointerCancel}
         onDoubleClick={handleTitleDoubleClick}
       >
         <KindIcon className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
@@ -253,7 +268,8 @@ export function FloatingWindow({
             onPointerDown={beginResize(direction)}
             onPointerMove={handleResizePointerMove}
             onPointerUp={handleResizePointerEnd}
-            onPointerCancel={handleResizePointerEnd}
+            onPointerCancel={handleResizePointerCancel}
+            onLostPointerCapture={handleResizePointerCancel}
           />
         ))}
       {focused &&

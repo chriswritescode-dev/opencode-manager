@@ -58,6 +58,7 @@ import type { WalkthroughSource } from "@opencode-manager/shared/schemas";
 import { useToolPanel } from "@/hooks/useToolPanel";
 import { useWorkbench } from "@/components/workbench/workbench-context";
 import type { WorkbenchTabInput } from "@/lib/workbench/workbenchReducer";
+import { useForms } from "@/contexts/event-context";
 
 function isSessionNotFoundError(cause: unknown): boolean {
   return cause instanceof FetchError && (cause.statusCode === 400 || cause.statusCode === 404)
@@ -162,6 +163,14 @@ export function SessionDetail() {
         : { sessionId, directory }
     ));
   }, [sessionId, session?.location.directory]);
+
+  const { forgetPendingActionsForSession } = useForms();
+
+  useEffect(() => {
+    if (!sessionId) return;
+    if (!isSessionNotFoundError(sessionQueryError)) return;
+    forgetPendingActionsForSession(sessionId);
+  }, [sessionId, sessionQueryError, forgetPendingActionsForSession]);
 
   const workspaceBasePath = repo?.localPath;
 

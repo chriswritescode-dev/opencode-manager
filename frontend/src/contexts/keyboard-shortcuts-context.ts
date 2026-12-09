@@ -18,6 +18,8 @@ export interface ShortcutRegistry {
 
 export const KeyboardShortcutsRegistryContext = createContext<ShortcutRegistry | null>(null)
 
+export const ShortcutScopeContext = createContext<RefObject<Element | null> | undefined>(undefined)
+
 interface ShortcutLayerOptions {
   scopeRef?: RefObject<Element | null>
 }
@@ -29,9 +31,10 @@ export function useShortcutActions(
 ): void {
   const registry = useContext(KeyboardShortcutsRegistryContext)
   if (!registry) throw new Error('useShortcutActions must be used within a KeyboardShortcutsProvider')
+  const inheritedScopeRef = useContext(ShortcutScopeContext)
   const layerRef = useRef<ShortcutLayer>({ actionsRef: { current: actions } })
   layerRef.current.actionsRef.current = actions
-  layerRef.current.scopeRef = options?.scopeRef
+  layerRef.current.scopeRef = scope === 'global' ? undefined : options?.scopeRef ?? inheritedScopeRef
 
   useEffect(() => {
     const layers = scope === 'global' ? registry.global : registry.page
