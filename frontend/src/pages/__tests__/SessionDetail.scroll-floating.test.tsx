@@ -234,7 +234,7 @@ describe('SessionDetail scroll and composer affordances', () => {
     expect(paddingBottom()).toBe(clearance)
 
     act(() => {
-      useUIState.setState({ isEditingMessage: true })
+      useUIState.setState({ editingMessageSessionId: 'session-1' })
     })
 
     await waitFor(() => {
@@ -242,7 +242,7 @@ describe('SessionDetail scroll and composer affordances', () => {
     })
 
     act(() => {
-      useUIState.setState({ isEditingMessage: false })
+      useUIState.setState({ editingMessageSessionId: null })
     })
 
     await waitFor(() => expect(screen.getByTestId('prompt-overlay')).toBeInTheDocument())

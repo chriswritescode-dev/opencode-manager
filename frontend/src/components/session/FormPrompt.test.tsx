@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ReactElement } from 'react'
+import { useRef, type ReactElement } from 'react'
 import type { FormInfo } from '@opencode-manager/shared/opencode'
 import { KeyboardShortcutsProvider } from '@/contexts/KeyboardShortcutsContext'
-import { useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
+import { useShortcutActions, ShortcutScopeContext } from '@/contexts/keyboard-shortcuts-context'
 import { makeSettingsResponse } from '@/test/fixtures/api'
 import { renderWithProviders } from '@/test/render'
 import { FormPrompt } from './FormPrompt'
@@ -22,6 +22,18 @@ function render(ui: ReactElement) {
 function AbortLayer({ onAbort }: { onAbort: () => void }) {
   useShortcutActions({ abort: onAbort })
   return null
+}
+
+function ScopedFormPrompt({ onMinimize }: { onMinimize: () => void }) {
+  const scopeRef = useRef<HTMLDivElement>(null)
+  return (
+    <ShortcutScopeContext.Provider value={scopeRef}>
+      <div ref={scopeRef} data-testid="scoped-form">
+        <button type="button">In scope</button>
+        <FormPrompt form={selectForm} onReply={vi.fn()} onCancel={vi.fn()} onMinimize={onMinimize} />
+      </div>
+    </ShortcutScopeContext.Provider>
+  )
 }
 
 function getHeaderDismissButton() {
@@ -799,6 +811,17 @@ describe('FormPrompt', () => {
       expect(onMinimize).not.toHaveBeenCalled()
 
       fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(onMinimize).toHaveBeenCalledTimes(1)
+    })
+
+    it('ignores Escape outside a provided scope but minimizes inside it', () => {
+      const onMinimize = vi.fn()
+      render(<ScopedFormPrompt onMinimize={onMinimize} />)
+
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(onMinimize).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(screen.getByRole('button', { name: 'In scope' }), { key: 'Escape' })
       expect(onMinimize).toHaveBeenCalledTimes(1)
     })
   })

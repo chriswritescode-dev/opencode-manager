@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { X, ChevronDown, ChevronUp, Check, Loader2, MessageCircleQuestion } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { buildAnswer, hasMissingAnswers, visibleFields } from '@/lib/formFields'
 import { clearFormDraft, loadFormDraft, saveFormDraft, type FormDraft } from '@/lib/formDrafts'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
-import { useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
+import { ShortcutScopeContext, useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
 import { useMobile, useSwipeDismiss } from '@/hooks/useMobile'
 
 type AnswerableFormField = Exclude<FormField, { type: 'external' }>
@@ -79,6 +79,7 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
   const mobileHeaderRef = useRef<HTMLDivElement>(null)
   const formControlId = useId()
   const isMobile = useMobile()
+  const scopeRef = useContext(ShortcutScopeContext)
 
   const handleMinimize = useCallback(() => {
     setIsMinimized(true)
@@ -189,13 +190,18 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
       if (e.defaultPrevented) return
       if (e.key === 'Escape' && !isMinimized && !expandedCustom) {
         if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return
+        if (scopeRef) {
+          if (!(e.target instanceof Node && scopeRef.current?.contains(e.target))) return
+        } else if (e.target instanceof Element && e.target.closest('[data-workbench-pane]')) {
+          return
+        }
         setIsMinimized(true)
         onMinimize?.()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isMinimized, expandedCustom, onMinimize])
+  }, [isMinimized, expandedCustom, onMinimize, scopeRef])
 
   const renderField = (field: AnswerableFormField) => {
     const value = answer[field.key]

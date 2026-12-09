@@ -30,6 +30,6 @@ export function resetTestStores(): void {
     revision: 0,
   })
   useSidebarServerStore.setState({ serverId: LOCAL_OPENCODE_SERVER_ID })
-  useUIState.setState({ isEditingMessage: false, isToolRailMounted: false })
+  useUIState.setState({ editingMessageSessionId: null, isToolRailMounted: false })
   useUserBash.setState({ userBashCommands: new Map() })
 }

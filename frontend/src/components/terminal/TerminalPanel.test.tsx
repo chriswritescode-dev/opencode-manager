@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { useLocation } from 'react-router-dom'
 import { installMatchMedia, installWebSocket, installWindowSize, type WebSocketFake } from '@/test/browserFakes'
 import { renderWithProviders, createTestQueryClient } from '@/test/render'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 import type { TerminalInfo } from '@opencode-manager/shared/types'
-import { TerminalPanel } from './TerminalPanel'
+import { TerminalPanel, TerminalWorkspace } from './TerminalPanel'
 
 const runningTerminal: TerminalInfo = {
   id: 't1',
@@ -44,27 +46,21 @@ interface PanelOptions {
   seedEmptyCache?: boolean
 }
 
-function renderPanel(options: PanelOptions = {}) {
-  installWindowSize(options.width ?? 900)
-  const queryClient = createTestQueryClient()
-  if (options.seedEmptyCache) {
-    queryClient.setQueryData(['terminals', 1, '/repo'], [])
-  }
+interface TerminalState {
+  terminals: TerminalInfo[]
+}
 
-  const state: PanelHarness = {
-    terminals: options.terminals ?? [],
-    createRequests: () => result.fetchFake.findRequests('POST', '/api/repos/1/terminals').length,
-    deleteRequests: () => result.fetchFake.findRequests('DELETE', '/api/repos/1/terminals/:ptyID').length,
-    listRequests: () => result.fetchFake.findRequests('GET', '/api/repos/1/terminals').length,
-    finalTerminals: () => state.terminals,
-  }
+function terminalRoutes(
+  state: TerminalState,
+  listResponder?: FetchRoute['respond'],
+  deleteResponder?: FetchRoute['respond'],
+): FetchRoute[] {
   let created = 0
-
-  const routes: FetchRoute[] = [
+  return [
     {
       method: 'GET',
       path: '/api/repos/1/terminals',
-      respond: options.listResponder ?? (() => ({ json: { terminals: state.terminals } })),
+      respond: listResponder ?? (() => ({ json: { terminals: state.terminals } })),
     },
     {
       method: 'POST',
@@ -86,13 +82,31 @@ function renderPanel(options: PanelOptions = {}) {
     {
       method: 'DELETE',
       path: '/api/repos/1/terminals/:ptyID',
-      respond: (_request, params) => {
+      respond: deleteResponder ?? ((_request, params) => {
         state.terminals = state.terminals.filter((terminal) => terminal.id !== params.ptyID)
         return { status: 204 }
-      },
+      }),
     },
     { method: 'PATCH', path: '/api/repos/1/terminals/:ptyID', respond: () => ({ status: 204 }) },
   ]
+}
+
+function renderPanel(options: PanelOptions = {}) {
+  installWindowSize(options.width ?? 900)
+  const queryClient = createTestQueryClient()
+  if (options.seedEmptyCache) {
+    queryClient.setQueryData(['terminals', 1, '/repo'], [])
+  }
+
+  const state: PanelHarness = {
+    terminals: options.terminals ?? [],
+    createRequests: () => result.fetchFake.findRequests('POST', '/api/repos/1/terminals').length,
+    deleteRequests: () => result.fetchFake.findRequests('DELETE', '/api/repos/1/terminals/:ptyID').length,
+    listRequests: () => result.fetchFake.findRequests('GET', '/api/repos/1/terminals').length,
+    finalTerminals: () => state.terminals,
+  }
+
+  const routes = terminalRoutes(state, options.listResponder)
 
   const onClose = options.onClose ?? vi.fn()
   const result = renderWithProviders(
@@ -440,5 +454,215 @@ describe('TerminalPanel', () => {
     renderPanel({ terminals: [runningTerminal], width: 400 })
     await waitForTerminal('t1')
     expect(screen.getByTestId('terminal-key-bar')).toBeInTheDocument()
+  })
+})
+
+function LocationProbe() {
+  const location = useLocation()
+  return <div data-testid="location-search">{location.search}</div>
+}
+
+interface WorkspaceOptions {
+  terminalId: string | null
+  onTerminalIdChange: (terminalId: string | null) => void
+  terminals?: TerminalInfo[]
+  route?: string
+}
+
+function renderWorkspace(options: WorkspaceOptions) {
+  installWindowSize(900)
+  const queryClient = createTestQueryClient()
+  const state: TerminalState = { terminals: options.terminals ?? [] }
+
+  const result = renderWithProviders(
+    <>
+      <TerminalWorkspace
+        target={{ kind: 'repo', repoId: 1 }}
+        directory="/repo"
+        isOpen
+        terminalId={options.terminalId}
+        onTerminalIdChange={options.onTerminalIdChange}
+      />
+      <LocationProbe />
+    </>,
+    {
+      auth: false,
+      theme: false,
+      toaster: false,
+      queryClient,
+      initialEntries: [options.route ?? '/repos/1'],
+      fetchRoutes: terminalRoutes(state),
+    },
+  )
+
+  return { ...result, state }
+}
+
+describe('TerminalWorkspace controlled selection', () => {
+  it('shows the controlled terminal instead of the one in the URL', async () => {
+    renderWorkspace({
+      terminals: [runningTerminal, exitedTerminal],
+      terminalId: 't2',
+      onTerminalIdChange: vi.fn(),
+      route: '/repos/1?terminal=t1',
+    })
+
+    const view = await waitForTerminal('t2')
+    expect(view).not.toHaveClass('hidden')
+    expect(terminalView('t1')).toHaveClass('hidden')
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?terminal=t1')
+  })
+
+  it('ignores the URL terminal when the controller selects nothing', async () => {
+    renderWorkspace({
+      terminals: [runningTerminal, exitedTerminal],
+      terminalId: null,
+      onTerminalIdChange: vi.fn(),
+      route: '/repos/1?terminal=t2',
+    })
+
+    const active = await waitForTerminal('t1')
+    expect(active).not.toHaveClass('hidden')
+    expect(terminalView('t2')).toHaveClass('hidden')
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?terminal=t2')
+  })
+
+  it('reports a tab click to the controller without touching the URL', async () => {
+    const onTerminalIdChange = vi.fn()
+    renderWorkspace({
+      terminals: [runningTerminal, exitedTerminal],
+      terminalId: 't2',
+      onTerminalIdChange,
+      route: '/repos/1?terminal=t2',
+    })
+    await waitForTerminal('t2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
+
+    expect(onTerminalIdChange).toHaveBeenCalledWith('t1')
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?terminal=t2')
+  })
+
+  it('reports an auto-created terminal to the controller', async () => {
+    const onTerminalIdChange = vi.fn()
+    const harness = renderWorkspace({ terminals: [], terminalId: null, onTerminalIdChange })
+
+    await waitFor(() => expect(harness.fetchFake.findRequests('POST', '/api/repos/1/terminals')).toHaveLength(1))
+    await waitFor(() => expect(onTerminalIdChange).toHaveBeenCalledWith('created_1'))
+    expect(screen.getByTestId('location-search')).toHaveTextContent('')
+  })
+
+  it('reports a removed selected terminal as no selection', async () => {
+    const onTerminalIdChange = vi.fn()
+    renderWorkspace({ terminals: [exitedTerminal], terminalId: 't2', onTerminalIdChange })
+    await waitForTerminal('t2')
+
+    fireEvent.click(screen.getByLabelText('Close Build'))
+
+    await waitFor(() => expect(onTerminalIdChange).toHaveBeenCalledWith(null))
+  })
+
+  it('keeps two controlled workspaces independently selected', async () => {
+    installWindowSize(900)
+    const queryClient = createTestQueryClient()
+    const state: TerminalState = { terminals: [runningTerminal, exitedTerminal] }
+
+    renderWithProviders(
+      <>
+        <TerminalWorkspace
+          target={{ kind: 'repo', repoId: 1 }}
+          directory="/repo"
+          isOpen
+          terminalId="t1"
+          onTerminalIdChange={vi.fn()}
+        />
+        <TerminalWorkspace
+          target={{ kind: 'repo', repoId: 1 }}
+          directory="/repo"
+          isOpen
+          terminalId="t2"
+          onTerminalIdChange={vi.fn()}
+        />
+      </>,
+      {
+        auth: false,
+        theme: false,
+        toaster: false,
+        queryClient,
+        initialEntries: ['/repos/1'],
+        fetchRoutes: terminalRoutes(state),
+      },
+    )
+
+    await waitFor(() => {
+      const t1Views = document.querySelectorAll('[data-terminal-id="t1"]')
+      const t2Views = document.querySelectorAll('[data-terminal-id="t2"]')
+      expect(t1Views).toHaveLength(2)
+      expect(t2Views).toHaveLength(2)
+      expect(t1Views[0]).not.toHaveClass('hidden')
+      expect(t1Views[1]).toHaveClass('hidden')
+      expect(t2Views[0]).toHaveClass('hidden')
+      expect(t2Views[1]).not.toHaveClass('hidden')
+    })
+  })
+
+  it('keeps a newly selected terminal when a removed one settles later', async () => {
+    installWindowSize(900)
+    const queryClient = createTestQueryClient()
+    const state: TerminalState = { terminals: [runningTerminal, exitedTerminal] }
+    const onSelection = vi.fn()
+    let resolveDelete: () => void = () => {}
+
+    function ControlledWorkspace() {
+      const [selection, setSelection] = useState<string | null>('t2')
+      const handleChange = (terminalId: string | null) => {
+        onSelection(terminalId)
+        setSelection(terminalId)
+      }
+      return (
+        <TerminalWorkspace
+          target={{ kind: 'repo', repoId: 1 }}
+          directory="/repo"
+          isOpen
+          terminalId={selection}
+          onTerminalIdChange={handleChange}
+        />
+      )
+    }
+
+    const harness = renderWithProviders(<ControlledWorkspace />, {
+      auth: false,
+      theme: false,
+      toaster: false,
+      queryClient,
+      initialEntries: ['/repos/1?terminal=t2'],
+      fetchRoutes: terminalRoutes(
+        state,
+        undefined,
+        () =>
+          new Promise<FetchRouteResult>((resolve) => {
+            resolveDelete = () => {
+              state.terminals = state.terminals.filter((terminal) => terminal.id !== 't2')
+              resolve({ status: 204 })
+            }
+          }),
+      ),
+    })
+
+    await waitForTerminal('t2')
+    fireEvent.click(screen.getByLabelText('Close Build'))
+    await waitFor(() =>
+      expect(harness.fetchFake.findRequests('DELETE', '/api/repos/1/terminals/:ptyID')).toHaveLength(1),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
+    expect(onSelection).toHaveBeenLastCalledWith('t1')
+
+    await act(async () => {
+      resolveDelete()
+    })
+
+    expect(onSelection).not.toHaveBeenCalledWith(null)
+    expect(onSelection).toHaveBeenLastCalledWith('t1')
   })
 })

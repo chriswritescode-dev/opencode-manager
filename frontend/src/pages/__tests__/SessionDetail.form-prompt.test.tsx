@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { makeForm, makeSession } from '@/test/fixtures/api'
 import { connectTestEventStream } from '@/test/render'
 import { renderSessionPage, sessionPageStatus } from '@/test/sessionPage'
 import { installMatchMedia } from '@/test/browserFakes'
+import { useForms } from '@/contexts/event-context'
 import type { FormInfo } from '@opencode-manager/shared/opencode'
 
 const VIEWED_SESSION_ID = 'viewed-session'
@@ -33,6 +35,20 @@ function viewedSession(sessionId: string = VIEWED_SESSION_ID) {
 
 function formsRoute(forms: () => FormInfo[]) {
   return () => ({ json: { data: forms() } })
+}
+
+function FormsProbe({ children }: { children: ReactNode }) {
+  const { hasForSession, pendingCount } = useForms()
+  return (
+    <>
+      {children}
+      <div
+        data-testid="forms-probe"
+        data-pending-count={String(pendingCount)}
+        data-has-session-form={String(hasForSession(VIEWED_SESSION_ID))}
+      />
+    </>
+  )
 }
 
 describe('SessionDetail form prompt session scoping', () => {
@@ -232,13 +248,29 @@ describe('SessionDetail form prompt session scoping', () => {
   })
 
   it('does not show a pending form for a session that no longer exists', async () => {
-    renderSessionPage({
+    let sessionGone = false
+    const { queryClient } = renderSessionPage({
       route: `/repos/1/sessions/${VIEWED_SESSION_ID}`,
-      sessionRespond: () => sessionPageStatus(404, { name: 'SessionNotFoundError', message: 'Session not found' }),
+      sessionRespond: () => sessionGone
+        ? sessionPageStatus(404, { name: 'SessionNotFoundError', message: 'Session not found' })
+        : { json: { data: viewedSession() } },
       forms: formsRoute(() => [viewedSessionForm]),
+      wrapper: FormsProbe,
+    })
+
+    expect((await screen.findAllByText('Continue A'))[0]).toBeInTheDocument()
+    expect(screen.getByTestId('forms-probe')).toHaveAttribute('data-has-session-form', 'true')
+
+    sessionGone = true
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['opencode', 'session', VIEWED_SESSION_ID] }).catch(() => undefined)
     })
 
     expect(await screen.findByText('Session not found')).toBeInTheDocument()
     expect(screen.queryByText('Continue A')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('forms-probe')).toHaveAttribute('data-has-session-form', 'false')
+    })
+    expect(screen.getByTestId('forms-probe')).toHaveAttribute('data-pending-count', '0')
   })
 })

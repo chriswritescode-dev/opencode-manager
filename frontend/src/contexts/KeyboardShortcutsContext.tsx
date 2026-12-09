@@ -44,8 +44,17 @@ function findLayerHandler(
   return undefined
 }
 
-function findHandler(registry: ShortcutRegistry, action: string): (() => void) | undefined {
-  return findLayerHandler(registry.page, action) ?? findLayerHandler(registry.global, action)
+function findHandler(
+  registry: ShortcutRegistry,
+  action: string,
+  target: Element,
+): (() => void) | undefined {
+  const scoped = registry.page.filter((layer) => layer.scopeRef?.current?.contains(target) === true)
+  if (scoped.length > 0) {
+    return findLayerHandler(scoped, action) ?? findLayerHandler(registry.global, action)
+  }
+  const unscoped = registry.page.filter((layer) => layer.scopeRef === undefined)
+  return findLayerHandler(unscoped, action) ?? findLayerHandler(registry.global, action)
 }
 
 export function KeyboardShortcutsProvider({ children }: { children: ReactNode }) {
@@ -75,7 +84,9 @@ export function KeyboardShortcutsProvider({ children }: { children: ReactNode })
   const runAction = useCallback((action: string | undefined, e: KeyboardEvent): boolean => {
     if (!action) return false
     if (action === 'abort' && hasOpenOverlay()) return false
-    const handler = findHandler(registryRef.current, action)
+    const target = e.target
+    if (!(target instanceof Element)) return false
+    const handler = findHandler(registryRef.current, action, target)
     if (!handler) return false
     e.preventDefault()
     handler()
