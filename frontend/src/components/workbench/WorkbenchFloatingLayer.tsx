@@ -15,7 +15,7 @@ export function WorkbenchFloatingLayer() {
   return createPortal(
     <div
       data-workbench-floating-layer=""
-      className="pointer-events-none fixed inset-x-0 top-0"
+      className="pointer-events-none fixed inset-x-0 top-0 overflow-hidden"
       style={{ zIndex: WORKBENCH_FLOATING_Z_BASE, height: viewport.height }}
     >
       {floatingTabs.map((tab) => (

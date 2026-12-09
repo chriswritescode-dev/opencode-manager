@@ -256,6 +256,7 @@ describe('FloatingWindow', () => {
 
     expect(layer.style.zIndex).toBe(String(WORKBENCH_FLOATING_Z_BASE))
     expect(WORKBENCH_FLOATING_Z_BASE).toBeLessThan(70)
+    expect(layer).toHaveClass('overflow-hidden')
   })
 
   it('leaves Escape unhandled and keeps the window open', async () => {
