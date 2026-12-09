@@ -615,7 +615,15 @@ function SessionChatPaneContent({
   }
 
   const chatPane = (
-    <div ref={rootRef} data-session-chat-pane className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+    <div
+      ref={rootRef}
+      data-session-chat-pane
+      tabIndex={shortcutScope === 'pane' ? -1 : undefined}
+      className={cn(
+        "relative flex h-full min-h-0 flex-1 flex-col overflow-hidden",
+        shortcutScope === 'pane' && "outline-none",
+      )}
+    >
       <ReconnectingBanner key={sessionId} connected={streamConnected} />
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
         <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]" style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>

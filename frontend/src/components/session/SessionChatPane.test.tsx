@@ -149,6 +149,26 @@ describe('SessionChatPane', () => {
     expect(clickA).not.toHaveBeenCalled()
   })
 
+  it('makes the pane root programmatically focusable for scoped shortcuts', async () => {
+    const { panes } = renderTwoPanes()
+    await waitFor(() => expect(panes()).toHaveLength(2))
+
+    for (const pane of panes()) {
+      expect(pane.getAttribute('tabindex')).toBe('-1')
+    }
+  })
+
+  it('leaves the page-mode root without a tabindex attribute', async () => {
+    renderPane()
+    const pane = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-session-chat-pane]')
+      if (!element) throw new Error('chat pane root is not rendered')
+      return element
+    })
+
+    expect(pane.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('fills the available height when the session is not found', async () => {
     renderPane({}, sessionPageRoutes({
       sessionRespond: () => ({ status: 404, json: { name: 'SessionNotFoundError', message: 'Session not found' } }),
