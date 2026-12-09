@@ -149,6 +149,18 @@ describe('SessionChatPane', () => {
     expect(clickA).not.toHaveBeenCalled()
   })
 
+  it('fills the available height when the session is not found', async () => {
+    renderPane({}, sessionPageRoutes({
+      sessionRespond: () => ({ status: 404, json: { name: 'SessionNotFoundError', message: 'Session not found' } }),
+    }))
+
+    const message = await screen.findByText('Session not found')
+    const container = message.parentElement?.parentElement
+
+    expect(container?.className).toContain('h-full')
+    expect(container?.className).not.toContain('min-h-screen')
+  })
+
   it('keeps another pane composer visible while one pane edits a message', async () => {
     useUIState.getState().setEditingMessageSessionId('session-a')
     const { panes } = renderTwoPanes()

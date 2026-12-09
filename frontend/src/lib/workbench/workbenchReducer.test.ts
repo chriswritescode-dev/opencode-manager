@@ -375,10 +375,13 @@ describe('float and dock', () => {
     let state = createInitialWorkbenchState()
     state = open(state, input({ sessionId: 'ses-a' }), 'docked')
     state = open(state, input({ sessionId: 'ses-b' }), 'floating')
+    const rect = tabBySession(state, 'ses-b').floatingRect
 
     state = dispatch(state, { type: 'minimize', id: tabBySession(state, 'ses-b').id })
 
     expect(tabBySession(state, 'ses-b').mode).toBe('docked')
+    expect(tabBySession(state, 'ses-b').floatingRect).toBeUndefined()
+    expect(tabBySession(state, 'ses-b').lastFloatingRect).toEqual(rect)
     expect(state.activeDockedTabId).toBe(tabBySession(state, 'ses-b').id)
     expect(state.dockExpanded).toBe(true)
   })

@@ -611,7 +611,7 @@ function SessionChatPaneContent({
     : undefined;
 
   if (isSessionNotFoundError(sessionQueryError)) {
-    return <NotFoundState message="Session not found" />;
+    return <NotFoundState message="Session not found" fillContainer />;
   }
 
   return (
