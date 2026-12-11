@@ -32,7 +32,7 @@ import { showToast } from "../lib/toast";
 import { useSendErrorStore } from "../stores/sendErrorStore";
 import { useSessionStatus, useChildLifecycleForSession } from "../stores/sessionStatusStore";
 import { isRunningLifecycle } from "../lib/backgroundWork";
-import { childSessionReconciliationQueryKey, invalidateSessionListCaches, sessionTranscriptQueryKey } from "../lib/queryInvalidation";
+import { childSessionReconciliationQueryKey, invalidateSessionListCaches, sessionListQueryServerId, sessionTranscriptQueryKey } from "../lib/queryInvalidation";
 import { PERSISTED_CACHE_MAX_AGE_MS } from "../lib/queryPersistence";
 import { buildPinnedSessionKeys, buildSessionKey } from "../lib/sessionKey";
 import { toggleSessionPin } from "../api/sessionPins";
@@ -311,8 +311,9 @@ const getDeleteSessionTargetDirectory = (target: DeleteSessionTarget, fallbackDi
 const getDeleteSessionTargetKey = (target: DeleteSessionTarget, fallbackDirectory?: string) =>
   buildSessionKey(getDeleteSessionTargetDirectory(target, fallbackDirectory), getDeleteSessionTargetId(target));
 
-export const useDeleteSession = (directory?: string | string[]) => {
-  const serverId = useOpenCodeServerId();
+export const useDeleteSession = (directory?: string | string[], serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
   const queryClient = useQueryClient();
   const directories = useMemo(
     () => (Array.isArray(directory) ? directory : directory ? [directory] : []),
@@ -349,7 +350,7 @@ export const useDeleteSession = (directory?: string | string[]) => {
       return { deleted: targets.length, results }
     },
     onSuccess: ({ deleted }, variables) => {
-      removeDeletedSessionsFromListCaches(queryClient, variables);
+      removeDeletedSessionsFromListCaches(queryClient, variables, serverId);
       cleanupSessionPins(queryClient, variables, primaryDirectory);
       showToast.success(deleted === 1 ? 'Session deleted' : `${deleted} sessions deleted`);
     },
@@ -364,13 +365,19 @@ export const useDeleteSession = (directory?: string | string[]) => {
 const removeDeletedSessionsFromListCaches = (
   queryClient: ReturnType<typeof useQueryClient>,
   variables: DeleteSessionTarget | DeleteSessionTarget[],
+  serverId: string,
 ) => {
   const deletedIDs = new Set(
     (Array.isArray(variables) ? variables : [variables]).map(getDeleteSessionTargetId),
   );
   if (deletedIDs.size === 0) return;
   queryClient.setQueriesData<InfiniteData<SessionListPage, SessionListPageParam | undefined>>(
-    { queryKey: ['opencode', 'sessions'] },
+    {
+      predicate: (query) =>
+        query.queryKey[0] === 'opencode' &&
+        query.queryKey[1] === 'sessions' &&
+        sessionListQueryServerId(query.queryKey) === serverId,
+    },
     (current) => {
       if (!current) return current;
       let changed = false;

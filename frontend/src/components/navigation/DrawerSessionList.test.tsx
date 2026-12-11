@@ -1,0 +1,320 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import type { SessionInfo } from '@opencode-manager/shared/opencode'
+import type { SessionPin } from '@opencode-manager/shared/schemas'
+import type { FetchRoute } from '@/test/fetchFake'
+import { renderWithProviders, connectTestEventStream } from '@/test/render'
+import { LocationCatcher } from '@/test/test-components'
+import { appRoutes } from '@/test/fixtures/appRoutes'
+import { permissionAsked } from '@/test/fixtures/events'
+import { makeOpenCodeServer, makeRepo, makeSession } from '@/test/fixtures/api'
+import { readStoredValue } from '@/lib/persistentStorage'
+import {
+  SESSION_ATTENTION_STORAGE_KEY,
+  parseAttention,
+  useSessionAttentionStore,
+} from '@/stores/sessionAttentionStore'
+import { useSessionStatus } from '@/stores/sessionStatusStore'
+import { useSidebarServerStore } from '@/stores/sidebarServerStore'
+import type { OpenCodeProject } from '@/api/opencode'
+import { DrawerSessionList } from './DrawerSessionList'
+
+
+
+const repoA = makeRepo({ id: 1, name: 'Alpha', fullPath: '/repos/a', localPath: 'repos/a' })
+const repoB = makeRepo({ id: 2, name: 'Beta', fullPath: '/repos/b', localPath: 'repos/b' })
+const remoteServer = makeOpenCodeServer({ id: 'srv_remote', name: 'Remote' })
+const remoteProject: OpenCodeProject = {
+  id: 'p_remote',
+  canonical: '/remote/alpha',
+  name: 'Remote Alpha',
+  time: { created: 1, updated: 2, active: 0 },
+  sandboxes: [],
+}
+
+function createSession(
+  id: string,
+  title: string,
+  directory: string,
+  updated: number,
+  overrides: Partial<SessionInfo> = {},
+): SessionInfo {
+  return makeSession({
+    id,
+    title,
+    location: { directory },
+    time: { created: updated - 1000, updated },
+    ...overrides,
+  })
+}
+
+const sessions = [
+  createSession('s-old', 'Older beta session', '/repos/b', 4000),
+  createSession('s-new', 'Alpha newest session', '/repos/a', 5000),
+  createSession('s-child', 'Child session', '/repos/a', 6000, { parentID: 's-new' }),
+  createSession('s-archived', 'Archived session', '/repos/a', 7000, {
+    time: { created: 6900, updated: 7000, archived: true },
+  }),
+  createSession('s-hidden', 'Hidden session', '/repos/b', 8000),
+  createSession('s-pinned', 'Pinned session', '/repos/b', 1000),
+]
+
+const pins: SessionPin[] = [{ sessionId: 's-pinned', directory: '/repos/b', pinnedAt: 50 }]
+
+const mutationRoutes: FetchRoute[] = [
+  {
+    method: 'PATCH',
+    path: '/api/opencode/api/session/:sessionId',
+    respond: () => ({ status: 204 }),
+  },
+  {
+    method: 'PATCH',
+    path: '/api/opencode/servers/:serverId/api/session/:sessionId',
+    respond: () => ({ status: 204 }),
+  },
+  { method: 'DELETE', path: '/api/opencode/api/session/:sessionId', respond: () => ({ status: 204 }) },
+  {
+    method: 'DELETE',
+    path: '/api/opencode/servers/:serverId/api/session/:sessionId',
+    respond: () => ({ status: 204 }),
+  },
+]
+
+interface RenderDrawerOptions {
+  route?: string
+  sessions?: SessionInfo[]
+  pins?: SessionPin[]
+  remote?: boolean
+}
+
+function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false }: RenderDrawerOptions = {}) {
+  if (remote) useSidebarServerStore.setState({ serverId: remoteServer.id })
+  const capturedPathname = { current: '' }
+  const capturedSearch = { current: '' }
+  const user = userEvent.setup()
+
+  const result = renderWithProviders(
+    <>
+      <DrawerSessionList />
+      <LocationCatcher capturedPathname={capturedPathname} capturedSearch={capturedSearch} />
+    </>,
+    {
+      route,
+      events: true,
+      fetchRoutes: [
+        ...mutationRoutes,
+        ...appRoutes({
+          repos: remote ? [] : [repoA, repoB],
+          servers: remote ? [remoteServer] : [],
+          projects: [remoteProject],
+          sessions: seed,
+          pins: seedPins,
+        }),
+      ],
+    },
+  )
+
+  return { ...result, user, capturedPathname, capturedSearch }
+}
+
+function listedRows(regionName: string): HTMLElement[] {
+  return within(screen.getByRole('region', { name: regionName }))
+    .getAllByRole('button')
+    .filter((button) => !button.hasAttribute('aria-haspopup'))
+}
+
+function recentsRows(): HTMLElement[] {
+  return listedRows('Recents')
+}
+
+function pinnedRows(): HTMLElement[] {
+  return listedRows('Pinned')
+}
+
+function sessionRow(title: string): HTMLElement {
+  const node = screen.getByText(title).closest('button')
+  if (!node) throw new Error(`No session row for ${title}`)
+  return node
+}
+
+describe('DrawerSessionList', () => {
+  it('lists root sessions newest first and drops child, archived and hidden sessions', async () => {
+    useSessionAttentionStore.setState({
+      ...useSessionAttentionStore.getState(),
+      records: { [`${LOCAL_OPENCODE_SERVER_ID}:s-hidden`]: { hidden: true } },
+    })
+    renderDrawer()
+
+    await screen.findByText('Alpha newest session')
+
+    const titles = recentsRows().map((row) => row.textContent ?? '')
+    expect(titles[0]).toContain('Alpha newest session')
+    expect(titles[1]).toContain('Older beta session')
+    expect(within(sessionRow('Alpha newest session')).getByText('A')).toBeInTheDocument()
+    expect(screen.queryByText('Child session')).not.toBeInTheDocument()
+    expect(screen.queryByText('Archived session')).not.toBeInTheDocument()
+    expect(screen.queryByText('Hidden session')).not.toBeInTheDocument()
+  })
+
+  it('puts the Assistant row first under Pinned with pinned sessions after it', async () => {
+    renderDrawer()
+
+    await screen.findByText('Pinned session')
+
+    const rows = pinnedRows()
+    expect(rows[0].textContent).toContain('Assistant')
+    expect(rows[1].textContent).toContain('Pinned session')
+    expect(within(recentsRows()[0]).queryByText('Pinned session')).not.toBeInTheDocument()
+  })
+
+  it('hides the Assistant row on a linked server', async () => {
+    const remoteSession = createSession('s-remote', 'Remote session', remoteProject.canonical, 9000)
+    renderDrawer({ remote: true, sessions: [remoteSession], pins: [] })
+
+    await screen.findByText('Remote session')
+
+    expect(screen.queryByRole('button', { name: /Assistant/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
+  })
+
+  it('prefers needs-input over running and running over unread', async () => {
+    useSessionStatus.setState({
+      ...useSessionStatus.getState(),
+      statuses: new Map([['s-old', { type: 'busy' }]]),
+    })
+    useSessionAttentionStore.setState({
+      ...useSessionAttentionStore.getState(),
+      records: {
+        [`${LOCAL_OPENCODE_SERVER_ID}:s-new`]: { manualUnread: true },
+        [`${LOCAL_OPENCODE_SERVER_ID}:s-old`]: { manualUnread: true },
+        [`${LOCAL_OPENCODE_SERVER_ID}:s-pinned`]: { manualUnread: true },
+      },
+    })
+    const { eventStream } = renderDrawer()
+    await connectTestEventStream(eventStream)
+
+    await act(async () => {
+      eventStream?.message(
+        permissionAsked(
+          { id: 'perm-1', sessionID: 's-new', action: 'shell', resources: ['ls'], metadata: {} },
+          { directory: '/repos/a' },
+        ),
+      )
+    })
+
+    await waitFor(() => {
+      expect(
+        within(sessionRow('Alpha newest session')).getByRole('img', { name: 'Needs input' }),
+      ).toBeInTheDocument()
+    })
+    expect(within(sessionRow('Older beta session')).getByRole('img', { name: 'Running' })).toBeInTheDocument()
+    expect(within(sessionRow('Pinned session')).getByRole('img', { name: 'Unread' })).toBeInTheDocument()
+  })
+
+  it('archives a session through the row context menu', async () => {
+    const { user, fetchFake } = renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    fireEvent.contextMenu(sessionRow('Alpha newest session'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/s-new')?.body).toEqual({
+        archived: true,
+      })
+    })
+  })
+
+  it('hides a session from the list and persists the choice', async () => {
+    const { user } = renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    fireEvent.contextMenu(sessionRow('Alpha newest session'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Hide' }))
+
+    await waitFor(() => expect(screen.queryByText('Alpha newest session')).not.toBeInTheDocument())
+    expect(
+      parseAttention(readStoredValue(SESSION_ATTENTION_STORAGE_KEY)).records[
+        `${LOCAL_OPENCODE_SERVER_ID}:s-new`
+      ]?.hidden,
+    ).toBe(true)
+  })
+
+  it('navigates to the session path and closes the drawer when a row is tapped', async () => {
+    const { user, capturedPathname, capturedSearch } = renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    await user.click(sessionRow('Alpha newest session'))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/repos/1/sessions/s-new'))
+    expect(capturedSearch.current).toBe('')
+  })
+
+  it('lists only archived sessions and unarchives through the archived view', async () => {
+    const { user, fetchFake } = renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    await user.click(screen.getByRole('button', { name: 'Archived' }))
+
+    expect(await screen.findByText('Archived session')).toBeInTheDocument()
+    expect(screen.queryByText('Alpha newest session')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Unarchive' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/s-archived')?.body).toEqual({
+        archived: false,
+      })
+    })
+  })
+
+  it('deletes a linked-server row through that server endpoint', async () => {
+    const remoteSession = createSession('s-remote', 'Remote delete session', remoteProject.canonical, 9000)
+    const { user, fetchFake } = renderDrawer({ remote: true, route: '/', sessions: [remoteSession], pins: [] })
+    await screen.findByText('Remote delete session')
+
+    fireEvent.contextMenu(sessionRow('Remote delete session'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('DELETE', '/api/opencode/servers/srv_remote/api/session/s-remote'),
+      ).toBeDefined()
+    })
+    expect(fetchFake.findRequests('DELETE', '/api/opencode/api/session/s-remote')).toHaveLength(0)
+  })
+
+  it('deletes a local row through the local endpoint', async () => {
+    const { user, fetchFake } = renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    fireEvent.contextMenu(sessionRow('Alpha newest session'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('DELETE', '/api/opencode/api/session/s-new')).toBeDefined()
+    })
+  })
+
+  it('reveals peek timestamps on a rightward drag and springs back on release', async () => {
+    renderDrawer()
+    await screen.findByText('Alpha newest session')
+
+    const row = sessionRow('Alpha newest session')
+
+    fireEvent.pointerDown(row, { clientX: 40, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(row, { clientX: 80, clientY: 202, pointerId: 1 })
+
+    expect(row.style.transform).toBe('translateX(40px)')
+
+    fireEvent.pointerUp(row, { clientX: 80, clientY: 202, pointerId: 1 })
+
+    expect(row.style.transform).toBe('')
+  })
+})

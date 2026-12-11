@@ -11,7 +11,7 @@ export function useSessionLifecycleActions(session: SessionInfo | undefined, ser
   const { data: pins } = useSessionPins()
   const togglePinMutation = useToggleSessionPin()
   const archiveMutation = useSetSessionArchived(serverId)
-  const deleteMutation = useDeleteSession(session?.location.directory)
+  const deleteMutation = useDeleteSession(session?.location.directory, serverId)
   const key = session ? attentionKey(serverId, session.id) : null
   const record = useSessionAttentionStore((state) => (key ? state.records[key] : undefined))
   const baseline = useSessionAttentionStore((state) => state.baselines[serverId])

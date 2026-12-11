@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Settings, X } from 'lucide-react'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
+import { DrawerSessionList } from './DrawerSessionList'
 
 interface MobileSessionDrawerProps {
   isOpen: boolean
@@ -36,6 +37,7 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
+        <DrawerSessionList />
       </div>
       <div className="flex flex-shrink-0 items-center gap-2 border-t border-border bg-background px-4 py-3 pb-safe">
         <button

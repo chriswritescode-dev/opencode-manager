@@ -30,6 +30,11 @@ function pinsRoute(pins: Array<{ sessionId: string; directory: string; pinnedAt:
     { method: 'PUT', path: PINS_PATH, respond: (request) => ({ json: { pins: request.body ? [request.body] : [] } }) },
     { method: 'PATCH', path: '/api/opencode/api/session/:sessionId', respond: () => ({ status: 204 }) },
     { method: 'DELETE', path: '/api/opencode/api/session/:sessionId', respond: () => ({ status: 204 }) },
+    {
+      method: 'DELETE',
+      path: '/api/opencode/servers/:serverId/api/session/:sessionId',
+      respond: () => ({ status: 204 }),
+    },
   ]
 }
 
@@ -145,6 +150,24 @@ describe('useSessionLifecycleActions', () => {
     await waitFor(() => {
       expect(fetchFake.findRequests('DELETE', `/api/opencode/api/session/${SESSION_ID}`)).toHaveLength(1)
     })
+  })
+
+  it('removes a session through the provided server instead of the route server', async () => {
+    const { result, fetchFake } = renderHookWithProviders(
+      () => useSessionLifecycleActions(session, 'srv_remote'),
+      { ...hookProviders, fetchRoutes: pinsRoute() },
+    )
+
+    await act(async () => {
+      await result.current.remove()
+    })
+
+    await waitFor(() => {
+      expect(
+        fetchFake.findRequests('DELETE', `/api/opencode/servers/srv_remote/api/session/${SESSION_ID}`),
+      ).toHaveLength(1)
+    })
+    expect(fetchFake.findRequests('DELETE', `/api/opencode/api/session/${SESSION_ID}`)).toHaveLength(0)
   })
 
   it('reports manual unread from stored attention records', () => {

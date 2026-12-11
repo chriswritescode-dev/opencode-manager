@@ -4,9 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { installPointerCapture, installWindowSize } from '@/test/browserFakes'
 import { renderWithProviders } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
+import { appRoutes } from '@/test/fixtures/appRoutes'
+import { makeRepo } from '@/test/fixtures/api'
 import { SwipeNavigationProvider } from '@/contexts/SwipeNavigationContext'
 import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
 import { MobileDrawerShell } from './MobileDrawerShell'
+
+const repo = makeRepo({ id: 1, name: 'Demo', fullPath: '/repos/demo', localPath: 'repos/demo' })
 
 function BackTargetSetter({ target }: { target: string }) {
   const swipeNav = useSwipeNavigation()
@@ -44,7 +48,12 @@ function renderShell({ route = '/', width = 375, children, backTarget }: RenderS
 
   const result = renderWithProviders(
     backTarget ? <SwipeNavigationProvider>{tree}</SwipeNavigationProvider> : tree,
-    { auth: false, initialEntries: [route] },
+    {
+      auth: 'authenticated',
+      events: true,
+      initialEntries: [route],
+      fetchRoutes: appRoutes({ repos: [repo], sessions: [] }),
+    },
   )
 
   return { ...result, capturedSearch, capturedPathname }

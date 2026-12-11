@@ -219,7 +219,7 @@ export function invalidateSessionListCaches(queryClient: QueryClient) {
   })
 }
 
-function sessionListQueryServerId(queryKey: readonly unknown[]): string {
+export function sessionListQueryServerId(queryKey: readonly unknown[]): string {
   if (queryKey[1] === ACTIVE_WORK_SESSIONS_QUERY_ROOT) return String(queryKey[2])
   const serverId = z.string().safeParse(queryKey[4])
   return serverId.success ? serverId.data : LOCAL_OPENCODE_SERVER_ID
