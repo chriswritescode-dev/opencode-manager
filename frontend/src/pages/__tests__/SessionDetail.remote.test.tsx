@@ -7,7 +7,6 @@ import { connectTestEventStream } from '@/test/render'
 import { renderRemoteSessionPage } from '@/test/sessionPage'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
-import { getServerProjectPath } from '@/lib/navigation'
 import type { FetchRouteResult } from '@/test/fetchFake'
 import type { OpenCodeProject } from '@/api/opencode'
 import type { SessionPageOptions } from '@/test/sessionPage'
@@ -118,17 +117,24 @@ describe('SessionDetail remote server mode', () => {
     expect(capturedSearch.current).toBe('?directory=%2Fhome%2Fme%2Fapp')
   })
 
-  it('registers the remote project page as the swipe-back target once the directory resolves', async () => {
+  it('registers no swipe-back target for a root session', async () => {
     const swipeNavigation: SwipeNavigationCapture = { current: null }
-    const { unmount } = renderRemoteSession({ swipeNavigation })
+    renderRemoteSession({ swipeNavigation })
 
-    await waitFor(() => {
-      expect(swipeNavigation.current?.backTarget()).toBe(getServerProjectPath(SERVER_ID, REMOTE_DIRECTORY))
+    await screen.findByText('Remote chat')
+    expect(swipeNavigation.current?.backTarget()).toBeNull()
+  })
+
+  it('registers the parent session as the swipe-back target for a child session', async () => {
+    const swipeNavigation: SwipeNavigationCapture = { current: null }
+    renderRemoteSession({
+      swipeNavigation,
+      session: { ...remoteSession, parentID: 'ses_parent' },
     })
 
-    unmount()
-
-    expect(swipeNavigation.current?.backTarget()).toBeNull()
+    await waitFor(() => {
+      expect(swipeNavigation.current?.backTarget()).toBe(`/servers/${SERVER_ID}/sessions/ses_parent`)
+    })
   })
 
   it('falls back to the projects list when the session is not found', async () => {

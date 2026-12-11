@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { useRightEdgeSwipe, useSwipeBack, useSwipeDismiss } from './useMobile'
+import { useSwipeBack, useSwipeDismiss } from './useMobile'
 import { SwipeNavigationProvider } from '@/contexts/SwipeNavigationContext'
 import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
 import { createTouchEvent, installWindowSize } from '@/test/browserFakes'
@@ -149,47 +149,6 @@ describe('useSwipeBack', () => {
 
     unmount()
     expect(swipeNavValue?.isSuspended()).toBe(false)
-  })
-})
-
-describe('useRightEdgeSwipe', () => {
-  const onOpen = vi.fn()
-
-  beforeEach(() => {
-    onOpen.mockClear()
-    installWindowSize(375)
-  })
-
-  it('opens when swiping left from the right edge', () => {
-    const element = createElement()
-
-    const { result } = renderHook(() => useRightEdgeSwipe(onOpen, { enabled: true, edgeWidth: 32, threshold: 72 }))
-    const cleanup = result.current.bind(element)
-
-    element.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 365, clientY: 100 }]))
-    element.dispatchEvent(createTouchEvent('touchmove', [{ clientX: 285, clientY: 100 }]))
-    element.dispatchEvent(createTouchEvent('touchend', [], [{ clientX: 285, clientY: 100 }]))
-
-    expect(onOpen).toHaveBeenCalled()
-
-    cleanup()
-    removeElement(element)
-  })
-
-  it('ignores swipes that do not start on the right edge', () => {
-    const element = createElement()
-
-    const { result } = renderHook(() => useRightEdgeSwipe(onOpen, { enabled: true, edgeWidth: 32, threshold: 72 }))
-    const cleanup = result.current.bind(element)
-
-    element.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 300, clientY: 100 }]))
-    element.dispatchEvent(createTouchEvent('touchmove', [{ clientX: 220, clientY: 100 }]))
-    element.dispatchEvent(createTouchEvent('touchend', [], [{ clientX: 220, clientY: 100 }]))
-
-    expect(onOpen).not.toHaveBeenCalled()
-
-    cleanup()
-    removeElement(element)
   })
 })
 

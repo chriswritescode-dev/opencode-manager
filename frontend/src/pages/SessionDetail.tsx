@@ -203,14 +203,6 @@ export function SessionDetail() {
     ? getServerProjectPath(serverId, sessionDirectory)
     : '/';
 
-  useEffect(() => {
-    if (!isRemoteServer) return;
-    swipeNav?.setBackTarget(remoteProjectBackPath);
-    return () => {
-      swipeNav?.setBackTarget(null);
-    };
-  }, [isRemoteServer, remoteProjectBackPath, swipeNav]);
-
   const { data: repoSiblings } = useRepoSiblings(!isAssistantSession && !isRemoteServer && repo && !repo.isWorktree ? repoId : undefined);
 
   const { servers: linkedServers } = useOpenCodeServers({ enabled: isRemoteServer });
@@ -236,6 +228,17 @@ export function SessionDetail() {
     sessionId,
     sessionDirectory,
   );
+
+  const parentSessionPath = session?.parentID
+    ? getSessionPath(repoId, session.parentID, { serverId })
+    : null;
+
+  useEffect(() => {
+    swipeNav?.setBackTarget(parentSessionPath);
+    return () => {
+      swipeNav?.setBackTarget(null);
+    };
+  }, [parentSessionPath, swipeNav]);
 
   useEffect(() => {
     const directory = session?.location.directory;
