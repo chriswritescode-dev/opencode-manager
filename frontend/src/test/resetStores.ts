@@ -4,6 +4,7 @@ import { useModelStore } from '@/stores/modelStore'
 import { useRecentCommandsStore } from '@/stores/recentCommandsStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
+import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { useUIState } from '@/stores/uiStateStore'
@@ -15,6 +16,12 @@ export function resetTestStores(): void {
   useRecentCommandsStore.setState({ names: [] })
   useSendErrorStore.setState({ errors: {} })
   useSessionAgentStore.setState({ agents: {} })
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: {},
+    records: {},
+    live: { serverId: null, unreadCount: 0, needsInputCount: 0, sessions: {} },
+  })
   useSessionStatus.setState({
     statuses: new Map(),
     statusCache: new Map(),

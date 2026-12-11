@@ -7,6 +7,7 @@ import {
   getSession,
   listSessionPage,
   renameSession,
+  setSessionArchived,
   activateSkill,
   interruptSession,
   backgroundSession,
@@ -52,6 +53,7 @@ interface UseSessionsAcrossDirectoriesOptions {
   allDirectories?: boolean
   project?: { id: string; subpath: string }
   includeChildren?: boolean
+  archived?: boolean
   serverId?: string
 }
 
@@ -85,6 +87,7 @@ export const useSessionsAcrossDirectories = (
   const projectScoped = !allDirectories && projectId !== undefined;
   const singleCursor = allDirectories || projectScoped;
   const includeChildren = options?.includeChildren ?? false;
+  const archived = options?.archived;
   const persistedGcTime = normalizedSearch === undefined ? PERSISTED_CACHE_MAX_AGE_MS : undefined;
   const directoryKey = uniqueDirectories.join('|');
   const childSessionsParam = includeChildren ? {} : { parentID: null };
@@ -101,7 +104,7 @@ export const useSessionsAcrossDirectories = (
       'opencode',
       'sessions',
       directoryKey,
-      { search: normalizedSearch, limit, allDirectories, project: projectId, subpath: projectSubpath, includeChildren },
+      { search: normalizedSearch, limit, allDirectories, project: projectId, subpath: projectSubpath, includeChildren, archived },
     ], serverId),
     queryFn: async ({ pageParam }) => {
       if (singleCursor) {
@@ -114,6 +117,7 @@ export const useSessionsAcrossDirectories = (
                 search: normalizedSearch,
                 project: projectScoped ? projectId : undefined,
                 subpath: projectScoped ? projectSubpath : undefined,
+                archived,
                 ...childSessionsParam,
               }
             : { cursor, ...childSessionsParam },
@@ -134,6 +138,7 @@ export const useSessionsAcrossDirectories = (
                 limit,
                 order: 'desc',
                 search: normalizedSearch,
+                archived,
                 ...childSessionsParam,
               },
               serverId,
@@ -413,6 +418,24 @@ export const useUpdateSession = (directory?: string) => {
     onSuccess: (_, variables) => {
       const { sessionID } = variables;
       queryClient.invalidateQueries({ queryKey: serverScopedKey(sessionQueryKey(sessionID, directory), serverId) });
+      invalidateSessionListCaches(queryClient);
+    },
+  });
+};
+
+export const useSetSessionArchived = (serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ sessionID, archived }: { sessionID: string; archived: boolean; directory?: string }) => {
+      return setSessionArchived(sessionID, archived, serverId);
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: serverScopedKey(sessionQueryKey(variables.sessionID, variables.directory), serverId),
+      });
       invalidateSessionListCaches(queryClient);
     },
   });

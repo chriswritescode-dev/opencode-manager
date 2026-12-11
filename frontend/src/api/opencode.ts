@@ -201,6 +201,10 @@ export async function renameSession(sessionID: string, title: string, serverId?:
   await callOpenCode((api) => api.session.update({ sessionID, title }), serverId)
 }
 
+export async function setSessionArchived(sessionID: string, archived: boolean, serverId?: string): Promise<void> {
+  await callOpenCode((api) => api.session.update({ sessionID, archived }), serverId)
+}
+
 export async function forkSession(sessionID: string, before?: string, serverId?: string): Promise<SessionInfo> {
   return callOpenCode(
     (api) =>

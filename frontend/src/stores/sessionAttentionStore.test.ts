@@ -1,0 +1,174 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { waitFor } from '@testing-library/react'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { makeSession } from '@/test/fixtures/api'
+import { renderSessionPage } from '@/test/sessionPage'
+import {
+  attentionKey,
+  isSessionUnread,
+  parseAttention,
+  serializeAttention,
+  sessionRowIndicator,
+  useSessionAttentionStore,
+  type SessionAttentionState,
+  type SessionAttentionRecord,
+} from './sessionAttentionStore'
+
+function resetStore() {
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: {},
+    records: {},
+    live: { serverId: null, unreadCount: 0, needsInputCount: 0, sessions: {} },
+  })
+}
+
+function attentionState(
+  baselines: Record<string, number> = {},
+  records: Record<string, SessionAttentionRecord> = {},
+): SessionAttentionState {
+  return { version: 1, baselines, records }
+}
+
+const roundTripCases: SessionAttentionState[] = [
+  attentionState(),
+  attentionState({ [LOCAL_OPENCODE_SERVER_ID]: 1000 }),
+  attentionState(
+    { [LOCAL_OPENCODE_SERVER_ID]: 1000, srv_remote: 2000 },
+    {
+      [attentionKey(LOCAL_OPENCODE_SERVER_ID, 'ses_1')]: { lastViewedAt: 1500 },
+      [attentionKey(LOCAL_OPENCODE_SERVER_ID, 'ses_2')]: { manualUnread: true, muted: false },
+      [attentionKey('srv_remote', 'ses_3')]: { hidden: true, muted: true, lastViewedAt: 2500 },
+    },
+  ),
+]
+
+const unreadCases: Array<{
+  name: string
+  input: { record?: SessionAttentionRecord; baseline?: number; activityAt: number }
+  expected: boolean
+}> = [
+  { name: 'muted suppresses unread activity', input: { record: { muted: true }, baseline: 100, activityAt: 200 }, expected: false },
+  { name: 'manual unread wins over a recent view', input: { record: { manualUnread: true, lastViewedAt: 500 }, baseline: 100, activityAt: 200 }, expected: true },
+  { name: 'never viewed with no baseline is read', input: { activityAt: 200 }, expected: false },
+  { name: 'never viewed with baseline is unread after activity', input: { baseline: 100, activityAt: 200 }, expected: true },
+  { name: 'viewed before activity is unread', input: { record: { lastViewedAt: 100 }, baseline: 50, activityAt: 200 }, expected: true },
+  { name: 'viewed after activity is read', input: { record: { lastViewedAt: 300 }, baseline: 50, activityAt: 200 }, expected: false },
+]
+
+describe('sessionAttentionStore codec', () => {
+  it.each(roundTripCases)('round-trips attention state %#', (state) => {
+    expect(parseAttention(serializeAttention(state))).toEqual(state)
+  })
+
+  it.each([
+    ['malformed json', 'not-json{{'],
+    ['wrong version', JSON.stringify({ version: 2, baselines: {}, records: {} })],
+    ['non-object', '42'],
+    ['array', '[]'],
+    ['missing records', JSON.stringify({ version: 1, baselines: {} })],
+  ])('returns the empty state for %s', (_label, text) => {
+    expect(parseAttention(text)).toEqual(attentionState())
+  })
+
+  it('returns the empty state for missing text', () => {
+    expect(parseAttention(null)).toEqual(attentionState())
+  })
+})
+
+describe('isSessionUnread', () => {
+  it.each(unreadCases)('$name', ({ input, expected }) => {
+    expect(isSessionUnread(input)).toBe(expected)
+  })
+})
+
+describe('sessionRowIndicator', () => {
+  it('prioritises needs input over running over unread', () => {
+    expect(sessionRowIndicator({ needsInput: true, running: true, unread: true })).toBe('needs-input')
+    expect(sessionRowIndicator({ needsInput: false, running: true, unread: true })).toBe('running')
+    expect(sessionRowIndicator({ needsInput: false, running: false, unread: true })).toBe('unread')
+    expect(sessionRowIndicator({ needsInput: false, running: false, unread: false })).toBeNull()
+  })
+})
+
+describe('sessionAttentionStore actions', () => {
+  beforeEach(() => {
+    resetStore()
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('sets a baseline once per server', () => {
+    useSessionAttentionStore.getState().ensureBaseline('srv_a', 100)
+    useSessionAttentionStore.getState().ensureBaseline('srv_a', 200)
+    expect(useSessionAttentionStore.getState().baselines.srv_a).toBe(100)
+  })
+
+  it('marks a session viewed and clears manual unread', () => {
+    useSessionAttentionStore.getState().setUnread('srv_a', 'ses_1', true)
+    useSessionAttentionStore.getState().markViewed('srv_a', 'ses_1', 500)
+    useSessionAttentionStore.getState().markViewed('srv_a', 'ses_1', 400)
+    const record = useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_1')]
+    expect(record?.lastViewedAt).toBe(500)
+    expect(record?.manualUnread).toBe(false)
+  })
+
+  it('persists attention mutations and reloads them through the codec', () => {
+    useSessionAttentionStore.getState().setMuted('srv_a', 'ses_1', true)
+    useSessionAttentionStore.getState().markViewed('srv_a', 'ses_1', 700)
+    const stored = localStorage.getItem('oc:session-attention:v1')
+    expect(stored).not.toBeNull()
+    expect(parseAttention(stored)).toEqual({
+      version: 1,
+      baselines: {},
+      records: { [attentionKey('srv_a', 'ses_1')]: { muted: true, lastViewedAt: 700, manualUnread: false } },
+    })
+  })
+
+  it('forgets a single session record', () => {
+    useSessionAttentionStore.getState().setHidden('srv_a', 'ses_1', true)
+    useSessionAttentionStore.getState().setHidden('srv_a', 'ses_2', true)
+    useSessionAttentionStore.getState().forget('srv_a', 'ses_1')
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_1')]).toBeUndefined()
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_2')]).toEqual({ hidden: true })
+  })
+
+  it('keeps at most 2000 records and drops the oldest viewed', () => {
+    for (let index = 0; index < 2001; index++) {
+      useSessionAttentionStore.getState().markViewed('srv_a', `ses_${index}`, index + 1)
+    }
+    const records = useSessionAttentionStore.getState().records
+    expect(Object.keys(records)).toHaveLength(2000)
+    expect(records[attentionKey('srv_a', 'ses_0')]).toBeUndefined()
+    expect(records[attentionKey('srv_a', 'ses_2000')]).toBeDefined()
+  })
+
+  it('publishes the live header summary without persisting it', () => {
+    useSessionAttentionStore.getState().publishLive({
+      serverId: 'srv_a',
+      unreadCount: 2,
+      needsInputCount: 1,
+      sessions: { ses_1: { title: 'One', path: '/p/one' } },
+    })
+    expect(useSessionAttentionStore.getState().live.unreadCount).toBe(2)
+    expect(localStorage.getItem('oc:session-attention:v1')).toBeNull()
+  })
+})
+
+describe('SessionDetail attention recording', () => {
+  beforeEach(() => {
+    resetStore()
+    localStorage.clear()
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  })
+
+  it('records lastViewedAt when a session page opens', async () => {
+    const session = makeSession({ id: 'session-1', location: { directory: '/test/repo' }, time: { created: 1, updated: 900 } })
+    renderSessionPage({ session })
+
+    await waitFor(() => {
+      const record = useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 'session-1')]
+      expect(record?.lastViewedAt).toBeGreaterThan(0)
+    })
+  })
+})

@@ -54,6 +54,7 @@ import { useSwipeNavigation } from "@/contexts/swipe-navigation-context";
 import { useOpenCodeServers, useOpenCodeServerStatuses } from "@/hooks/useOpenCodeServers";
 import { serverScopedKey } from "@/lib/serverScope";
 import { useSessionStatus } from "@/stores/sessionStatusStore";
+import { useSessionAttentionStore } from "@/stores/sessionAttentionStore";
 import type { PageCommandActions } from "@/lib/builtinCommands";
 import { useRedoMessage, useUndoMessage } from "@/hooks/useUndoMessage";
 import { usePermissions, useForms } from "@/contexts/event-context";
@@ -245,6 +246,12 @@ export function SessionDetail() {
         : { sessionId, directory }
     ));
   }, [sessionId, session?.location.directory]);
+
+  useEffect(() => {
+    if (!sessionId || !session) return;
+    if (document.visibilityState !== 'visible') return;
+    useSessionAttentionStore.getState().markViewed(serverId, sessionId, Date.now());
+  }, [serverId, sessionId, session?.time.updated, session]);
 
   const { isConnected, isReconnecting } = useSSE(sessionDirectory, sessionId);
   const { statusById } = useOpenCodeServerStatuses({ enabled: isRemoteServer });
