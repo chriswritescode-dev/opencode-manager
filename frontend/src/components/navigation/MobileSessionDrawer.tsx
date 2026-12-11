@@ -1,7 +1,13 @@
+import { useEffect, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Settings, X } from 'lucide-react'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
+import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
+import { cn } from '@/lib/utils'
+import { DrawerSearchPill } from './DrawerSearchPill'
+import { DrawerServerSwitcher } from './DrawerServerSwitcher'
 import { DrawerSessionList } from './DrawerSessionList'
+import { initialServerSwitchState, serverSwitchReducer } from './serverSwitch'
 
 interface MobileSessionDrawerProps {
   isOpen: boolean
@@ -12,7 +18,39 @@ interface MobileSessionDrawerProps {
 export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSessionDrawerProps) {
   const navigate = useNavigate()
   const { open: openSettings } = useSettingsDialog()
+  const [selectedServerId, selectServer] = useSidebarServerSelection()
+  const [switchState, dispatchSwitch] = useReducer(serverSwitchReducer, initialServerSwitchState)
+  const [isSearching, setIsSearching] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const scale = 0.96 + 0.04 * progress
+
+  useEffect(() => {
+    if (switchState.status !== 'switching') return undefined
+    const timer = setInterval(() => dispatchSwitch({ type: 'tick', now: Date.now() }), 500)
+    return () => clearInterval(timer)
+  }, [switchState.status])
+
+  useEffect(() => {
+    if (switchState.status !== 'reverted') return
+    selectServer(switchState.from)
+  }, [selectServer, switchState])
+
+  useEffect(() => {
+    if (isOpen) return
+    setIsSearching(false)
+    setSearchQuery('')
+  }, [isOpen])
+
+  const handleSelectServer = (serverId: string) => {
+    if (serverId === selectedServerId) return
+    dispatchSwitch({ type: 'select', from: selectedServerId, to: serverId, now: Date.now() })
+    selectServer(serverId)
+  }
+
+  const closeSearch = () => {
+    setIsSearching(false)
+    setSearchQuery('')
+  }
 
   return (
     <div
@@ -26,20 +64,49 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
       style={{ transform: `scale(${scale})`, transformOrigin: 'left center', opacity: 0.6 + 0.4 * progress }}
     >
       <div className="flex-1 overflow-y-auto min-h-0">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-background/90 px-4 py-2 backdrop-blur-sm">
-          <h2 className="truncate text-base font-semibold text-foreground">Sessions</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close sessions"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+        <div
+          data-drawer-gesture={isSearching ? 'ignore' : undefined}
+          className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background/90 px-3 py-2 backdrop-blur-sm"
+        >
+          {!isSearching && (
+            <div className="min-w-0 flex-1">
+              <DrawerServerSwitcher switchState={switchState} onSelect={handleSelectServer} />
+            </div>
+          )}
+          <DrawerSearchPill
+            isOpen={isSearching}
+            query={searchQuery}
+            onOpen={() => setIsSearching(true)}
+            onClose={closeSearch}
+            onQueryChange={setSearchQuery}
+          />
+          {!isSearching && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close sessions"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          )}
         </div>
-        <DrawerSessionList />
+        <DrawerSessionList
+          search={searchQuery}
+          isSearching={isSearching}
+          switchState={switchState}
+          onSwitchLoaded={() => dispatchSwitch({ type: 'loaded' })}
+          onSwitchFailed={() => dispatchSwitch({ type: 'failed' })}
+          onDismissNotice={() => dispatchSwitch({ type: 'dismiss' })}
+        />
       </div>
-      <div className="flex flex-shrink-0 items-center gap-2 border-t border-border bg-background px-4 py-3 pb-safe">
+      <div
+        data-searching={isSearching ? 'true' : undefined}
+        className={cn(
+          'flex flex-shrink-0 items-center gap-2 border-t border-border bg-background px-4 py-3 pb-safe transition-opacity',
+          isSearching && 'pointer-events-none opacity-40',
+        )}
+      >
         <button
           type="button"
           onClick={() => navigate('/')}

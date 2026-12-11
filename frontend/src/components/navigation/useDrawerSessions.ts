@@ -42,12 +42,18 @@ export interface DrawerSessionEntry {
 export interface DrawerSessionsResult {
   serverId: string
   isLocal: boolean
+  rows: DrawerSessionEntry[]
   pinned: DrawerSessionEntry[]
   recents: DrawerSessionEntry[]
   isLoading: boolean
+  isPlaceholderData: boolean
   isError: boolean
   canFetchNextPage: boolean
   fetchNextPage: () => void
+}
+
+export interface UseDrawerSessionsOptions {
+  debounceMs?: number
 }
 
 interface ActiveWorkFlags {
@@ -55,7 +61,10 @@ interface ActiveWorkFlags {
   running: boolean
 }
 
-export function useDrawerSessions(search = ''): DrawerSessionsResult {
+export function useDrawerSessions(
+  search = '',
+  options: UseDrawerSessionsOptions = {},
+): DrawerSessionsResult {
   const [serverId] = useSidebarServerSelection()
   const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
   const { repos } = useNavigableRepos(isLocal)
@@ -69,6 +78,7 @@ export function useDrawerSessions(search = ''): DrawerSessionsResult {
     setQuery,
     filteredSessions,
     isLoading,
+    isPlaceholderData,
     isError,
     canFetchNextPage,
     fetchNextPage,
@@ -76,6 +86,7 @@ export function useDrawerSessions(search = ''): DrawerSessionsResult {
     allDirectories: true,
     serverId,
     initialQuery: search,
+    debounceMs: options.debounceMs,
   })
 
   useEffect(() => {
@@ -204,9 +215,11 @@ export function useDrawerSessions(search = ''): DrawerSessionsResult {
   return {
     serverId,
     isLocal,
+    rows,
     pinned,
     recents,
     isLoading,
+    isPlaceholderData,
     isError,
     canFetchNextPage,
     fetchNextPage: () => {

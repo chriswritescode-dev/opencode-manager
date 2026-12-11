@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
-const LOCAL_SERVER_LABEL = 'OC Manager'
+export const LOCAL_SERVER_LABEL = 'OC Manager'
 
 type LinkedServersVariant = 'sidebar' | 'rail' | 'header'
 
