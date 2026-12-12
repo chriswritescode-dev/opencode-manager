@@ -267,7 +267,7 @@ describe('PromptInput composer layout', () => {
       expect(inputRow()).toContainElement(submitButton())
     })
 
-    it('hides the mic while a permission is pending', async () => {
+    it('docks the request and hides the mic while a permission is pending', async () => {
       const { eventStream } = await renderPromptInput({ mobile: true })
       await screen.findByPlaceholderText('Send a message...')
       await connectTestEventStream(eventStream)
@@ -281,7 +281,8 @@ describe('PromptInput composer layout', () => {
         })
       })
 
-      expect(await screen.findByTitle('View pending permission')).toBeInTheDocument()
+      expect(await screen.findByTestId('composer-request-dock')).toBeInTheDocument()
+      expect(screen.queryByTitle('View pending permission')).toBeNull()
       expect(voiceMicButton()).toBeNull()
     })
   })

@@ -4,8 +4,17 @@ import { PermissionRequestDialog } from '@/components/session/PermissionRequestD
 import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import { useEventContext, usePermissions } from '@/contexts/event-context'
 import { sessionQueryOptions } from '@/hooks/useOpenCode'
+import { useMobile } from '@/hooks/useMobile'
 
 export function PermissionDialogWrapper() {
+  const isMobile = useMobile()
+
+  if (isMobile) return null
+
+  return <DesktopPermissionDialog />
+}
+
+function DesktopPermissionDialog() {
   const {
     current: currentPermission,
     pendingCount,

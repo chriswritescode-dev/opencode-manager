@@ -25,6 +25,7 @@ import { X, Mic, ChevronDown } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ComposerRequestDock } from '@/components/session/ComposerRequestDock'
 
 import { PromptSuggestions, type PromptSuggestion, type PromptSuggestionsPlacement } from './PromptSuggestions'
 import { ComposerActivityBar } from './ComposerActivityBar'
@@ -1184,7 +1185,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     return info?.name || model.modelID || currentModel
   }, [currentModel, model, providersData])
-  const { setShowDialog, hasForSession: hasPermissionsForSession } = usePermissions()
+  const { setShowDialog, hasForSession: hasPermissionsForSession, current: currentPermission, respond: respondToPermission } = usePermissions()
   const hasPendingPermissionForSession = hasPermissionsForSession(sessionID)
   const { hasVariants, availableVariants, currentVariant, setVariant, clearVariant, cycleVariant } = useVariants(directory, modelSelectionSession)
   const isCompacting = useSessionStatusForSession(sessionID).type === 'compact'
@@ -1342,6 +1343,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     || isDraft
   const showVoiceMic = sttAvailability.isEnabled && sttAvailability.isSupported && !hasPendingPermissionForSession
   const showMobileKeys = isMobile && isPromptFocused && !hasPendingPermissionForSession
+  const phoneRequestDock = isMobile && currentPermission?.sessionID === sessionID ? currentPermission : null
 
   const renderVoiceMic = () => (
     <button
@@ -1495,6 +1497,11 @@ return (
             data-composer-state={composerExpanded ? 'expanded' : 'collapsed'}
             className="relative w-full rounded-2xl border border-border bg-card p-2"
           >
+            {phoneRequestDock && (
+              <div className="mb-2">
+                <ComposerRequestDock permission={phoneRequestDock} onRespond={respondToPermission} />
+              </div>
+            )}
             {isModelPickerOpen && (
               <div className="mb-2">
                 <ComposerModelPanel
@@ -1512,7 +1519,7 @@ return (
                 />
               </div>
             )}
-            {isSuggestionListOpen && (
+            {isSuggestionListOpen && !phoneRequestDock && (
               <div className="mb-2">
                 {renderSuggestions('inline-up')}
               </div>
@@ -1563,7 +1570,7 @@ return (
                   isBashMode
                     ? 'border-warning/50 bg-warning/5 focus:bg-warning/10'
                     : isDragging ? 'border-info/50 border-dashed bg-info/5' : ''
-                }`}
+                } ${phoneRequestDock ? 'hidden' : ''}`}
                 rows={1}
               />
               {composerExpanded && primaryAgents.length > 1 && (
@@ -1661,7 +1668,7 @@ return (
                     </PopoverContent>
                   </Popover>
                 )}
-                {(hasPendingPermissionForSession || hasPromptContent) && (
+                {hasPromptContent && !phoneRequestDock && (
                   <button
                     data-submit-prompt
                     onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : steerPressEnabled ? handleDeliverySend : () => handleSubmit()}

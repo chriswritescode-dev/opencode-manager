@@ -198,6 +198,16 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     { method: 'GET', path: '/api/opencode/api/form', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/shell', respond: () => ({ json: { data: [] } }) },
     {
+      method: 'POST',
+      path: '/api/opencode/api/session/:sessionId/permission/:permissionId/reply',
+      respond: () => ({ status: 204 }),
+    },
+    {
+      method: 'POST',
+      path: '/api/opencode/servers/:serverId/api/session/:sessionId/permission/:permissionId/reply',
+      respond: () => ({ status: 204 }),
+    },
+    {
       method: 'GET',
       path: '/api/opencode/api/session/:sessionId',
       respond: () => {
