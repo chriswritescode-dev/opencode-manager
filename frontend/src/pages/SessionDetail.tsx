@@ -358,12 +358,13 @@ export function SessionDetail() {
     setMessageContainer(element);
   }, []);
 
-  const { scrollToBottom, scrollByUser } = useAutoScroll({
+  const { scrollToBottom, scrollByUser, disengage } = useAutoScroll({
     container: messageContainer,
     messages,
     sessionId,
     contentVersion: messagesContentVersion,
-    isContentReady: !isTranscriptLoading,
+    layoutVersion: `${pendingPrompts.length}:${promptOverlayHeight}:${inputBottomOffset}`,
+    isContentReady: !isTranscriptLoading && Boolean(sessionDirectory),
     onScrollStateChange: setShowScrollButton
   });
 
@@ -583,8 +584,11 @@ export function SessionDetail() {
     const target = Array.from(
       container.querySelectorAll<HTMLElement>('[data-message-id]'),
     ).find((element) => element.dataset.messageId === messageID);
+    if (target && messageID !== messagesRef.current.at(-1)?.id) {
+      disengage();
+    }
     target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, []);
+  }, [disengage]);
 
   const handleCloseSession = useCallback(() => {
     if (isRemoteServer) {

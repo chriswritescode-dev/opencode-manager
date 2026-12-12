@@ -85,6 +85,16 @@ describe('SessionDetail scroll and composer affordances', () => {
     expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
   })
 
+  it('shows jump to latest after a plain scrollbar scroll event', async () => {
+    renderSessionPage()
+    await waitForComposer()
+
+    scrollMetrics.setScrollTop(transcriptContainer(), TRANSCRIPT_SCROLLED_UP_POSITION)
+    fireEvent.scroll(transcriptContainer())
+
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
+  })
+
   it('keeps jump to latest visible while the composer has content', async () => {
     renderSessionPage()
     await waitForComposer()

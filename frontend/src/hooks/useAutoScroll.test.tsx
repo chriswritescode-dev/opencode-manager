@@ -3,7 +3,7 @@ import { renderHook, act } from '@testing-library/react'
 import type { SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import { useAutoScroll } from './useAutoScroll'
 import { makeUserMessage } from '@/test/fixtures/api'
-import { createTouchEvent } from '@/test/browserFakes'
+import { createTouchEvent, installResizeObserver } from '@/test/browserFakes'
 
 function createScrollContainer() {
   const div = document.createElement('div')
@@ -91,6 +91,7 @@ describe('useAutoScroll', () => {
       sessionId?: string
       isContentReady?: boolean
       container?: HTMLDivElement | null
+      layoutVersion?: string | number
     } = {}
   ) => {
     containerHarness = createScrollContainer()
@@ -101,12 +102,13 @@ describe('useAutoScroll', () => {
       messages,
       sessionId: options.sessionId ?? 'session-1',
       contentVersion: messages.length,
+      layoutVersion: options.layoutVersion,
       isContentReady: options.isContentReady ?? true,
       onScrollStateChange,
     }
 
     const renderResult = renderHook(
-      (props: typeof initialProps) => useAutoScroll(props),
+      (props: Parameters<typeof useAutoScroll>[0]) => useAutoScroll(props),
       { initialProps }
     )
 
@@ -470,8 +472,10 @@ describe('useAutoScroll', () => {
     const clientHeight = containerHarness.div.clientHeight
     const withinThresholdPosition = scrollHeight - clientHeight - 30
 
+    onScrollStateChange.mockClear()
+
     act(() => {
-      containerHarness.setScrollTop(withinThresholdPosition)
+      containerHarness.div.scrollTop = withinThresholdPosition
     })
 
     expect(onScrollStateChange).toHaveBeenCalledWith(false)
@@ -695,5 +699,409 @@ describe('useAutoScroll', () => {
     })
 
     expect(containerHarness.getScrollTop()).toBe(containerHarness.div.scrollHeight - containerHarness.div.clientHeight)
+  })
+
+  it('disengages and shows the scroll button on a native scrollbar drag upward', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(containerHarness.getScrollTop()).toBe(400)
+
+    act(() => {
+      containerHarness.div.scrollTop = 100
+    })
+
+    expect(onScrollStateChange).toHaveBeenCalledWith(true)
+
+    containerHarness.setScrollHeight(1000)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 1,
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(100)
+  })
+
+  it('keeps disengagement while scrolling upward slowly within the bottom threshold during streaming', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new WheelEvent('wheel', { deltaY: -15, bubbles: true }))
+      containerHarness.div.dispatchEvent(new Event('scroll'))
+      containerHarness.div.scrollTop = 385
+    })
+
+    containerHarness.setScrollHeight(810)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 1,
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(385)
+
+    act(() => {
+      containerHarness.div.scrollTop = 365
+    })
+
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+
+    act(() => {
+      containerHarness.div.scrollTop = 260
+    })
+
+    expect(onScrollStateChange).toHaveBeenCalledWith(true)
+
+    onScrollStateChange.mockClear()
+
+    act(() => {
+      containerHarness.div.scrollTop = 320
+    })
+
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(false)
+
+    containerHarness.setScrollHeight(1000)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 2,
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(320)
+  })
+
+  it('ignores desktop mouse drags and right-click pointerdowns while following', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new PointerEvent('pointerdown', {
+        pointerType: 'mouse',
+        button: 0,
+        clientX: 10,
+        clientY: 200,
+        bubbles: true,
+      }))
+      containerHarness.div.dispatchEvent(new PointerEvent('pointermove', {
+        pointerType: 'mouse',
+        button: 0,
+        clientX: 40,
+        clientY: 320,
+        bubbles: true,
+      }))
+    })
+
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', button: 0, bubbles: true }))
+    })
+
+    containerHarness.setScrollHeight(1000)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 1,
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(600)
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new PointerEvent('pointerdown', {
+        pointerType: 'mouse',
+        button: 2,
+        clientX: 10,
+        clientY: 200,
+        bubbles: true,
+      }))
+    })
+
+    containerHarness.setScrollHeight(1200)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 2,
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(800)
+  })
+
+  it('resumes following after a window pointerup with no text selection', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new PointerEvent('pointerdown', {
+        pointerType: 'mouse',
+        button: 0,
+        clientX: 10,
+        clientY: 200,
+        bubbles: true,
+      }))
+    })
+
+    containerHarness.setScrollHeight(1000)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length + 1,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(400)
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', button: 0, bubbles: true }))
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(600)
+  })
+
+  it('ignores horizontal wheel, non-scrollable container, nested scrollers and editable targets', () => {
+    const messages = [createMessage('1', 'user')]
+    const { containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new WheelEvent('wheel', { deltaX: -80, deltaY: -20, bubbles: true }))
+    })
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+
+    const nested = document.createElement('div')
+    nested.style.overflowY = 'auto'
+    Object.defineProperty(nested, 'scrollHeight', { configurable: true, value: 500 })
+    Object.defineProperty(nested, 'clientHeight', { configurable: true, value: 200 })
+    Object.defineProperty(nested, 'scrollTop', { configurable: true, value: 50 })
+    containerHarness.div.appendChild(nested)
+
+    act(() => {
+      nested.dispatchEvent(new WheelEvent('wheel', { deltaY: -50, bubbles: true }))
+    })
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+
+    const textarea = document.createElement('textarea')
+    containerHarness.div.appendChild(textarea)
+
+    act(() => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+
+    containerHarness.setScrollHeight(400)
+
+    act(() => {
+      containerHarness.div.dispatchEvent(new WheelEvent('wheel', { deltaY: -50, bubbles: true }))
+    })
+    expect(onScrollStateChange).not.toHaveBeenCalledWith(true)
+  })
+
+  it('clears the scrolled-up state when moving to a loading session', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages, { sessionId: 'session-1' })
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.scrollTop = 100
+    })
+    expect(onScrollStateChange).toHaveBeenCalledWith(true)
+
+    onScrollStateChange.mockClear()
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: false,
+        messages: [],
+        sessionId: 'session-2',
+        contentVersion: 0,
+        onScrollStateChange,
+      })
+    })
+
+    expect(onScrollStateChange).toHaveBeenCalledWith(false)
+  })
+
+  it('re-engages when content shrinks back to the bottom while disengaged', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.scrollTop = 0
+    })
+    expect(onScrollStateChange).toHaveBeenCalledWith(true)
+
+    onScrollStateChange.mockClear()
+    containerHarness.setScrollHeight(400)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length,
+        layoutVersion: '1',
+        onScrollStateChange,
+      })
+    })
+
+    expect(onScrollStateChange).toHaveBeenCalledWith(false)
+  })
+
+  it('follows the bottom when layoutVersion changes while engaged', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    containerHarness.setScrollHeight(1000)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length,
+        layoutVersion: '1',
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(600)
+  })
+
+  it('stays put when layoutVersion changes while disengaged', () => {
+    const messages = [createMessage('1', 'user')]
+    const { renderResult, containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+
+    act(() => {
+      containerHarness.div.scrollTop = 100
+    })
+
+    containerHarness.setScrollHeight(1200)
+
+    act(() => {
+      renderResult.rerender({
+        container: containerHarness.div,
+        isContentReady: true,
+        messages,
+        sessionId: 'session-1',
+        contentVersion: messages.length,
+        layoutVersion: '1',
+        onScrollStateChange,
+      })
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(100)
+  })
+
+  it('tracks content growth reported by ResizeObserver while engaged or disengaged', () => {
+    const observer = installResizeObserver()
+    const messages = [createMessage('1', 'user')]
+    const { containerHarness, onScrollStateChange } = setupHook(messages)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(containerHarness.getScrollTop()).toBe(400)
+
+    containerHarness.setScrollHeight(1000)
+    observer.reportHeight(1000)
+
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(containerHarness.getScrollTop()).toBe(600)
+
+    act(() => {
+      containerHarness.div.scrollTop = 100
+    })
+    expect(onScrollStateChange).toHaveBeenCalledWith(true)
+
+    containerHarness.setScrollHeight(1200)
+    observer.reportHeight(1200)
+    expect(containerHarness.getScrollTop()).toBe(100)
+
+    onScrollStateChange.mockClear()
+    containerHarness.setScrollHeight(400)
+    observer.reportHeight(400)
+    expect(onScrollStateChange).toHaveBeenCalledWith(false)
   })
 })
