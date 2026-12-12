@@ -528,6 +528,7 @@ describe('AudioRecorder endpointing', () => {
 
   interface FakeDecodedAudio {
     numberOfChannels: number
+    sampleRate?: number
     getChannelData: (channel: number) => Float32Array
   }
 
@@ -541,7 +542,7 @@ describe('AudioRecorder endpointing', () => {
 
   function installMonitoringAudioContext(
     amplitude: () => number,
-    config: { decodeError?: boolean } = {},
+    config: { decodeError?: boolean; decoded?: FakeDecodedAudio } = {},
   ) {
     const contexts: FakeAudioContext[] = []
 
@@ -579,10 +580,10 @@ describe('AudioRecorder endpointing', () => {
         ? async () => {
             throw new Error('decode failed')
           }
-        : async () => ({
+        : async () => config.decoded ?? {
             numberOfChannels: 1,
             getChannelData: () => new Float32Array([0.5, 0.5, 0.5, 0.5]),
-          })
+          }
 
       constructor() {
         contexts.push(this)
@@ -745,7 +746,14 @@ describe('AudioRecorder endpointing', () => {
   })
 
   it('reports no speech on manual stop after ambient noise only', async () => {
-    installMonitoringAudioContext(() => 0.02)
+    const ambientSamples = new Float32Array(16000).fill(0.02)
+    installMonitoringAudioContext(() => 0.02, {
+      decoded: { numberOfChannels: 1, sampleRate: 16000, getChannelData: () => ambientSamples },
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      configurable: true,
+    })
 
     await recorder.start({
       endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 5000 },
@@ -761,6 +769,35 @@ describe('AudioRecorder endpointing', () => {
 
     await waitFor(() => expect(onNoSpeech).toHaveBeenCalledTimes(1))
     expect(onDataAvailable).not.toHaveBeenCalled()
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('emits audio on manual stop when decoded audio has quiet speech below live onset threshold', async () => {
+    const decodedSamples = new Float32Array(12000)
+    decodedSamples.fill(0.005, 0, 8000)
+    decodedSamples.fill(0.028, 8000)
+    installMonitoringAudioContext(() => 0.028, {
+      decoded: { numberOfChannels: 1, sampleRate: 16000, getChannelData: () => decodedSamples },
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      configurable: true,
+    })
+
+    await recorder.start({
+      endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 400))
+
+    const mr = FakeMediaRecorder._instances[0]
+    mr.ondataavailable?.({ data: new Blob(['quiet'], { type: 'audio/webm;codecs=opus' }) })
+
+    recorder.stop()
+
+    await waitFor(() => expect(onDataAvailable).toHaveBeenCalledTimes(1))
+    expect(onNoSpeech).not.toHaveBeenCalled()
     expect(onEndOfSpeech).not.toHaveBeenCalled()
   })
 

@@ -3,13 +3,30 @@ import { useNavigate } from 'react-router-dom'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import { Header } from '@/components/ui/header'
+import {
+  BottomSheet,
+  BottomSheetContent,
+  BottomSheetHeader,
+} from '@/components/ui/bottom-sheet'
 import { DrawerTriggerButton } from '@/components/navigation/DrawerTriggerButton'
 import { PromptInput } from '@/components/message/PromptInput'
+import { FileBrowserSheet } from '@/components/file-browser/FileBrowserSheet'
+import { SourceControlPanel, RemoteSourceControlPanel } from '@/components/source-control'
+import { TerminalPanel } from '@/components/terminal/TerminalPanel'
+import { PreviewPanel } from '@/components/preview/PreviewPanel'
+import { RepoMcpDialog } from '@/components/repo/RepoMcpDialog'
+import { RepoSkillsDialog } from '@/components/repo/RepoSkillsDialog'
+import { RepoSecretsDialog } from '@/components/secrets/RepoSecretsDialog'
+import { RepoActionsDialog } from '@/components/repo/RepoActionsDialog'
+import { ResetPermissionsDialog } from '@/components/repo/ResetPermissionsDialog'
+import { SessionWorkspaceTools } from './details/SessionWorkspaceTools'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
 import { useRemoteProjectsByActivity } from '@/hooks/useRemoteProjects'
 import { remoteProjectName } from '@/api/opencode'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
+import { useDialogParam } from '@/hooks/useDialogParam'
+import { useTerminalDialogParam } from '@/hooks/useOpenTerminal'
 import { OpenCodeServerProvider } from '@/contexts/OpenCodeServerContext'
 import { buildRepoByDirectory } from '@/components/navigation/sidebar-session-tree'
 import { getSessionPath } from '@/lib/navigation'
@@ -64,6 +81,16 @@ export function NewSessionDraft() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [composerFocused, setComposerFocused] = useState(false)
   const [promptHasContent, setPromptHasContent] = useState(false)
+  const [projectToolsOpen, setProjectToolsOpen] = useState(false)
+  const [fileBrowserOpen, setFileBrowserOpen] = useDialogParam('files')
+  const [mcpDialogOpen, setMcpDialogOpen] = useDialogParam('mcp')
+  const [skillsDialogOpen, setSkillsDialogOpen] = useDialogParam('skills')
+  const [secretsDialogOpen, setSecretsDialogOpen] = useDialogParam('secrets')
+  const [sourceControlOpen, setSourceControlOpen] = useDialogParam('sourceControl')
+  const [actionsDialogOpen, setActionsDialogOpen] = useDialogParam('actions')
+  const [previewOpen, setPreviewOpen] = useDialogParam('preview')
+  const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions')
+  const [terminalOpen, setTerminalOpen] = useTerminalDialogParam()
 
   const projects = useMemo<DraftProject[]>(() => {
     if (isLocal) {
@@ -108,6 +135,11 @@ export function NewSessionDraft() {
   )
   const selectionForServer = selection?.serverId === serverId ? selection.project : null
   const selected = resolveDraftProject(projects, preferredProject, selectionForServer)
+  const selectedRepo =
+    isLocal && selected
+      ? repos.find((repo) => String(repo.id) === selected.key)
+      : undefined
+  const selectedBranch = selectedRepo?.currentBranch || selectedRepo?.branch
   const stackProjects = useMemo(() => {
     if (!selected || projects.some((project) => project.key === selected.key)) return projects
     return [selected, ...projects]
@@ -147,10 +179,21 @@ export function NewSessionDraft() {
       <Header>
         <div className="flex min-w-0 items-center gap-3">
           <DrawerTriggerButton className="md:hidden" />
-          <div className="min-w-0">
-            <Header.Title>New session</Header.Title>
-            {selected && <p className="truncate text-xs text-muted-foreground">{selected.name}</p>}
-          </div>
+          {selected ? (
+            <button
+              type="button"
+              onClick={() => setProjectToolsOpen(true)}
+              aria-label={`Project tools: ${selected.name}`}
+              className="min-w-0 cursor-pointer text-left"
+            >
+              <Header.Title>New session</Header.Title>
+              <p className="truncate text-xs text-muted-foreground">{selected.name}</p>
+            </button>
+          ) : (
+            <div className="min-w-0">
+              <Header.Title>New session</Header.Title>
+            </div>
+          )}
         </div>
       </Header>
       <div className="min-h-0 flex-1" />
@@ -190,6 +233,116 @@ export function NewSessionDraft() {
         selectedDirectory={selected?.directory ?? null}
         onSelect={(project) => setSelection({ serverId, project })}
       />
+      {selected ? (
+        <>
+          <BottomSheet
+            isOpen={projectToolsOpen}
+            onClose={() => setProjectToolsOpen(false)}
+            ariaLabel={`Project tools: ${selected.name}`}
+          >
+            <BottomSheetHeader title={selected.name}>
+              <p className="truncate text-xs text-muted-foreground">
+                {selectedBranch ? `${selectedBranch} · ${selected.directory}` : selected.directory}
+              </p>
+            </BottomSheetHeader>
+            <BottomSheetContent>
+              <SessionWorkspaceTools
+                pathname={
+                  isLocal && selectedRepo ? `/repos/${selectedRepo.id}` : `/servers/${serverId}/projects`
+                }
+                serverId={serverId}
+                repoId={selectedRepo?.id}
+                onClose={() => setProjectToolsOpen(false)}
+              />
+            </BottomSheetContent>
+          </BottomSheet>
+          <OpenCodeServerProvider serverId={serverId}>
+            {isLocal && selectedRepo ? (
+              <>
+                <FileBrowserSheet
+                  isOpen={fileBrowserOpen}
+                  onClose={() => setFileBrowserOpen(false)}
+                  basePath={selectedRepo.localPath}
+                  repoName={selected.name}
+                  repoId={selectedRepo.id}
+                  allowNavigateAboveBase={true}
+                />
+                <SourceControlPanel
+                  repoId={selectedRepo.id}
+                  isOpen={sourceControlOpen}
+                  onClose={() => setSourceControlOpen(false)}
+                  currentBranch={selectedBranch || 'main'}
+                  repoName={selected.name}
+                />
+                <TerminalPanel
+                  target={{ kind: 'repo', repoId: selectedRepo.id }}
+                  directory={selected.directory}
+                  isOpen={terminalOpen}
+                  onClose={() => setTerminalOpen(false)}
+                />
+                <PreviewPanel
+                  isOpen={previewOpen}
+                  onClose={() => setPreviewOpen(false)}
+                  directory={selected.directory}
+                />
+                <RepoMcpDialog
+                  open={mcpDialogOpen}
+                  onOpenChange={setMcpDialogOpen}
+                  directory={selected.directory}
+                />
+                <RepoSkillsDialog
+                  open={skillsDialogOpen}
+                  onOpenChange={setSkillsDialogOpen}
+                  repoId={selectedRepo.id}
+                  directory={selected.directory}
+                />
+                <RepoSecretsDialog
+                  open={secretsDialogOpen}
+                  onOpenChange={setSecretsDialogOpen}
+                  repoId={selectedRepo.id}
+                />
+                <RepoActionsDialog
+                  repoId={selectedRepo.id}
+                  directory={selected.directory}
+                  open={actionsDialogOpen}
+                  onOpenChange={setActionsDialogOpen}
+                />
+                <ResetPermissionsDialog
+                  open={resetPermissionsOpen}
+                  onOpenChange={setResetPermissionsOpen}
+                  repoId={selectedRepo.id}
+                />
+              </>
+            ) : null}
+            {!isLocal ? (
+              <>
+                <RemoteSourceControlPanel
+                  serverId={serverId}
+                  directory={selected.directory}
+                  isOpen={sourceControlOpen}
+                  onClose={() => setSourceControlOpen(false)}
+                />
+                <TerminalPanel
+                  target={{ kind: 'server', serverId }}
+                  directory={selected.directory}
+                  isOpen={terminalOpen}
+                  onClose={() => setTerminalOpen(false)}
+                />
+                <RepoMcpDialog
+                  open={mcpDialogOpen}
+                  onOpenChange={setMcpDialogOpen}
+                  directory={selected.directory}
+                />
+                <RepoSkillsDialog
+                  open={skillsDialogOpen}
+                  onOpenChange={setSkillsDialogOpen}
+                  directory={selected.directory}
+                />
+              </>
+            ) : null}
+          </OpenCodeServerProvider>
+        </>
+      ) : null}
     </div>
   )
 }

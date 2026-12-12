@@ -74,18 +74,25 @@ function ToolTile({ item, label, badge, onClick }: ToolTileProps) {
 
 export interface SessionWorkspaceToolsProps {
   onClose?: () => void
+  pathname?: string
+  serverId?: string
+  repoId?: number
 }
 
-export function SessionWorkspaceTools({ onClose }: SessionWorkspaceToolsProps) {
+export function SessionWorkspaceTools({ onClose, pathname, serverId, repoId }: SessionWorkspaceToolsProps) {
   const location = useLocation()
   const openNavItem = useOpenNavItem()
   const routeServerId = useRouteOpenCodeServerId()
-  const isRemote = !isLocalOpenCodeServer(routeServerId)
-  const repoId = isRemote ? undefined : parseRepoRoute(location.pathname).repoId ?? undefined
-  const { data: gitStatus } = useGitStatus(repoId)
+  const effectivePathname = pathname ?? location.pathname
+  const effectiveServerId = serverId ?? routeServerId
+  const isRemote = !isLocalOpenCodeServer(effectiveServerId)
+  const effectiveRepoId = isRemote
+    ? undefined
+    : repoId ?? parseRepoRoute(effectivePathname).repoId ?? undefined
+  const { data: gitStatus } = useGitStatus(effectiveRepoId)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  const items = buildToolItems(location.pathname).filter(
+  const items = buildToolItems(effectivePathname).filter(
     (item) => item.key !== 'sessions' && (!isRemote || !isManagerOnlyNavItem(item)),
   )
   const tiles = items

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocation } from 'react-router-dom'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { renderWithProviders } from '@/test/render'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { makeRepo, makeSession } from '@/test/fixtures/api'
@@ -135,6 +136,32 @@ describe('SessionWorkspaceTools', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(panelSearch().get('dialog')).toBe('sourceControl'))
+  })
+
+  it('renders local workspace tools from an explicit repo pathname off the repo route', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <SessionWorkspaceTools pathname="/repos/7" serverId={LOCAL_OPENCODE_SERVER_ID} repoId={7} />,
+      {
+        route: '/',
+        theme: false,
+        toaster: false,
+        fetchRoutes: appRoutes({ repos: [makeRepo({ id: 7, fullPath: '/work/beta' })] }),
+        fetchFallback: () => ({ json: {} }),
+      },
+    )
+
+    const tools = screen.getByRole('group', { name: 'Workspace tools' })
+    expect(
+      within(tools).getAllByRole('button').map((button) => button.textContent?.trim()),
+    ).toEqual(['Files', 'Git', 'Terminal', 'Preview', 'Schedules', 'Repo Settings'])
+
+    await user.click(within(tools).getByRole('button', { name: 'Repo Settings' }))
+
+    const settings = screen.getByRole('group', { name: 'Repository settings' })
+    expect(
+      within(settings).getAllByRole('button').map((button) => button.textContent?.trim()),
+    ).toEqual(['MCP', 'Skills', 'Secrets', 'Actions', 'Reset Permissions'])
   })
 
   it('hides the manager-only tiles on a linked session', async () => {

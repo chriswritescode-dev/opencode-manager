@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { DraftProjectStack } from './DraftProjectStack'
 import { writeDefaultProject, writeNewSessionDefault } from './newSessionDefault'
@@ -27,6 +27,21 @@ const homeRoutes: FetchRoute[] = [
   { method: 'GET', path: '/api/health', respond: () => ({ json: makeHealthResponse() }) },
   { method: 'POST', path: '/api/repos/git-status-batch', respond: () => ({ json: {} }) },
 ]
+
+const filesRoute: FetchRoute = {
+  method: 'GET',
+  path: '/api/files',
+  respond: () => ({
+    json: {
+      name: 'beta',
+      path: '/work/beta',
+      isDirectory: true,
+      size: 0,
+      lastModified: '2026-01-01T00:00:00.000Z',
+      children: [],
+    },
+  }),
+}
 
 const draftProjectRoutes: FetchRoute[] = [
   {
@@ -182,6 +197,36 @@ describe('HomeRoute', () => {
 
     await waitFor(() => expect(screen.getByText('Alpha', { selector: 'p' })).toBeInTheDocument())
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }, 20000)
+
+  it('opens the project tools sheet from the phone draft header', async () => {
+    installNavigationRequest()
+    installWindowSize(500)
+    const { HomeRoute } = await import('@/App')
+    renderWithProviders(<HomeRoute />, {
+      route: '/',
+      events: true,
+      tts: true,
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      fetchRoutes: [...draftProjectRoutes, filesRoute],
+      fetchFallback: () => ({ json: { data: [] } }),
+    })
+
+    expect(await screen.findByTestId('new-session-draft')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Project tools: Beta' }))
+
+    const sheet = await screen.findByRole('dialog', { name: 'Project tools: Beta' })
+    expect(within(sheet).getByRole('button', { name: /Files/ })).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: /Git/ })).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: /Terminal/ })).toBeInTheDocument()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: /Files/ }))
+
+    expect(await screen.findByTestId('file-browser-sheet')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Workspace tools' })).not.toBeInTheDocument(),
+    )
   }, 20000)
 
   it('preselects the stored default project', async () => {

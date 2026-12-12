@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { VoiceConversationController } from '@/hooks/useVoiceConversation'
-import { installPointerCapture, installWindowSize } from '@/test/browserFakes'
+import { installPointerCapture, installResizeObserver, installWindowSize } from '@/test/browserFakes'
 import { createVoiceConversationControllerMock } from '@/test/test-utils'
 import { FloatingVoiceOrb } from './FloatingVoiceOrb'
 
@@ -26,6 +26,20 @@ function renderOrb(controller: VoiceConversationController) {
   installPointerCapture()
   installWindowSize(390, 844)
   return render(<FloatingVoiceOrb controller={controller} />)
+}
+
+function setPillSize(pill: HTMLElement, width: number, height = FALLBACK_PILL_HEIGHT): void {
+  pill.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    width,
+    height,
+    top: 0,
+    right: width,
+    bottom: height,
+    left: 0,
+    toJSON: () => ({ x: 0, y: 0, width, height, top: 0, right: width, bottom: height, left: 0 }),
+  })
 }
 
 describe('FloatingVoiceOrb', () => {
@@ -195,5 +209,42 @@ describe('FloatingVoiceOrb', () => {
     const restored = screen.getByTestId('floating-voice-orb')
     expect(restored.style.left).toBe(left)
     expect(restored.style.top).toBe(top)
+  })
+
+  it('re-clamps a dragged pill when it grows wider', () => {
+    renderOrb(buildController())
+    const resizeObserver = installResizeObserver()
+    const pill = screen.getByTestId('floating-voice-orb')
+    setPillSize(pill, 180)
+
+    fireEvent.pointerDown(pill, { clientX: 300, clientY: 640, pointerId: 1 })
+    fireEvent.pointerMove(pill, { clientX: 3000, clientY: 640, pointerId: 1 })
+    fireEvent.pointerUp(pill, { clientX: 3000, clientY: 640, pointerId: 1 })
+
+    expect(parseFloat(pill.style.left)).toBe(202)
+
+    setPillSize(pill, 300)
+    resizeObserver.reportHeight(FALLBACK_PILL_HEIGHT)
+
+    expect(parseFloat(pill.style.left)).toBe(82)
+    expect(parseFloat(pill.style.left) + 300).toBeLessThanOrEqual(390 - 8)
+  })
+
+  it('re-clamps a dragged pill when the viewport shrinks', () => {
+    renderOrb(buildController())
+    const pill = screen.getByTestId('floating-voice-orb')
+    setPillSize(pill, 180)
+
+    fireEvent.pointerDown(pill, { clientX: 300, clientY: 640, pointerId: 1 })
+    fireEvent.pointerMove(pill, { clientX: 3000, clientY: 640, pointerId: 1 })
+    fireEvent.pointerUp(pill, { clientX: 3000, clientY: 640, pointerId: 1 })
+
+    expect(parseFloat(pill.style.left)).toBe(202)
+
+    installWindowSize(320, 844)
+    fireEvent(window, new Event('resize'))
+
+    expect(parseFloat(pill.style.left)).toBe(132)
+    expect(parseFloat(pill.style.left) + 180).toBeLessThanOrEqual(320 - 8)
   })
 })

@@ -38,11 +38,18 @@ export function useInfiniteScrollSentinel({
       )
     }
 
+    let requested = false
+    const requestMore = () => {
+      if (requested) return
+      requested = true
+      onLoadMore()
+    }
+
     let observer: IntersectionObserver | null = null
     if (typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
         (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) onLoadMore()
+          if (entries.some((entry) => entry.isIntersecting)) requestMore()
         },
         { root: scrollContainer, rootMargin },
       )
@@ -50,7 +57,7 @@ export function useInfiniteScrollSentinel({
     }
 
     const handleScroll = () => {
-      if (isNearBottom()) onLoadMore()
+      if (isNearBottom()) requestMore()
     }
     scrollContainer?.addEventListener('scroll', handleScroll, { passive: true })
 
@@ -60,7 +67,7 @@ export function useInfiniteScrollSentinel({
       scrollContainer.clientHeight > 0 &&
       isNearBottom()
     ) {
-      onLoadMore()
+      requestMore()
     }
 
     return () => {

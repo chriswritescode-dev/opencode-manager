@@ -1,4 +1,11 @@
-import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { LoaderCircle, Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react'
 import { SquareFill } from '@/components/ui/square-fill'
@@ -126,6 +133,33 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
   const [position, setPosition] = useState<PillPosition | null>(null)
   const dragRef = useRef<PillDrag | null>(null)
   const suppressClickRef = useRef(false)
+  const pillRef = useRef<HTMLDivElement | null>(null)
+  const hasDraggedPosition = position !== null
+
+  useEffect(() => {
+    if (!hasDraggedPosition || overlayActive) return
+    const node = pillRef.current
+    if (!node) return
+    const reclamp = () => {
+      const rect = node.getBoundingClientRect()
+      const width = rect.width || FALLBACK_PILL_WIDTH
+      const height = rect.height || FALLBACK_PILL_HEIGHT
+      const insets = readSafeAreaInsets()
+      setPosition((current) => {
+        if (!current) return current
+        const next = clampPosition(current.left, current.top, insets, width, height)
+        return next.left === current.left && next.top === current.top ? current : next
+      })
+    }
+    reclamp()
+    const observer = 'ResizeObserver' in globalThis ? new ResizeObserver(reclamp) : null
+    observer?.observe(node)
+    window.addEventListener('resize', reclamp)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', reclamp)
+    }
+  }, [overlayActive, hasDraggedPosition])
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     suppressClickRef.current = false
@@ -203,6 +237,7 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
 
   return createPortal(
     <div
+      ref={pillRef}
       data-testid="floating-voice-orb"
       role="group"
       aria-label="Voice conversation"

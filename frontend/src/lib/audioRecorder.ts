@@ -117,7 +117,6 @@ export class AudioRecorder {
   private vadFilters: BiquadFilterNode[] = []
   private vadTimer: ReturnType<typeof setInterval> | null = null
   private vadActive = false
-  private vadCalibrated = false
   private vadHasSpoken = false
 
   static isSupported(): boolean {
@@ -169,7 +168,6 @@ export class AudioRecorder {
       this.endpointingOptions = options?.endpointing
       this.endOfSpeechHandler = options?.onEndOfSpeech
       this.vadActive = false
-      this.vadCalibrated = false
       this.vadHasSpoken = false
 
       if (options?.endpointing) {
@@ -317,7 +315,6 @@ export class AudioRecorder {
 
       const rms = readAnalyserRms(analyser, floatSamples, byteSamples)
       const decision = detector.processFrame(rms, now)
-      this.vadCalibrated = detector.isCalibrated
       this.vadHasSpoken = detector.hasSpoken
 
       if (decision === 'pause') {
@@ -381,12 +378,6 @@ export class AudioRecorder {
     const combinedBlob = new Blob(this.chunks, { type })
 
     if (this.chunks.length === 0 || combinedBlob.size === 0) {
-      this.onNoSpeech?.()
-      this.reset('stopped')
-      return
-    }
-
-    if (this.vadActive && this.vadCalibrated && !this.vadHasSpoken) {
       this.onNoSpeech?.()
       this.reset('stopped')
       return
@@ -457,7 +448,6 @@ export class AudioRecorder {
   private reset(nextState: AudioRecorderState): void {
     this.releaseResources()
     this.vadActive = false
-    this.vadCalibrated = false
     this.vadHasSpoken = false
     this.setState(nextState)
   }
