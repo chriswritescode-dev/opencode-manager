@@ -17,6 +17,17 @@ async function attachImage(container: HTMLElement) {
   await screen.findByText('pic.png')
 }
 
+function dispatchLongPaste(text: string): Event {
+  const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(pasteEvent, 'clipboardData', {
+    value: { getData: (type: string) => (type === 'text/plain' ? text : ''), items: [] },
+  })
+  act(() => {
+    promptTextarea().dispatchEvent(pasteEvent)
+  })
+  return pasteEvent
+}
+
 function deferredRoute() {
   let resolve: (result: FetchRouteResult) => void = () => {}
   const respond = () => new Promise<FetchRouteResult>((settle) => {
@@ -163,6 +174,68 @@ describe('PromptInput per-session composer draft', () => {
     await attachImage(container)
 
     expect(screen.getByRole('button', { name: 'Remove pic.png' })).toBeInTheDocument()
+  })
+
+  it('turns a long phone paste into a card and sends it after the prompt', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true })
+    const longText = Array.from({ length: 13 }, (_, index) => `line ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: 'Summarize this' } })
+    dispatchLongPaste(longText)
+
+    expect(await screen.findByText('line 1')).toBeInTheDocument()
+    expect(screen.getByText('13 lines')).toBeInTheDocument()
+    expect(promptTextarea()).toHaveValue('Summarize this')
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/prompt')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/prompt')?.body).toMatchObject({
+      text: `Summarize this\n\n${longText}`,
+    })
+  })
+
+  it('keeps a long phone paste in the textarea in bash mode and sends it as the shell command', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true })
+    const longText = Array.from({ length: 13 }, (_, index) => `echo line ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(screen.getByPlaceholderText('Enter bash command...')).toBeInTheDocument()
+
+    const pasteEvent = dispatchLongPaste(longText)
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    fireEvent.change(promptTextarea(), { target: { value: `!${longText}` } })
+
+    expect(promptTextarea()).toHaveValue(`!${longText}`)
+    expect(screen.queryByRole('button', { name: 'View pasted text 1' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/shell')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/shell')?.body).toMatchObject({
+      command: longText,
+    })
+  })
+
+  it('keeps a long phone paste in the textarea for a slash command', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true, commands: commandFixtures })
+    const longText = Array.from({ length: 13 }, (_, index) => `argument ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: '/alpha ' } })
+
+    const pasteEvent = dispatchLongPaste(longText)
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    fireEvent.change(promptTextarea(), { target: { value: `/alpha ${longText}` } })
+
+    expect(screen.queryByRole('button', { name: 'View pasted text 1' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/command')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/command')?.body).toMatchObject({
+      name: 'alpha',
+      text: longText,
+    })
   })
 })
 

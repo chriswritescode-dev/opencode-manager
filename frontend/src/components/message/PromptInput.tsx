@@ -21,7 +21,7 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { Plus, X, Mic } from 'lucide-react'
+import { X, Mic } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -32,6 +32,9 @@ import { SessionConfigMenu } from './SessionConfigMenu'
 import { AgentPickerList } from './AgentPickerList'
 import { capitalize } from './sessionMenuItems'
 import { ComposerModelPanel } from './ComposerModelPanel'
+import { ComposerPlusMenu } from './ComposerPlusMenu'
+import { PastedTextCards } from './PastedTextCards'
+import { composePromptWithPastedTexts, shouldConvertPaste } from './pastedText'
 import { VoiceConversation, type VoiceConversationFactory, type VoiceConversationHandle } from './VoiceConversation'
 import { useSessionGoal, useSessionGoalCommand } from '@/hooks/useSessionGoals'
 import { detectMentionTrigger, parsePromptToInput, getFilename, getDirectory, type MentionItem, type ParsedPromptInput } from '@/lib/promptParser'
@@ -175,6 +178,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [suggestionQuery, setSuggestionQuery] = useState('')
   const [attachedFiles, setAttachedFiles] = useState(restoredDraft.attachedFiles)
   const [imageAttachments, setImageAttachments] = useState(restoredDraft.imageAttachments)
+  const [pastedTexts, setPastedTexts] = useState(restoredDraft.pastedTexts)
   const [isDragging, setIsDragging] = useState(false)
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false)
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false)
@@ -196,6 +200,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const promptRef = useRef(prompt)
   const attachedFilesRef = useRef(attachedFiles)
   const imageAttachmentsRef = useRef(imageAttachments)
+  const pastedTextsRef = useRef(pastedTexts)
 
   const sttAvailability = useSttAvailability()
 
@@ -215,7 +220,8 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     promptRef.current = prompt
     attachedFilesRef.current = attachedFiles
     imageAttachmentsRef.current = imageAttachments
-  }, [attachedFiles, imageAttachments, prompt])
+    pastedTextsRef.current = pastedTexts
+  }, [attachedFiles, imageAttachments, pastedTexts, prompt])
 
   const saveDraft = useComposerDraftStore((state) => state.saveDraft)
   const clearDraft = useComposerDraftStore((state) => state.clearDraft)
@@ -231,24 +237,26 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   }, [incomingAttachments, sessionID, takeIncoming])
 
   useEffect(() => {
-    if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0) {
+    if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0 && pastedTexts.length === 0) {
       clearDraft(sessionID)
       return
     }
-    saveDraft(sessionID, { prompt, isBashMode, attachedFiles, imageAttachments })
-  }, [sessionID, prompt, isBashMode, attachedFiles, imageAttachments, saveDraft, clearDraft])
+    saveDraft(sessionID, { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts })
+  }, [sessionID, prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts, saveDraft, clearDraft])
 
-  const clearSubmittedPrompt = useCallback((submittedPrompt: string, submittedAttachedFiles: Map<string, FileAttachmentInfo>, submittedImageAttachments: ImageAttachment[], options?: { keepAttachments?: boolean }) => {
+  const clearSubmittedPrompt = useCallback((submittedPrompt: string, submittedAttachedFiles: Map<string, FileAttachmentInfo>, submittedImageAttachments: ImageAttachment[], submittedPastedTexts: string[], options?: { keepAttachments?: boolean }) => {
     if (
       promptRef.current !== submittedPrompt ||
       attachedFilesRef.current !== submittedAttachedFiles ||
-      imageAttachmentsRef.current !== submittedImageAttachments
+      imageAttachmentsRef.current !== submittedImageAttachments ||
+      pastedTextsRef.current !== submittedPastedTexts
     ) {
       return
     }
 
     setPrompt('')
     if (!options?.keepAttachments) {
+      setPastedTexts([])
       setAttachedFiles(new Map())
       revokeBlobUrls(submittedImageAttachments)
       setImageAttachments([])
@@ -257,13 +265,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const completeSubmittedDraft = useCallback((submitted: ComposerDraft, options?: { keepAttachments?: boolean }) => {
     clearDraftIfUnchanged(sessionID, submitted, options)
-    clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, options)
+    clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, submitted.pastedTexts, options)
   }, [sessionID, clearDraftIfUnchanged, clearSubmittedPrompt])
 
   const pendingConfirmClearRef = useRef<{
     prompt: string
     files: Map<string, FileAttachmentInfo>
     images: ImageAttachment[]
+    pastedTexts: string[]
   } | null>(null)
 
   useEffect(() => {
@@ -271,7 +280,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     const pending = pendingConfirmClearRef.current
     if (!pending) return
     pendingConfirmClearRef.current = null
-    clearSubmittedPrompt(pending.prompt, pending.files, pending.images)
+    clearSubmittedPrompt(pending.prompt, pending.files, pending.images, pending.pastedTexts)
   }, [isStreamingResponse, clearSubmittedPrompt])
 
   const openFilePicker = useCallback(() => {
@@ -435,17 +444,18 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const handleSubmit = async () => {
     if (!isModelReady) return
-    if (isGoalArmed && prompt.trim().length === 0) {
+    const composedPrompt = composePromptWithPastedTexts(prompt, pastedTexts)
+    if (isGoalArmed && composedPrompt.trim().length === 0) {
       showToast.error('Enter an objective for the goal')
       return
     }
-    if (!prompt.trim() && imageAttachments.length === 0) return
+    if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
     if (isStreamingResponse) {
       onScrollToBottom()
-      const parsed = parsePromptToInput(prompt, attachedFiles, agentNames, skillIds, imageAttachments)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
       if (isGoalArmed && !isBashMode && !isExactCommandPrompt(prompt)) {
         const goalStarted = await startArmedGoal(parsed)
         if (!goalStarted) return
@@ -478,7 +488,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (isBashMode) {
       const command = prompt.startsWith('!') ? prompt.slice(1) : prompt
       addUserBashCommand(command)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
       void runAfterSend(
         sendShell.mutateAsync({ sessionID: targetSessionID, command }),
         () => {
@@ -502,7 +512,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       if (command) {
         recordCommand(command.name)
         const parsed = parsePromptToInput(commandPrompt.args?.trim() || '', attachedFiles, agentNames, skillIds, imageAttachments)
-        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
         void executeCommand(command, {
           text: parsed.text,
@@ -523,8 +533,8 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       }
     }
 
-    const parsed = parsePromptToInput(prompt, attachedFiles, agentNames, skillIds, imageAttachments)
-    const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+    const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+    const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
     if (isGoalArmed && !isDraft) {
       const goalStarted = await startArmedGoal(parsed)
@@ -537,7 +547,8 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     pendingConfirmClearRef.current = {
       prompt: submitted.prompt,
       files: submitted.attachedFiles,
-      images: submitted.imageAttachments
+      images: submitted.imageAttachments,
+      pastedTexts: submitted.pastedTexts
     }
 
     void runAfterSend(
@@ -720,6 +731,10 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     })
   }
 
+  const removePastedText = (index: number) => {
+    setPastedTexts((previous) => previous.filter((_, currentIndex) => currentIndex !== index))
+  }
+
   const addFileAttachment = (file: File) => {
     if (ACCEPTED_FILE_TYPES.includes(file.type)) {
       addImageAttachment(file)
@@ -731,6 +746,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const handlePaste = async (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const clipboardData = event.clipboardData
     if (!clipboardData) return
+
+    const pastedPlainText = clipboardData.getData('text/plain')
+    const isCommandPrompt = !isDraft && parseCommandPrompt(prompt) !== null
+    if (isMobile && !isBashMode && !isCommandPrompt && shouldConvertPaste(pastedPlainText)) {
+      event.preventDefault()
+      setPastedTexts((previous) => [...previous, pastedPlainText])
+      return
+    }
 
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !('MSStream' in window)
     const isSecureContext = window.isSecureContext || (window.location.protocol === 'http:' && window.location.hostname === 'localhost')
@@ -947,6 +970,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     setAttachedFiles(new Map())
     revokeBlobUrls(imageAttachments)
     setImageAttachments([])
+    setPastedTexts([])
     closeSuggestions()
     setIsBashMode(false)
   }, [imageAttachments, closeSuggestions])
@@ -1251,7 +1275,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     setShowDialog(true)
   }, [setShowDialog])
 
-  const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0
+  const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0 || pastedTexts.length > 0
   const hasComposerContent = hasPromptContent || attachedFiles.size > 0
   const primaryAgents = useMemo(() => getPrimaryAgents(agents), [agents])
   const composerAgent = primaryAgents.find((agent) => agent.id.toLowerCase() === currentMode.toLowerCase())
@@ -1377,6 +1401,9 @@ return (
       {!isVoiceActive && (
         isMobile ? (
           <>
+          {pastedTexts.length > 0 && (
+            <PastedTextCards pastedTexts={pastedTexts} onRemove={removePastedText} />
+          )}
           <div
             data-testid="composer-input-row"
             data-composer-state={composerExpanded ? 'expanded' : 'collapsed'}
@@ -1411,17 +1438,14 @@ return (
               }}
             >
               <ComposerActivityBar sessionID={sessionID} />
-              <button
-                type="button"
-                aria-label="Attach image or PDF"
-                title="Attach image or PDF"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={openFilePicker}
-                style={{ gridArea: 'plus' }}
-                className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted text-foreground active:bg-accent"
-              >
-                <Plus className="h-5 w-5" />
-              </button>
+              <ComposerPlusMenu
+                goalArmed={isGoalArmed}
+                goalDisabled={isGoalModeDisabled}
+                showGoal={!goalUnsupported}
+                onToggleGoal={toggleGoalArmed}
+                onFiles={(files) => files.forEach(addFileAttachment)}
+                acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
+              />
               <textarea
                 ref={textareaRef}
                 data-prompt-input
