@@ -21,6 +21,23 @@ import {
 } from './drawerGesture'
 import { MobileSessionDrawer } from './MobileSessionDrawer'
 
+const LEFT_EDGE_GUARD_PX = 24
+const INTERACTIVE_TARGET_SELECTOR = 'button, a, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable="true"]'
+
+function isStandalonePwa(): boolean {
+  if (!('window' in globalThis)) return false
+  return navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)')?.matches === true
+}
+
+function resolveTargetElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target
+  return target instanceof Node ? target.parentElement : null
+}
+
+function isInteractiveTarget(target: Element): boolean {
+  return target.closest(INTERACTIVE_TARGET_SELECTOR) !== null
+}
+
 function isInsideIgnoredRegion(target: Element): boolean {
   return target.closest('[data-drawer-gesture="ignore"]') !== null
 }
@@ -55,6 +72,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const navigate = useNavigate()
   const swipeNav = useSwipeNavigation()
   const { isDrawerOpen, openDrawer, close } = useMobileDrawer()
+  const shellRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const gestureRef = useRef(initialDrawerGesture)
   const draggingRef = useRef(false)
@@ -92,6 +110,27 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isDrawerOpen, close])
+
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!shell || !isStandalonePwa()) return undefined
+    const handleTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      if (event.touches.length !== 1) return
+      if (!touch || touch.clientX > LEFT_EDGE_GUARD_PX) return
+      const target = resolveTargetElement(event.target)
+      if (!target) return
+      if (!isDrawerOpen && hasOpenOverlay()) return
+      if (swipeNav?.isSuspended()) return
+      if (isInsideIgnoredRegion(target)) return
+      if (isInteractiveTarget(target)) return
+      if (hasScrolledHorizontalAncestor(target, cardRef.current)) return
+      if (hasActiveSelection()) return
+      event.preventDefault()
+    }
+    shell.addEventListener('touchstart', handleTouchStart, { passive: false })
+    return () => shell.removeEventListener('touchstart', handleTouchStart)
+  }, [isDrawerOpen, swipeNav])
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     suppressScrimClickRef.current = false
@@ -168,6 +207,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
 
   return (
     <div
+      ref={shellRef}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
