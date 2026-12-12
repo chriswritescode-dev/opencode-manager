@@ -183,6 +183,16 @@ describe('STT routes', () => {
       })
     })
 
+    it('returns an empty transcription when the provider heard no speech', async () => {
+      configureStt()
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ text: '' }))
+
+      const res = await transcribeRequest(app)
+
+      expect(res.status).toBe(200)
+      await expect(readJson(res, TranscriptionResponseSchema)).resolves.toEqual({ text: '' })
+    })
+
     it('returns 500 when the upstream response has no text', async () => {
       configureStt()
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ error: 'some error' }))

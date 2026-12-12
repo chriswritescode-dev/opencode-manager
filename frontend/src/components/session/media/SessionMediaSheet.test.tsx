@@ -97,7 +97,8 @@ describe('SessionMediaSheet', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Files' }))
     expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('data-state', 'active')
-    expect(screen.queryByRole('button', { name: 'Grid view' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Grid view' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'List view' })).toBeInTheDocument()
     expect(screen.getByText('notes.txt')).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Media' }))
@@ -142,20 +143,33 @@ describe('SessionMediaSheet', () => {
     expect(screen.getByRole('dialog', { name: 'Session media' })).toBeInTheDocument()
   })
 
-  it('toggles between grid and list on the media tab only', async () => {
+  it('keeps the grid and list toggle and layout on every tab', async () => {
     const user = userEvent.setup()
     renderSheet()
 
-    expect(await screen.findByRole('button', { name: 'Open shot.png' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Open shot.png' })).toHaveClass('aspect-square')
     expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'List view' }))
+    expect(screen.getByRole('button', { name: 'Open shot.png' })).not.toHaveClass('aspect-square')
+
+    await user.click(screen.getByRole('tab', { name: 'Files' }))
+    expect(screen.getByRole('button', { name: 'Grid view' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('notes.txt')).not.toHaveClass('font-medium')
+
+    await user.click(screen.getByRole('button', { name: 'Grid view' }))
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('notes.txt')).toHaveClass('font-medium')
+
+    await user.click(screen.getByRole('tab', { name: 'Links' }))
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('link', { name: /example\.com/ })).toHaveClass('min-h-24')
 
     await user.click(screen.getByRole('button', { name: 'List view' }))
     expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Open shot.png' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('tab', { name: 'Links' }))
-    expect(screen.queryByRole('button', { name: 'Grid view' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /example\.com/ })).toHaveAttribute('href', 'https://example.com/page')
+    expect(screen.getByRole('link', { name: /example\.com/ })).toHaveClass('min-h-11')
   })
 
   it('stops backfilling after 8 pages', async () => {

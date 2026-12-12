@@ -82,6 +82,22 @@ describe('dictationGesture', () => {
     ])
   })
 
+  it('locks an active press or hold on request', () => {
+    run([
+      { event: press(0), action: 'start', phase: 'pressing' },
+      { event: { type: 'lock' }, action: 'lock', phase: 'locked' },
+    ])
+    run([
+      { event: press(0), action: 'start', phase: 'pressing' },
+      { event: move(215, 205), action: 'none', phase: 'holding' },
+      { event: { type: 'lock' }, action: 'lock', phase: 'locked' },
+    ])
+  })
+
+  it('ignores lock while idle', () => {
+    expect(dictationGesture(initialDictationGesture, { type: 'lock' }).action).toBe('none')
+  })
+
   it('inserts when the scope bar stops a locked recording', () => {
     run([
       { event: press(0), action: 'start', phase: 'pressing' },

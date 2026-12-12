@@ -22,6 +22,7 @@ import { useRepoSiblings } from "@/hooks/useRepoSiblings";
 import { useSSE } from "@/hooks/useSSE";
 import { useVcsInfo } from "@/hooks/useVcsInfo";
 import { useUIState } from "@/stores/uiStateStore";
+import { useComposerDraftStore } from "@/stores/composerDraftStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
 import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
@@ -56,7 +57,7 @@ import { useSwipeNavigation } from "@/contexts/swipe-navigation-context";
 import { useOpenCodeServers, useOpenCodeServerStatuses } from "@/hooks/useOpenCodeServers";
 import { serverScopedKey } from "@/lib/serverScope";
 import { useSessionStatus } from "@/stores/sessionStatusStore";
-import { useSessionAttentionStore } from "@/stores/sessionAttentionStore";
+import { attentionKey, useSessionAttentionStore } from "@/stores/sessionAttentionStore";
 import type { PageCommandActions } from "@/lib/builtinCommands";
 import { useRedoMessage, useUndoMessage } from "@/hooks/useUndoMessage";
 import { usePermissions, useForms } from "@/contexts/event-context";
@@ -264,12 +265,6 @@ export function SessionDetail() {
     ));
   }, [sessionId, session?.location.directory]);
 
-  useEffect(() => {
-    if (!sessionId || !session) return;
-    if (document.visibilityState !== 'visible') return;
-    useSessionAttentionStore.getState().markViewed(serverId, sessionId, Date.now());
-  }, [serverId, sessionId, session?.time.updated, session]);
-
   const { isConnected, isReconnecting } = useSSE(sessionDirectory, sessionId);
   const { statusById } = useOpenCodeServerStatuses({ enabled: isRemoteServer });
   const remoteServerConnected = statusById[serverId]?.connected === true;
@@ -325,6 +320,37 @@ export function SessionDetail() {
   }, [messagePickerMode, sessionId, revertMessageID, serverId]);
 
   const messagesContentVersion = useMemo(() => getMessagesContentVersion(messages), [messages]);
+  const liveSessionActivityAt = useSessionAttentionStore((state) => (
+    state.live.serverId === serverId && sessionId ? state.live.sessions[sessionId]?.activityAt : undefined
+  ));
+  const sessionActivityAt = Math.max(session?.time.idle ?? 0, session?.time.updated ?? 0, liveSessionActivityAt ?? 0);
+  const openedAttentionKeyRef = useRef<string | null>(null);
+
+  const syncSessionViewed = useCallback(() => {
+    if (!sessionId || (!session && liveSessionActivityAt === undefined)) return;
+    if (document.visibilityState !== 'visible') return;
+    const key = attentionKey(serverId, sessionId);
+    const isInitialView = openedAttentionKeyRef.current !== key;
+    openedAttentionKeyRef.current = key;
+    const store = useSessionAttentionStore.getState();
+    if (!isInitialView && store.records[key]?.manualUnread === true) return;
+    store.markViewed(serverId, sessionId, Math.max(Date.now(), sessionActivityAt));
+  }, [liveSessionActivityAt, serverId, session, sessionActivityAt, sessionId]);
+
+  useEffect(() => {
+    syncSessionViewed();
+  }, [syncSessionViewed, messagesContentVersion, transcriptStatus]);
+
+  useEffect(() => {
+    const handleAttentionSync = () => syncSessionViewed();
+    document.addEventListener('visibilitychange', handleAttentionSync);
+    window.addEventListener('focus', handleAttentionSync);
+    return () => {
+      document.removeEventListener('visibilitychange', handleAttentionSync);
+      window.removeEventListener('focus', handleAttentionSync);
+    };
+  }, [syncSessionViewed]);
+
   const isTranscriptLoading = repoLoading || sessionLoading || messagesLoading;
 
   const attachMessageContainer = useCallback((element: HTMLDivElement | null) => {
@@ -529,13 +555,17 @@ export function SessionDetail() {
       const forkedSession = await forkSession(sessionId, messageID, serverId);
       if (forkedSession?.id) {
         setMessagePickerMode(null);
-        navigate(getSessionPath(repoId, forkedSession.id, { serverId }));
         if (messageID) {
           const chosenMessage = forkPickerMessages?.find((message) => message.id === messageID);
           if (chosenMessage?.type === 'user') {
-            promptInputRef.current?.setPromptValue(chosenMessage.text);
+            const draftStore = useComposerDraftStore.getState();
+            draftStore.saveDraft(forkedSession.id, {
+              ...draftStore.getDraft(forkedSession.id),
+              prompt: chosenMessage.text,
+            });
           }
         }
+        navigate(getSessionPath(repoId, forkedSession.id, { serverId }));
         showToast.success('Session forked');
       }
     } catch (error) {
@@ -975,7 +1005,8 @@ export function SessionDetail() {
       <div className="flex flex-1 min-h-0">
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
         {isMobile && sessionId && (
-          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30 pt-safe">
+          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30">
+            <div aria-hidden="true" data-testid="session-header-safe-cap" className="h-[var(--safe-area-top)] bg-background" />
             <MobileSessionHeader
               sessionId={sessionId}
               title={session?.title}
@@ -999,7 +1030,12 @@ export function SessionDetail() {
             />
           </div>
         )}
-        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn("flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]", isMobile && "pt-[calc(var(--safe-area-top)_+_3.25rem)]")} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
+        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn(
+          "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain",
+          isMobile
+            ? "[mask-image:linear-gradient(to_bottom,transparent_var(--safe-area-top),black_calc(var(--safe-area-top)_+_16px),black)] pt-[calc(var(--safe-area-top)_+_3.25rem)]"
+            : "[mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]",
+        )} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
           {isTranscriptLoading ? (
             <MessageSkeleton />
           ) : sessionDirectory ? (
@@ -1037,6 +1073,18 @@ export function SessionDetail() {
               )}
             >
               <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
+                {showScrollButton && isMobile && (
+                  <button
+                    type="button"
+                    aria-label="Back to latest"
+                    title="Back to latest"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={scrollToBottom}
+                    className="flex size-8 items-center justify-center rounded-full border border-border bg-card/90 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-accent active:scale-95"
+                  >
+                    <ArrowDown className="size-4" aria-hidden="true" />
+                  </button>
+                )}
                 {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
                   <button
                     onMouseDown={(e) => e.preventDefault()}
@@ -1107,8 +1155,6 @@ export function SessionDetail() {
                       isSessionActive={isSessionActive}
                       pending={pendingPrompts}
                       connected={streamConnected}
-                      showScrollButton={showScrollButton}
-                      onScrollToBottom={scrollToBottom}
                       onChildSessionClick={handleChildSessionClick}
                       multiRunTarget={multiRunTarget}
                       ttsSlot={<TextToSpeechMiniBar />}

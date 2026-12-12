@@ -10,6 +10,7 @@ interface ComposerPlusMenuProps {
   onToggleGoal: () => void
   onFiles: (files: File[]) => void
   acceptedFileTypes: string
+  onOpenChange?: (open: boolean) => void
 }
 
 const menuItemClassName = 'flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed'
@@ -21,6 +22,7 @@ export function ComposerPlusMenu({
   onToggleGoal,
   onFiles,
   acceptedFileTypes,
+  onOpenChange,
 }: ComposerPlusMenuProps) {
   const [open, setOpen] = useState(false)
   const cameraRef = useRef<HTMLInputElement>(null)
@@ -28,16 +30,21 @@ export function ComposerPlusMenu({
   const filesRef = useRef<HTMLInputElement>(null)
   const canPasteImage = Boolean(navigator.clipboard?.read)
 
+  const setMenuOpen = (next: boolean) => {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
-    setOpen(false)
+    setMenuOpen(false)
     if (files.length > 0) onFiles(files)
   }
 
   const handlePasteImage = async () => {
     if (!navigator.clipboard?.read) return
-    setOpen(false)
+    setMenuOpen(false)
     try {
       const clipboardItems = await navigator.clipboard.read()
       const files: File[] = []
@@ -59,15 +66,14 @@ export function ComposerPlusMenu({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setMenuOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
           aria-label="Attach image or PDF"
           title="Attach image or PDF"
           onMouseDown={(event) => event.preventDefault()}
-          style={{ gridArea: 'plus' }}
-          className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted text-foreground active:bg-accent"
+          className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground active:bg-accent"
         >
           <Plus className="h-5 w-5" />
         </button>
@@ -133,7 +139,7 @@ export function ComposerPlusMenu({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               onToggleGoal()
-              setOpen(false)
+              setMenuOpen(false)
             }}
             className={menuItemClassName}
           >

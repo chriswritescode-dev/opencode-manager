@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { RefreshCw, X } from 'lucide-react'
 import { onServiceWorkerUpdate, offServiceWorkerUpdate } from '@/lib/serviceWorker'
 
 interface PwaUpdatePromptProps {
@@ -25,21 +24,27 @@ export function PwaUpdatePrompt({
     <div
       role="status"
       aria-live="polite"
-      className="w-full shrink-0 bg-primary pt-safe text-primary-foreground"
+      className="pointer-events-none fixed inset-x-0 top-[calc(var(--safe-area-top)+3.5rem)] z-50 flex justify-center px-3 md:top-3"
     >
-      <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2">
-        <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="text-sm font-medium">
-          A new version of OpenCode Manager is available.
-        </span>
-        <Button
+      <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border bg-card/95 py-1 pl-3 pr-1.5 text-xs text-foreground shadow-lg backdrop-blur-md">
+        <span className="size-1.5 shrink-0 rounded-full bg-info" aria-hidden="true" />
+        <span className="whitespace-nowrap font-medium">Update ready</span>
+        <button
           type="button"
-          variant="secondary"
-          size="sm"
           onClick={() => window.location.reload()}
+          className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-95"
         >
-          Reload
-        </Button>
+          <RefreshCw className="size-3 shrink-0" aria-hidden="true" />
+          <span>Reload</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Dismiss update notice"
+          onClick={() => setVisible(false)}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
       </div>
     </div>
   )

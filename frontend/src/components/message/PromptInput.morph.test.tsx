@@ -5,6 +5,19 @@ import { makeAgent, promptTextarea, renderPromptInput } from '@/test/promptInput
 
 const composer = () => screen.getByTestId('composer-input-row')
 
+const MODELS = [
+  { id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5' },
+  { id: 'claude-opus-5', providerID: 'anthropic', name: 'Claude Opus 5' },
+]
+
+async function openModelPanel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(promptTextarea())
+  const chip = await screen.findByRole('button', { name: /^Change model:/ })
+  expect(screen.queryByTestId('composer-model-panel')).toBeNull()
+  await user.click(chip)
+  expect(await screen.findByTestId('composer-model-panel')).toBeInTheDocument()
+}
+
 describe('PromptInput phone composer morph', () => {
   it('keeps the same focused textarea mounted through expand and collapse', async () => {
     const user = userEvent.setup()
@@ -76,6 +89,45 @@ describe('PromptInput phone composer morph', () => {
     expect(fetchFake.lastRequest('POST', '/api/providers/model-state')?.body).toMatchObject({
       variant: { model: { providerID: 'anthropic', modelID: 'claude-sonnet-4-5' }, value: 'low' },
     })
+  })
+
+  it('closes the open model panel when the attach menu opens', async () => {
+    const user = userEvent.setup()
+    await renderPromptInput({ mobile: true, models: MODELS })
+
+    await openModelPanel(user)
+
+    await user.click(screen.getByRole('button', { name: 'Attach image or PDF' }))
+
+    expect(await screen.findByRole('menuitem', { name: 'Files' })).toBeInTheDocument()
+    expect(screen.queryByTestId('composer-model-panel')).toBeNull()
+  })
+
+  it('closes the open model panel when the agent menu opens', async () => {
+    const user = userEvent.setup()
+    await renderPromptInput({
+      mobile: true,
+      models: MODELS,
+      agents: [makeAgent({ id: 'build', mode: 'primary' }), makeAgent({ id: 'plan', mode: 'primary' })],
+    })
+
+    await openModelPanel(user)
+
+    await user.click(screen.getByRole('button', { name: /^Change agent: Build/ }))
+
+    expect(await screen.findByRole('menuitemradio', { name: /Plan/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('composer-model-panel')).toBeNull()
+  })
+
+  it('closes the open model panel on escape', async () => {
+    const user = userEvent.setup()
+    await renderPromptInput({ mobile: true, models: MODELS })
+
+    await openModelPanel(user)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByTestId('composer-model-panel')).toBeNull())
   })
 
   it('hides the agent chip with a single primary agent', async () => {

@@ -1,12 +1,20 @@
-import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
-import { Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react'
+import { LoaderCircle, Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react'
 import { SquareFill } from '@/components/ui/square-fill'
 import type { VoiceConversationController } from '@/hooks/useVoiceConversation'
 import { cn } from '@/lib/utils'
-import { VoiceConversationOrb } from './VoiceConversationOrb'
+import { PHASE_ICONS, PHASE_PRESENTATION } from './voicePhasePresentation'
 
-const ORB_SIZE = 72
+const FALLBACK_PILL_WIDTH = 260
+const FALLBACK_PILL_HEIGHT = 48
 const EDGE_MARGIN = 8
 const DRAG_SLOP = 8
 
@@ -17,17 +25,19 @@ interface SafeAreaInsets {
   left: number
 }
 
-interface OrbDrag {
+interface PillDrag {
   pointerId: number
   startX: number
   startY: number
   originLeft: number
   originTop: number
+  width: number
+  height: number
   insets: SafeAreaInsets
   moved: boolean
 }
 
-interface OrbPosition {
+interface PillPosition {
   left: number
   top: number
 }
@@ -66,25 +76,32 @@ function clampAxis(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
 }
 
-function clampPosition(left: number, top: number, insets: SafeAreaInsets): OrbPosition {
+function clampPosition(
+  left: number,
+  top: number,
+  insets: SafeAreaInsets,
+  width: number,
+  height: number,
+): PillPosition {
   const viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth
   const viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight
   const minLeft = insets.left + EDGE_MARGIN
   const minTop = insets.top + EDGE_MARGIN
   return {
-    left: clampAxis(left, minLeft, Math.max(minLeft, viewportWidth - ORB_SIZE - insets.right - EDGE_MARGIN)),
-    top: clampAxis(top, minTop, Math.max(minTop, viewportHeight - ORB_SIZE - insets.bottom - EDGE_MARGIN)),
+    left: clampAxis(left, minLeft, Math.max(minLeft, viewportWidth - width - insets.right - EDGE_MARGIN)),
+    top: clampAxis(top, minTop, Math.max(minTop, viewportHeight - height - insets.bottom - EDGE_MARGIN)),
   }
 }
 
-interface CardButtonProps {
+interface PillButtonProps {
   label: string
   onClick: () => void
   pressed?: boolean
+  destructive?: boolean
   children: ReactNode
 }
 
-function CardButton({ label, onClick, pressed, children }: CardButtonProps) {
+function PillButton({ label, onClick, pressed, destructive = false, children }: PillButtonProps) {
   return (
     <button
       type="button"
@@ -94,10 +111,12 @@ function CardButton({ label, onClick, pressed, children }: CardButtonProps) {
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       className={cn(
-        'flex size-11 shrink-0 items-center justify-center rounded-full border transition-colors',
-        pressed
-          ? 'border-primary/60 bg-primary/20 text-foreground'
-          : 'border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground',
+        'flex size-9 shrink-0 items-center justify-center rounded-full border transition-colors',
+        destructive
+          ? 'border-transparent text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
+          : pressed
+            ? 'border-primary/60 bg-primary/20 text-foreground'
+            : 'border-border bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
     >
       {children}
@@ -111,10 +130,36 @@ export interface FloatingVoiceOrbProps {
 }
 
 export function FloatingVoiceOrb({ controller, overlayActive = false }: FloatingVoiceOrbProps) {
-  const [expanded, setExpanded] = useState(false)
-  const [position, setPosition] = useState<OrbPosition | null>(null)
-  const dragRef = useRef<OrbDrag | null>(null)
+  const [position, setPosition] = useState<PillPosition | null>(null)
+  const dragRef = useRef<PillDrag | null>(null)
   const suppressClickRef = useRef(false)
+  const pillRef = useRef<HTMLDivElement | null>(null)
+  const hasDraggedPosition = position !== null
+
+  useEffect(() => {
+    if (!hasDraggedPosition || overlayActive) return
+    const node = pillRef.current
+    if (!node) return
+    const reclamp = () => {
+      const rect = node.getBoundingClientRect()
+      const width = rect.width || FALLBACK_PILL_WIDTH
+      const height = rect.height || FALLBACK_PILL_HEIGHT
+      const insets = readSafeAreaInsets()
+      setPosition((current) => {
+        if (!current) return current
+        const next = clampPosition(current.left, current.top, insets, width, height)
+        return next.left === current.left && next.top === current.top ? current : next
+      })
+    }
+    reclamp()
+    const observer = 'ResizeObserver' in globalThis ? new ResizeObserver(reclamp) : null
+    observer?.observe(node)
+    window.addEventListener('resize', reclamp)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', reclamp)
+    }
+  }, [overlayActive, hasDraggedPosition])
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     suppressClickRef.current = false
@@ -125,6 +170,8 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
       startY: event.clientY,
       originLeft: rect.left,
       originTop: rect.top,
+      width: rect.width || FALLBACK_PILL_WIDTH,
+      height: rect.height || FALLBACK_PILL_HEIGHT,
       insets: readSafeAreaInsets(),
       moved: false,
     }
@@ -138,7 +185,9 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
     if (!drag.moved && Math.hypot(deltaX, deltaY) < DRAG_SLOP) return
     if (!drag.moved) event.currentTarget.setPointerCapture?.(event.pointerId)
     drag.moved = true
-    setPosition(clampPosition(drag.originLeft + deltaX, drag.originTop + deltaY, drag.insets))
+    setPosition(
+      clampPosition(drag.originLeft + deltaX, drag.originTop + deltaY, drag.insets, drag.width, drag.height),
+    )
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -151,19 +200,19 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
     dragRef.current = null
   }
 
-  const handleOrbPress = () => {
+  const runGuarded = (action: () => void) => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false
       return
     }
-    setExpanded((value) => !value)
+    action()
   }
 
-  const orbStyle: CSSProperties = position
+  const pillStyle: CSSProperties = position
     ? { left: `${position.left}px`, top: `${position.top}px` }
     : {
-        right: 'calc(env(safe-area-inset-right) + 1rem)',
-        bottom: 'calc(env(safe-area-inset-bottom) + 6rem)',
+        top: 'calc(var(--safe-area-top) + 3.5rem)',
+        right: 'calc(env(safe-area-inset-right) + 0.75rem)',
       }
 
   const {
@@ -180,77 +229,91 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
     notice,
   } = controller
   const paused = phase === 'paused'
+  const presentation = PHASE_PRESENTATION[phase]
+  const Glyph = PHASE_ICONS[phase]
+  const motion = cn(presentation.animation, 'motion-reduce:animate-none')
 
   if (overlayActive) return null
 
   return createPortal(
-    <>
-      <div
-        data-testid="floating-voice-orb"
-        data-expanded={expanded ? 'true' : 'false'}
-        style={orbStyle}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className="fixed z-[60] touch-none select-none"
+    <div
+      ref={pillRef}
+      data-testid="floating-voice-orb"
+      role="group"
+      aria-label="Voice conversation"
+      style={pillStyle}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      className="fixed z-[60] flex max-w-[calc(100vw-1.5rem)] touch-none select-none items-center gap-1.5 rounded-full border border-border bg-card/95 p-1.5 shadow-lg backdrop-blur-md"
+    >
+      <button
+        type="button"
+        aria-label={orbLabel}
+        aria-busy={phase === 'sending'}
+        onClick={() => runGuarded(controller.tapOrb)}
+        className={cn(
+          'relative flex size-9 shrink-0 items-center justify-center rounded-full transition-opacity',
+          paused && 'opacity-50',
+        )}
       >
-        <VoiceConversationOrb phase={phase} label={orbLabel} onPress={handleOrbPress} />
-      </div>
-      {expanded ? (
-        <div
-          data-testid="floating-voice-card"
-          role="group"
-          aria-label="Voice conversation"
-          className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+9.5rem)] z-[60] flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 shadow-lg"
+        <span aria-hidden="true" className={cn('absolute inset-0 rounded-full', presentation.halo, motion)} />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'relative flex size-7 items-center justify-center rounded-full',
+            presentation.core,
+            motion,
+          )}
         >
-          <div role="status" aria-live="polite" className="flex flex-col gap-1">
-            <span className="text-sm font-semibold text-foreground">{label}</span>
-            {liveTranscript ? (
-              <span className="truncate text-xs text-muted-foreground">{liveTranscript}</span>
-            ) : null}
-            {notice ? <span className="text-xs text-muted-foreground">{notice}</span> : null}
-            {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
-          </div>
-          <div className="flex items-center justify-evenly gap-1">
-            {canEditInTextBox ? (
-              <CardButton label="Edit in text box" onClick={controller.editInTextBox}>
-                <Pencil className="size-5" />
-              </CardButton>
-            ) : null}
-            {canStopAgent ? (
-              <CardButton label="Stop the agent" onClick={controller.stopAgent}>
-                <SquareFill className="size-4" />
-              </CardButton>
-            ) : null}
-            {canReadRepliesAloud ? (
-              <CardButton
-                label="Read replies aloud"
-                onClick={controller.toggleReadRepliesAloud}
-                pressed={readRepliesAloud}
-              >
-                {readRepliesAloud ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
-              </CardButton>
-            ) : null}
-            {paused ? (
-              <CardButton
-                label={hasHeldReading ? 'Continue reading' : 'Resume'}
-                onClick={controller.resume}
-              >
-                <Play className="size-5" />
-              </CardButton>
-            ) : (
-              <CardButton label="Pause voice conversation" onClick={controller.pause}>
-                <Pause className="size-5" />
-              </CardButton>
-            )}
-            <CardButton label="End voice conversation" onClick={controller.exit}>
-              <X className="size-5" />
-            </CardButton>
-          </div>
-        </div>
+          {phase === 'sending' ? (
+            <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Glyph className="size-3.5" />
+          )}
+        </span>
+      </button>
+      <div role="status" aria-live="polite" className="min-w-0 max-w-[136px] px-1">
+        <p title={hint || label} className="truncate text-xs font-medium text-foreground">
+          {liveTranscript || notice || label}
+        </p>
+      </div>
+      {canStopAgent ? (
+        <PillButton label="Stop the agent" onClick={() => runGuarded(controller.stopAgent)}>
+          <SquareFill className="size-3.5" />
+        </PillButton>
       ) : null}
-    </>,
+      {canEditInTextBox ? (
+        <PillButton label="Edit in text box" onClick={() => runGuarded(controller.editInTextBox)}>
+          <Pencil className="size-4" />
+        </PillButton>
+      ) : null}
+      {canReadRepliesAloud ? (
+        <PillButton
+          label="Read replies aloud"
+          onClick={() => runGuarded(controller.toggleReadRepliesAloud)}
+          pressed={readRepliesAloud}
+        >
+          {readRepliesAloud ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+        </PillButton>
+      ) : null}
+      {paused ? (
+        <PillButton
+          label={hasHeldReading ? 'Continue reading' : 'Resume'}
+          onClick={() => runGuarded(controller.resume)}
+        >
+          <Play className="size-4" />
+        </PillButton>
+      ) : (
+        <PillButton label="Pause voice conversation" onClick={() => runGuarded(controller.pause)}>
+          <Pause className="size-4" />
+        </PillButton>
+      )}
+      <PillButton label="End voice conversation" onClick={() => runGuarded(controller.exit)} destructive>
+        <X className="size-4" />
+      </PillButton>
+    </div>,
     document.body,
   )
 }

@@ -1,12 +1,12 @@
 import { act, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_STT_CONFIG } from '@/api/types/settings'
 import { getWebSpeechRecognizer } from '@/lib/webSpeechRecognizer'
 import { installAudioRecorder, installSpeechRecognition } from '@/test/browserFakes'
 import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
 import { createTestQueryClient, renderHookWithProviders } from '@/test/render'
 import type { FetchRouteResult } from '@/test/fetchFake'
-import { useSTT } from './useSTT'
+import { sanitizeExternalSttTranscript, useSTT } from './useSTT'
 
 const recognition = installSpeechRecognition()
 const RecognitionClass = window.SpeechRecognition
@@ -63,6 +63,58 @@ function autoStartRecognition(instance: { start: ReturnType<typeof vi.fn>, onsta
   })
 }
 
+const originalBlobArrayBuffer = Blob.prototype.arrayBuffer
+
+function installLiveAudioContext(amplitude: () => number) {
+  const contexts: Array<{ close: () => Promise<void> }> = []
+
+  class FakeAudioContext {
+    close = vi.fn(async () => undefined)
+
+    decodeAudioData = vi.fn(async () => ({
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array([0.5, 0.5, 0.5, 0.5]),
+    }))
+
+    createMediaStreamSource = vi.fn(() => ({
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+    }))
+
+    createAnalyser = vi.fn(() => ({
+      fftSize: 0,
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+      getFloatTimeDomainData: vi.fn<(samples: Float32Array) => void>((samples) => {
+        samples.fill(amplitude())
+      }),
+      getByteTimeDomainData: vi.fn<(samples: Uint8Array) => void>((samples) => {
+        samples.fill(128 + Math.round(amplitude() * 127))
+      }),
+    }))
+
+    constructor() {
+      contexts.push(this)
+    }
+  }
+
+  Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+    value: vi.fn(async () => new ArrayBuffer(8)),
+    configurable: true,
+    writable: true,
+  })
+  vi.stubGlobal('AudioContext', FakeAudioContext)
+  return contexts
+}
+
+afterEach(() => {
+  Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+    value: originalBlobArrayBuffer,
+    configurable: true,
+    writable: true,
+  })
+})
+
 beforeEach(() => {
   getWebSpeechRecognizer().abort()
   vi.clearAllMocks()
@@ -100,7 +152,41 @@ describe('useSTT external provider lifecycle', () => {
     expect(result.current.isRecording).toBe(true)
   })
 
-  it('stays tap-to-send with the external provider even when endpointing is requested', async () => {
+  it('cancels a pending startup when stopRecording is called before getUserMedia resolves', async () => {
+    const recorder = installAudioRecorder()
+    const stopTrack = vi.fn()
+    type Stream = Awaited<ReturnType<typeof recorder.getUserMedia>>
+    let resolveStream: (stream: Stream) => void = () => undefined
+    recorder.getUserMedia.mockImplementation(() => new Promise<Stream>((resolve) => {
+      resolveStream = resolve
+    }))
+    const { result } = renderStt('external')
+
+    let startPromise: Promise<boolean> | undefined
+    act(() => {
+      startPromise = result.current.startRecording()
+    })
+
+    act(() => {
+      result.current.stopRecording()
+    })
+
+    expect(result.current.isStarting).toBe(false)
+    expect(result.current.isRecording).toBe(false)
+
+    await act(async () => {
+      resolveStream({ getTracks: () => [{ stop: stopTrack }] })
+      await startPromise
+    })
+
+    expect(recorder.instances).toHaveLength(0)
+    expect(stopTrack).toHaveBeenCalledTimes(1)
+    expect(result.current.isRecording).toBe(false)
+    expect(result.current.isStarting).toBe(false)
+    expect(result.current.isProcessing).toBe(false)
+  })
+
+  it('enables endpointing for the external provider when requested', async () => {
     installAudioRecorder()
     const { result } = renderStt('external')
     const onEndOfSpeech = vi.fn()
@@ -114,9 +200,119 @@ describe('useSTT external provider lifecycle', () => {
     })
 
     expect(started).toBe(true)
-    expect(result.current.isEndpointing).toBe(false)
+    expect(result.current.isEndpointing).toBe(true)
     expect(recognition.instances[0]?.start).not.toHaveBeenCalled()
     expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('auto-sends with the transcript after a pause with the external provider', async () => {
+    installAudioRecorder()
+    const speechStartedAt = Date.now()
+    installLiveAudioContext(() => (Date.now() - speechStartedAt < 600 ? 0.2 : 0))
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', 'hello world'), { timeout: 5000 })
+    await waitFor(() => expect(result.current.transcript).toBe('hello world'))
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1)
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('reports no-speech without transcribing after the external provider hears nothing', async () => {
+    installAudioRecorder()
+    installLiveAudioContext(() => 0)
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 200 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('no-speech', ''), { timeout: 5000 })
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+    expect(result.current.transcript).toBe('')
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('reports no-speech without transcribing during steady ambient room noise', async () => {
+    installAudioRecorder()
+    installLiveAudioContext(() => 0.02)
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 300 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('no-speech', ''), { timeout: 5000 })
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+    expect(result.current.transcript).toBe('')
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('does not report end of speech on a manual stop with the external provider', async () => {
+    const recorder = installAudioRecorder()
+    installLiveAudioContext(() => 0.2)
+    const { result } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 20000 },
+        onEndOfSpeech,
+      })
+    })
+
+    act(() => {
+      result.current.stopRecording()
+    })
+
+    await waitFor(() => expect(result.current.transcript).toBe('hello world'))
+    expect(recorder.instances[0].stop).toHaveBeenCalledTimes(1)
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('does not report end of speech on abort with the external provider', async () => {
+    installAudioRecorder()
+    installLiveAudioContext(() => 0.2)
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 20000 },
+        onEndOfSpeech,
+      })
+    })
+
+    act(() => {
+      result.current.abortRecording()
+    })
+
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
   })
 
   it('clears processing without an error when stopping a silent recording', async () => {
@@ -233,6 +429,144 @@ describe('useSTT external provider lifecycle', () => {
     expect(result.current.error).toBeNull()
     expect(result.current.state).toBe('idle')
   })
+})
+
+describe('sanitizeExternalSttTranscript', () => {
+  it('returns an empty string for empty and whitespace-only responses', () => {
+    expect(sanitizeExternalSttTranscript('')).toBe('')
+    expect(sanitizeExternalSttTranscript('   ')).toBe('')
+    expect(sanitizeExternalSttTranscript('\n\t')).toBe('')
+  })
+
+  it('drops Whisper non-speech tags', () => {
+    expect(sanitizeExternalSttTranscript('[BLANK_AUDIO]')).toBe('')
+    expect(sanitizeExternalSttTranscript('(silence)')).toBe('')
+    expect(sanitizeExternalSttTranscript('[Music]')).toBe('')
+    expect(sanitizeExternalSttTranscript('[background_noise]')).toBe('')
+    expect(sanitizeExternalSttTranscript('♪ ♪')).toBe('')
+  })
+
+  it('drops punctuation-only responses', () => {
+    expect(sanitizeExternalSttTranscript('...')).toBe('')
+    expect(sanitizeExternalSttTranscript('.')).toBe('')
+    expect(sanitizeExternalSttTranscript('??')).toBe('')
+    expect(sanitizeExternalSttTranscript('—')).toBe('')
+  })
+
+  it('preserves genuine short responses', () => {
+    expect(sanitizeExternalSttTranscript('Thank you')).toBe('Thank you')
+    expect(sanitizeExternalSttTranscript('  Yes.  ')).toBe('Yes.')
+    expect(sanitizeExternalSttTranscript('Okay')).toBe('Okay')
+    expect(sanitizeExternalSttTranscript('Bye')).toBe('Bye')
+    expect(sanitizeExternalSttTranscript('123')).toBe('123')
+  })
+
+  it('preserves text that only partly contains non-speech markers', () => {
+    expect(sanitizeExternalSttTranscript('Okay [laughter]')).toBe('Okay [laughter]')
+    expect(sanitizeExternalSttTranscript('[Music] play that song')).toBe('[Music] play that song')
+  })
+})
+
+describe('useSTT external provider transcription sanitizing', () => {
+  it('does not append or auto-submit an empty transcription in endpointed mode', async () => {
+    installAudioRecorder()
+    const speechStartedAt = Date.now()
+    installLiveAudioContext(() => (Date.now() - speechStartedAt < 600 ? 0.2 : 0))
+    const { result } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text: '' } }) },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', ''), { timeout: 5000 })
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(result.current.transcript).toBe('')
+    expect(result.current.isError).toBe(false)
+    expect(result.current.error).toBeNull()
+  })
+
+  it('does not append an empty transcription outside endpointing', async () => {
+    const recorder = installAudioRecorder()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text: '' } }) },
+    ])
+
+    await act(async () => {
+      await result.current.startRecording()
+    })
+
+    act(() => {
+      recorder.instances[0].ondataavailable?.({ data: new Blob(['audio'], { type: 'audio/webm' }) })
+      recorder.instances[0].onstop?.()
+    })
+
+    await waitFor(() => expect(result.current.isProcessing).toBe(false))
+    expect(result.current.transcript).toBe('')
+    expect(result.current.interimTranscript).toBe('')
+    expect(result.current.isError).toBe(false)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1)
+  })
+
+  it.each(['[BLANK_AUDIO]', '(silence)', '[Music]', '...'])(
+    'sanitizes the non-speech response %s in endpointed mode',
+    async (text) => {
+      installAudioRecorder()
+      const speechStartedAt = Date.now()
+      installLiveAudioContext(() => (Date.now() - speechStartedAt < 600 ? 0.2 : 0))
+      const { result } = renderStt('external', [
+        { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text } }) },
+      ])
+      const onEndOfSpeech = vi.fn()
+
+      await act(async () => {
+        await result.current.startRecording({
+          endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+          onEndOfSpeech,
+        })
+      })
+
+      await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', ''), { timeout: 5000 })
+      await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+      expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+      expect(result.current.transcript).toBe('')
+      expect(result.current.isError).toBe(false)
+    },
+  )
+
+  it.each(['Yes.', 'Thank you', '123'])(
+    'preserves the genuine short response %s in endpointed mode',
+    async (text) => {
+      installAudioRecorder()
+      const speechStartedAt = Date.now()
+      installLiveAudioContext(() => (Date.now() - speechStartedAt < 600 ? 0.2 : 0))
+      const { result } = renderStt('external', [
+        { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text } }) },
+      ])
+      const onEndOfSpeech = vi.fn()
+
+      await act(async () => {
+        await result.current.startRecording({
+          endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+          onEndOfSpeech,
+        })
+      })
+
+      await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', text), { timeout: 5000 })
+      await waitFor(() => expect(result.current.transcript).toBe(text))
+
+      expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+      expect(result.current.isError).toBe(false)
+    },
+  )
 })
 
 describe('useSTT builtin provider lifecycle', () => {

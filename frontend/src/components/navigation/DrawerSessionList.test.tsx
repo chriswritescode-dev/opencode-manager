@@ -89,17 +89,26 @@ interface RenderDrawerOptions {
   remote?: boolean
   search?: string
   isSearching?: boolean
+  extraRoutes?: FetchRoute[]
+  scrollable?: boolean
 }
 
-function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false }: RenderDrawerOptions = {}) {
+function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false, extraRoutes = [], scrollable = false }: RenderDrawerOptions = {}) {
   if (remote) useSidebarServerStore.setState({ serverId: remoteServer.id })
   const capturedPathname = { current: '' }
   const capturedSearch = { current: '' }
   const user = userEvent.setup()
 
+  const list = <DrawerSessionList search={search} isSearching={isSearching} />
   const result = renderWithProviders(
     <>
-      <DrawerSessionList search={search} isSearching={isSearching} />
+      {scrollable ? (
+        <div data-testid="drawer-scroller" style={{ overflowY: 'auto' }}>
+          {list}
+        </div>
+      ) : (
+        list
+      )}
       <LocationCatcher capturedPathname={capturedPathname} capturedSearch={capturedSearch} />
     </>,
     {
@@ -107,6 +116,7 @@ function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions,
       events: true,
       fetchRoutes: [
         ...mutationRoutes,
+        ...extraRoutes,
         ...appRoutes({
           repos: remote ? [] : [repoA, repoB],
           servers: remote ? [remoteServer] : [],
@@ -343,5 +353,38 @@ describe('DrawerSessionList', () => {
     fireEvent.pointerUp(row, { clientX: 80, clientY: 202, pointerId: 1 })
 
     expect(row.style.transform).toBe('')
+  })
+
+  it('auto-loads the next page when scrolling near the bottom instead of using a manual button', async () => {
+    const firstPage = [createSession('s-page-1', 'First page session', '/repos/a', 5000)]
+    const secondPage = createSession('s-page-2', 'Second page session', '/repos/a', 4000)
+    const pagedRoutes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: '/api/opencode/api/session',
+        respond: (request) => {
+          if (request.searchParams.get('cursor') === 'page-2') {
+            return { json: { data: [secondPage], cursor: {} } }
+          }
+          return { json: { data: firstPage, cursor: { next: 'page-2' } } }
+        },
+      },
+    ]
+    renderDrawer({ sessions: firstPage, pins: [], scrollable: true, extraRoutes: pagedRoutes })
+
+    await screen.findByText('First page session')
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Second page session')).not.toBeInTheDocument()
+
+    const scroller = screen.getByTestId('drawer-scroller')
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true })
+    Object.defineProperty(scroller, 'scrollTop', { value: 600, configurable: true })
+
+    await act(async () => {
+      fireEvent.scroll(scroller)
+    })
+
+    expect(await screen.findByText('Second page session')).toBeInTheDocument()
   })
 })

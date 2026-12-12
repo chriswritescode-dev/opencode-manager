@@ -3,7 +3,7 @@ import { TTSContext } from '@/contexts/tts-context'
 import { useSTT } from '@/hooks/useSTT'
 import { showToast } from '@/lib/toast'
 
-const FINISH_TIMEOUT_MS = 5_000
+const FINISH_TIMEOUT_MS = 30_000
 
 export function useDictation(userId = 'default') {
   const {
@@ -49,6 +49,10 @@ export function useDictation(userId = 'default') {
   }, [transcript, interimTranscript, isExternalProvider, isProcessing, isRecording, isStarting, settle])
 
   useEffect(() => {
+    if (isError && pendingRef.current) settle('')
+  }, [isError, settle])
+
+  useEffect(() => {
     if (!isError || !error) {
       lastErrorRef.current = null
       return
@@ -74,14 +78,16 @@ export function useDictation(userId = 'default') {
   const finish = useCallback((): Promise<string> => {
     return new Promise<string>((resolve) => {
       pendingRef.current = resolve
-      if (!isRecording && !isStarting) {
+      if (!isRecording && !isStarting && !isProcessing) {
         settle(textRef.current)
         return
       }
-      stopRecording()
+      if (isRecording || isStarting) {
+        stopRecording()
+      }
       timeoutRef.current = setTimeout(() => settle(textRef.current), FINISH_TIMEOUT_MS)
     })
-  }, [isRecording, isStarting, settle, stopRecording])
+  }, [isRecording, isStarting, isProcessing, settle, stopRecording])
 
   const cancel = useCallback(() => {
     settle('')

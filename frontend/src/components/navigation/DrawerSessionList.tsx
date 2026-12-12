@@ -9,6 +9,7 @@ import { DrawerArchivedList } from './DrawerArchivedList'
 import { DrawerSessionRow } from './DrawerSessionRow'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
 import { useDrawerSessions, type DrawerSessionEntry } from './useDrawerSessions'
+import { useInfiniteScrollSentinel } from './useInfiniteScrollSentinel'
 import { initialServerSwitchState, type ServerSwitchState } from './serverSwitch'
 
 const PEEK_MAX_PX = 56
@@ -122,12 +123,15 @@ export function DrawerSessionList({
     isPlaceholderData,
     isError,
     canFetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
   } = useDrawerSessions(search, { debounceMs: 250 })
   const [showArchived, setShowArchived] = useState(false)
   const [peekOffset, setPeekOffset] = useState(0)
   const gesture = useRef<PeekGesture | null>(null)
   const isSwitching = switchState.status === 'switching'
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: canFetchNextPage, onLoadMore: fetchNextPage })
 
   const projectNames = useMemo(
     () => Array.from(new Set([...pinned, ...recents].map((entry) => entry.projectName))),
@@ -215,13 +219,19 @@ export function DrawerSessionList({
               />
             ))
           )}
-          {canFetchNextPage && (
+          <div ref={sentinelRef} aria-hidden="true" className="h-1 w-full" />
+          {isFetchingNextPage && (
+            <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+              Loading more...
+            </p>
+          )}
+          {isFetchNextPageError && (
             <button
               type="button"
               onClick={fetchNextPage}
               className="mt-1 flex min-h-11 w-full items-center px-3 text-left text-xs text-muted-foreground"
             >
-              Load more
+              Retry loading more
             </button>
           )}
         </>
@@ -261,13 +271,19 @@ export function DrawerSessionList({
               ))
             )}
           </section>
-          {canFetchNextPage && (
+          <div ref={sentinelRef} aria-hidden="true" className="h-1 w-full" />
+          {isFetchingNextPage && (
+            <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+              Loading more...
+            </p>
+          )}
+          {isFetchNextPageError && (
             <button
               type="button"
               onClick={fetchNextPage}
               className="mt-1 flex min-h-11 w-full items-center px-3 text-left text-xs text-muted-foreground"
             >
-              Load more
+              Retry loading more
             </button>
           )}
           <button

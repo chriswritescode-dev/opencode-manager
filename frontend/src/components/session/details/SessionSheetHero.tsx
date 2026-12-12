@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { WandSparkles } from 'lucide-react'
+import { LoaderCircle, WandSparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMobile } from '@/hooks/useMobile'
 import { useSessionStatusForSession } from '@/stores/sessionStatusStore'
@@ -165,8 +165,12 @@ export function SessionSheetHero({
                 disabled={autoRenaming}
                 className="min-h-11"
               >
-                <WandSparkles aria-hidden="true" />
-                Auto Rename
+                {autoRenaming ? (
+                  <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <WandSparkles aria-hidden="true" />
+                )}
+                {autoRenaming ? 'Renaming…' : 'Auto Rename'}
               </Button>
             )}
           </div>

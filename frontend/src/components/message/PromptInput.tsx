@@ -22,7 +22,7 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic, ChevronDown } from 'lucide-react'
+import { X, Mic, ChevronDown, Loader2 } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -91,6 +91,7 @@ const COMMAND_TRIGGER_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/
 const FILE_FALLBACK_MATCH_TIER = 4
 const KEYBAR_HIDE_DELAY_MS = 250
 const DELIVERY_LONG_PRESS_MS = 500
+const MIN_HOLD_RECORDING_MS = 150
 const DRAFT_TRIGGER_HINT = 'Available after the first message'
 
 type KeybarKey = 'command' | 'mention' | 'bash'
@@ -201,7 +202,25 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [isDeliveryMenuOpen, setIsDeliveryMenuOpen] = useState(false)
   const [dictationPhase, setDictationPhase] = useState<DictationPhase>('idle')
   const dictationGestureRef = useRef(initialDictationGesture)
-  const { start: startDictation, finish: finishDictation, cancel: abortDictation } = useDictation()
+  const {
+    start: startDictation,
+    finish: finishDictation,
+    cancel: abortDictation,
+    isProcessing: isDictationProcessing,
+    isStarting: isDictationStarting,
+    isRecording: isDictationRecording,
+  } = useDictation()
+  const dictationRecordingStartedAtRef = useRef(0)
+
+  useEffect(() => {
+    if (isDictationRecording) {
+      if (dictationRecordingStartedAtRef.current === 0) {
+        dictationRecordingStartedAtRef.current = Date.now()
+      }
+    } else {
+      dictationRecordingStartedAtRef.current = 0
+    }
+  }, [isDictationRecording])
   const voiceRef = useRef<VoiceConversationHandle>(null)
   const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const deliveryLongPressFiredRef = useRef(false)
@@ -328,7 +347,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const isPromptSubmitPending = sendPrompt.isPending || sendShell.isPending || goalCommand.isPending
   const interruptSession = useInterruptSession()
   const { data: goalRead } = useSessionGoal(sessionLookupID ?? '', isDraft ? undefined : goalDirectory)
-  const { searchCommands, findCommand, recentNames } = useCommands({ directory })
+  const { searchCommands, findCommand, recentNames } = useCommands({ directory, isDraft })
   const recordCommand = useRecentCommandsStore((state) => state.recordCommand)
   const isExactCommandPrompt = (value: string) => {
     const commandPrompt = parseCommandPrompt(value)
@@ -515,6 +534,38 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     if (isPromptSubmitPending) return
 
+    const commandPrompt = parseCommandPrompt(prompt)
+    const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
+
+    if (matchedCommand && isBuiltinCommand(matchedCommand)) {
+      recordCommand(matchedCommand.name)
+      const parsed = parsePromptToInput(
+        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
+        attachedFiles,
+        agentNames,
+        skillIds,
+        imageAttachments,
+      )
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+
+      void executeCommand(matchedCommand, {
+        text: parsed.text,
+        files: parsed.files,
+        agents: parsed.agents,
+        skills: parsed.skills,
+      }).then((shouldClear) => {
+        if (!shouldClear) return
+        const keepAttachments = submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0
+        if (keepAttachments) {
+          completeSubmittedDraft(submitted, { keepAttachments: true })
+          showToast.info('Built-in commands do not use attachments; they were kept')
+          return
+        }
+        completeSubmittedDraft(submitted)
+      })
+      return
+    }
+
     let draftSession: SessionInfo | null = null
     if (isDraft) {
       try {
@@ -543,40 +594,29 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       return
     }
 
-    
+    if (matchedCommand) {
+      recordCommand(matchedCommand.name)
+      const parsed = parsePromptToInput(
+        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
+        attachedFiles,
+        agentNames,
+        skillIds,
+        imageAttachments,
+      )
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
-    const commandPrompt = isDraft ? null : parseCommandPrompt(prompt)
-    if (commandPrompt) {
-      const command = findCommand(commandPrompt.name)
-      
-      if (command) {
-        recordCommand(command.name)
-        const parsed = parsePromptToInput(
-          composePromptWithPastedTexts(commandPrompt.args?.trim() || '', pastedTexts),
-          attachedFiles,
-          agentNames,
-          skillIds,
-          imageAttachments,
-        )
-        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-
-        void executeCommand(command, {
-          text: parsed.text,
-          files: parsed.files,
-          agents: parsed.agents,
-          skills: parsed.skills,
-        }).then((shouldClear) => {
-          if (!shouldClear) return
-          const keepAttachments = isBuiltinCommand(command) && (submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0)
-          if (keepAttachments) {
-            completeSubmittedDraft(submitted, { keepAttachments: true })
-            showToast.info('Built-in commands do not use attachments; they were kept')
-            return
-          }
-          completeSubmittedDraft(submitted)
-        })
-        return
-      }
+      void executeCommand(matchedCommand, {
+        text: parsed.text,
+        files: parsed.files,
+        agents: parsed.agents,
+        skills: parsed.skills,
+      }, targetSessionID).then((shouldClear) => {
+        if (!shouldClear) return
+        completeSubmittedDraft(submitted)
+        setStoredAgent(targetSessionID, currentMode)
+        notifyDraftCreated(draftSession)
+      })
+      return
     }
 
     const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
@@ -818,7 +858,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!clipboardData) return
 
     const pastedPlainText = clipboardData.getData('text/plain')
-    const isCommandPrompt = !isDraft && parseCommandPrompt(prompt) !== null
+    const isCommandPrompt = parseCommandPrompt(prompt) !== null
     if (isMobile && !isBashMode && !isCommandPrompt && shouldConvertPaste(pastedPlainText)) {
       event.preventDefault()
       setPastedTexts((previous) => [...previous, pastedPlainText])
@@ -1078,11 +1118,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     const commandMatch = value.slice(0, cursorPosition).match(COMMAND_TRIGGER_PATTERN)
     
-    if (commandMatch && isDraft) {
-      showDraftHint()
-      setShowSuggestions(false)
-      setSuggestionQuery('')
-    } else if (commandMatch) {
+    if (commandMatch) {
       setSuggestionQuery(commandMatch[2])
       setShowSuggestions(true)
       setSelectedCommandIndex(0)
@@ -1139,7 +1175,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const isBashKeyEnabled = isBashMode || (prompt === '' && imageAttachments.length === 0)
 
   const handleKeybarKey = (key: KeybarKey) => {
-    if (isDraft && key !== 'mention') {
+    if (isDraft && key === 'bash') {
       showDraftHint()
       return
     }
@@ -1310,7 +1346,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     ? 'bash'
     : isMentionListOpen
       ? 'mention'
-      : !isDraft && (isCommandListOpen || isExactCommandPrompt(prompt))
+      : (isCommandListOpen || isExactCommandPrompt(prompt))
         ? 'command'
         : null
   const composerModeStyle = composerMode ? COMPOSER_MODE_STYLES[composerMode] : null
@@ -1400,11 +1436,12 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [applyDictationGesture, abortDictation])
 
   const handleDictationPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (isDictationProcessing || isDictationStarting) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     const action = applyDictationGesture({ type: 'press', x: event.clientX, y: event.clientY, at: Date.now() })
     if (action === 'start') void startDictation()
-  }, [applyDictationGesture, startDictation])
+  }, [applyDictationGesture, isDictationProcessing, isDictationStarting, startDictation])
 
   const handleDictationPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     const action = applyDictationGesture({ type: 'move', x: event.clientX, y: event.clientY })
@@ -1412,10 +1449,24 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [applyDictationGesture, abortDictation])
 
   const handleDictationPointerUp = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    const action = applyDictationGesture({ type: 'release', x: event.clientX, y: event.clientY, at: Date.now() })
-    if (action === 'send') completeDictation('send')
-    else if (action === 'cancel') abortDictation()
-  }, [applyDictationGesture, completeDictation, abortDictation])
+    const result = dictationGesture(dictationGestureRef.current, {
+      type: 'release',
+      x: event.clientX,
+      y: event.clientY,
+      at: Date.now(),
+    })
+    if (
+      result.action === 'send' &&
+      (isDictationStarting || !isDictationRecording || Date.now() - dictationRecordingStartedAtRef.current < MIN_HOLD_RECORDING_MS)
+    ) {
+      applyDictationGesture({ type: 'lock' })
+      return
+    }
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    if (result.action === 'send') completeDictation('send')
+    else if (result.action === 'cancel') abortDictation()
+  }, [applyDictationGesture, completeDictation, abortDictation, isDictationRecording, isDictationStarting])
 
   const handleDictationPointerCancel = useCallback(() => {
     applyDictationGesture({ type: 'cancel' })
@@ -1444,6 +1495,41 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const showMobileKeys = isMobile && isPromptFocused && !hasPendingPermissionForSession
   const phoneRequestDock = isMobile && currentPermission?.sessionID === sessionID ? currentPermission : null
 
+  const resyncMobileCaret = useCallback(() => {
+    const textarea = textareaRef.current
+    if (!textarea || document.activeElement !== textarea) return
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    textarea.setSelectionRange(start, end)
+    const { scrollTop } = textarea
+    textarea.scrollTop = scrollTop
+  }, [])
+
+  useEffect(() => {
+    if (!isMobile || !isPromptFocused) return undefined
+    const frame = requestAnimationFrame(resyncMobileCaret)
+    return () => cancelAnimationFrame(frame)
+  }, [isMobile, isPromptFocused, composerExpanded, resyncMobileCaret])
+
+  useEffect(() => {
+    if (!isMobile || !isPromptFocused) return undefined
+    const viewport = window.visualViewport
+    if (!viewport) return undefined
+    viewport.addEventListener('resize', resyncMobileCaret)
+    return () => viewport.removeEventListener('resize', resyncMobileCaret)
+  }, [isMobile, isPromptFocused, resyncMobileCaret])
+
+  useEffect(() => {
+    if (!isMobile || !isModelPickerOpen) return undefined
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      setIsModelPickerOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isMobile, isModelPickerOpen])
+
   const renderVoiceMic = () => (
     <button
       type="button"
@@ -1467,14 +1553,16 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       type="button"
       aria-label="Start dictation"
       title="Hold to send, tap to lock"
+      aria-busy={isDictationProcessing}
+      disabled={isDictationProcessing}
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={handleDictationPointerDown}
       onPointerMove={handleDictationPointerMove}
       onPointerUp={handleDictationPointerUp}
       onPointerCancel={handleDictationPointerCancel}
-      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30"
+      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30 disabled:opacity-60"
     >
-      <Mic className="h-6 w-6" />
+      {isDictationProcessing ? <Loader2 className="h-6 w-6 animate-spin" /> : <Mic className="h-6 w-6" />}
     </button>
   )
 
@@ -1486,7 +1574,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
           : key.id === 'mention'
             ? showMentionSuggestions
             : isBashMode
-        const isDraftLocked = isDraft && key.id !== 'mention'
+        const isDraftLocked = isDraft && key.id === 'bash'
         const isDisabled = isDraftLocked ? false : key.id === 'bash' ? !isBashKeyEnabled : isBashMode
         return (
           <button
@@ -1648,26 +1736,25 @@ return (
                 onSend={() => completeDictation('send')}
               />
             )}
-            <div
-              className={dictationLocked ? 'hidden' : 'grid items-center gap-2'}
-              style={{
-                gridTemplateAreas: composerExpanded
-                  ? '"input input input input" "plus agent model actions"'
-                  : '"plus input mic send"',
-                gridTemplateColumns: composerExpanded
-                  ? 'auto auto minmax(0,1fr) auto'
-                  : 'auto minmax(0,1fr) auto auto',
-              }}
-            >
+            <div className={dictationLocked ? 'hidden' : composerExpanded ? 'flex flex-wrap items-center gap-2' : 'flex flex-nowrap items-center gap-2'}>
               <ComposerActivityBar sessionID={sessionID} />
-              <ComposerPlusMenu
-                goalArmed={isGoalArmed}
-                goalDisabled={isGoalModeDisabled}
-                showGoal={!goalUnsupported}
-                onToggleGoal={toggleGoalArmed}
-                onFiles={(files) => files.forEach(addFileAttachment)}
-                acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
-              />
+              <div
+                className={composerExpanded
+                  ? 'order-2 flex shrink-0'
+                  : 'order-1 flex shrink-0'}
+              >
+                <ComposerPlusMenu
+                  goalArmed={isGoalArmed}
+                  goalDisabled={isGoalModeDisabled}
+                  showGoal={!goalUnsupported}
+                  onToggleGoal={toggleGoalArmed}
+                  onFiles={(files) => files.forEach(addFileAttachment)}
+                  acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
+                  onOpenChange={(open) => {
+                    if (open) setIsModelPickerOpen(false)
+                  }}
+                />
+              </div>
               <textarea
                 ref={textareaRef}
                 data-prompt-input
@@ -1689,8 +1776,9 @@ return (
                     ? "Enter bash command..."
                     : "Send a message..."
                 }
-                style={{ gridArea: 'input' }}
-                className={`w-full min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                className={`min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                  composerExpanded ? 'order-1 basis-full' : 'order-2 flex-1'
+                } ${
                   isBashMode
                     ? 'border-warning/50 bg-warning/5 focus:bg-warning/10'
                     : isDragging ? 'border-info/50 border-dashed bg-info/5' : ''
@@ -1698,14 +1786,19 @@ return (
                 rows={1}
               />
               {composerExpanded && primaryAgents.length > 1 && (
-                <Popover open={isAgentPickerOpen} onOpenChange={setIsAgentPickerOpen}>
+                <Popover
+                  open={isAgentPickerOpen}
+                  onOpenChange={(open) => {
+                    if (open) setIsModelPickerOpen(false)
+                    setIsAgentPickerOpen(open)
+                  }}
+                >
                   <PopoverTrigger asChild>
                     <button
                       type="button"
                       aria-label={`Change agent: ${composerAgentLabel}`}
                       title={`Change agent: ${composerAgentLabel}`}
-                      style={{ gridArea: 'agent' }}
-                      className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                      className="order-3 inline-flex min-h-11 max-w-[35%] shrink-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
                     >
                       <span
                         aria-hidden="true"
@@ -1735,8 +1828,7 @@ return (
                   aria-label={`Change model: ${composerModelName}`}
                   title={composerModelRef ?? composerModelName}
                   onClick={() => setIsModelPickerOpen((open) => !open)}
-                  style={{ gridArea: 'model' }}
-                  className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                  className="order-4 inline-flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
                 >
                   <span className="truncate">{composerModelName}</span>
                   {currentVariant ? (
@@ -1745,11 +1837,12 @@ return (
                 </button>
               )}
               <div
-                style={{ gridArea: 'actions' }}
-                className={composerExpanded ? 'flex items-center justify-self-end gap-2' : 'contents'}
+                className={composerExpanded
+                  ? 'order-5 ml-auto flex shrink-0 items-center gap-2'
+                  : 'order-3 flex shrink-0 items-center gap-2'}
               >
                 {showVoiceMic && !isVoiceActive && !hasPromptContent && !showStopButton && (
-                  <div style={{ gridArea: 'mic' }} className="flex items-center">
+                  <div className="flex items-center">
                     {renderDictationMic()}
                   </div>
                 )}
@@ -1760,7 +1853,6 @@ return (
                         type="button"
                         aria-label="Delivery options"
                         title="Delivery options"
-                        style={{ gridArea: 'mic' }}
                         className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20"
                       >
                         <ChevronDown className="w-4 h-4" />
@@ -1801,7 +1893,6 @@ return (
                     onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
-                    style={{ gridArea: 'send' }}
                     className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
                       hasPendingPermissionForSession
                         ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
@@ -1815,7 +1906,6 @@ return (
                 {showPhoneStop && (
                   <button
                     onClick={handleStop}
-                    style={{ gridArea: 'mic' }}
                     className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center p-1.5 px-5 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
                     title="Stop"
                   >

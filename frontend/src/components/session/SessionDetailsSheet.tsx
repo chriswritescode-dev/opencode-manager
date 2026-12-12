@@ -123,9 +123,9 @@ export function SessionDetailsSheet({
   )
 
   const body = isMobile ? (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 pb-6">
       {hero}
-      {actions && <SessionActionGrid actions={actions} isChild={isChild} />}
+      {actions && <SessionActionGrid actions={actions} isChild={isChild} onClose={handleClose} />}
       {sessionId && (
         <SessionDetailsCard
           sessionId={sessionId}

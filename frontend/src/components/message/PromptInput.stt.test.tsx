@@ -213,14 +213,13 @@ describe('PromptInput voice conversation', () => {
       })
 
       expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
-      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
 
       expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
     })
 
-    it('restores the orb position and expanded card after the drawer closes', async () => {
+    it('restores the orb position after the drawer closes', async () => {
       installPointerCapture()
       const voice = voiceHarness()
       voice.setController({ isActive: true, phase: 'listening', label: 'Listening', orbLabel: 'Send now' })
@@ -233,7 +232,6 @@ describe('PromptInput voice conversation', () => {
       })
 
       const orb = screen.getByTestId('floating-voice-orb')
-      fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
       fireEvent.pointerDown(orb, { clientX: 240, clientY: 640, pointerId: 1 })
       fireEvent.pointerMove(orb, { clientX: 300, clientY: 560, pointerId: 1 })
       fireEvent.pointerUp(orb, { clientX: 300, clientY: 560, pointerId: 1 })
@@ -241,19 +239,16 @@ describe('PromptInput voice conversation', () => {
       const left = orb.style.left
       const top = orb.style.top
       expect(left).not.toBe('')
-      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1?mobileTab=drawer'))
 
       expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
-      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
 
       const restored = screen.getByTestId('floating-voice-orb')
       expect(restored.style.left).toBe(left)
       expect(restored.style.top).toBe(top)
-      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
       expect(voice.input().sessionID).toBe('test-session')
     })
   })
@@ -390,7 +385,11 @@ describe('PromptInput phone dictation', () => {
 
     await act(async () => {
       fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 280))
+    })
+    await act(async () => {
       fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
     })
 
@@ -422,6 +421,21 @@ describe('PromptInput phone dictation', () => {
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
   })
 
+  it('locks into the scope bar when released before getUserMedia resolves', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation()
+    recorder.getUserMedia.mockImplementation(() => new Promise<never>(() => undefined))
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+  })
+
   it('cancels on a left swipe without inserting or sending', async () => {
     const { fetchFake, recorder } = await renderPhoneDictation()
 
@@ -435,6 +449,44 @@ describe('PromptInput phone dictation', () => {
     expect(screen.queryByTestId('dictation-scope-bar')).toBeNull()
     expect(promptTextarea()).toHaveValue('')
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+  })
+
+  it('marks the dictation mic busy while transcribing and ignores new starts', async () => {
+    const transcribe = deferredRoute()
+    const recorder = installAudioRecorder()
+    const { fetchFake } = await renderPromptInput({
+      mobile: true,
+      settings: { stt: externalStt },
+      transcribe: transcribe.respond,
+    })
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280))
+    })
+    await act(async () => {
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    await waitFor(() => expect(dictationMic()).toBeDisabled())
+    expect(dictationMic()).toHaveAttribute('aria-busy', 'true')
+
+    fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 2 })
+    fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 2 })
+
+    expect(recorder.getUserMedia).toHaveBeenCalledTimes(1)
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/stt/transcribe')).toBeDefined())
+    await act(async () => {
+      transcribe.resolve({ json: { text: 'dictated words' } })
+    })
+
+    await waitFor(() => expect(dictationMic()).toBeEnabled())
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+      text: 'dictated words',
+    }))
   })
 })
 

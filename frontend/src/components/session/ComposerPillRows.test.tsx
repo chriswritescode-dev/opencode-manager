@@ -49,8 +49,6 @@ function renderPillRows(overrides: Partial<ComposerPillRowsProps> = {}) {
     isSessionActive: false,
     pending: [],
     connected: true,
-    showScrollButton: false,
-    onScrollToBottom: () => {},
     ...overrides,
   }
   return renderWithProviders(<ComposerPillRows {...props} />, {
@@ -98,15 +96,6 @@ describe('ComposerPillRows', () => {
     })
 
     expect(screen.getByRole('status')).toHaveTextContent('Not connected — live updates unavailable')
-  })
-
-  it('shows the back to latest pill and scrolls on tap', async () => {
-    const onScrollToBottom = vi.fn()
-    renderPillRows({ showScrollButton: true, onScrollToBottom })
-
-    fireEvent.click(screen.getByRole('button', { name: /Back to latest/ }))
-
-    expect(onScrollToBottom).toHaveBeenCalledTimes(1)
   })
 
   it('shows the background work pill for a running subagent', async () => {

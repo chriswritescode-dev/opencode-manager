@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { Repo, Session } from '@/api/types'
@@ -49,6 +49,8 @@ export interface DrawerSessionsResult {
   isPlaceholderData: boolean
   isError: boolean
   canFetchNextPage: boolean
+  isFetchingNextPage: boolean
+  isFetchNextPageError: boolean
   fetchNextPage: () => void
 }
 
@@ -81,6 +83,8 @@ export function useDrawerSessions(
     isPlaceholderData,
     isError,
     canFetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
   } = useSessionSearch(directories, {
     allDirectories: true,
@@ -198,6 +202,9 @@ export function useDrawerSessions(
 
   const pinned = useMemo(() => rows.filter((entry) => entry.isPinned), [rows])
   const recents = useMemo(() => rows.filter((entry) => !entry.isPinned), [rows])
+  const loadMore = useCallback(() => {
+    void fetchNextPage()
+  }, [fetchNextPage])
 
   useEffect(() => {
     const visibleRows = rows.filter(
@@ -230,8 +237,8 @@ export function useDrawerSessions(
     isPlaceholderData,
     isError,
     canFetchNextPage,
-    fetchNextPage: () => {
-      void fetchNextPage()
-    },
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage: loadMore,
   }
 }
