@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { PermissionRequest } from '@opencode-manager/shared/opencode'
+import type { ScheduleRun } from '@opencode-manager/shared/types'
 import type { UnreadScheduleRun } from '@/api/schedules'
 import { installWindowSize } from '@/test/browserFakes'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
@@ -10,7 +11,7 @@ import { LocationCatcher } from '@/test/test-components'
 import type { AppRoutesSeed } from '@/test/fixtures/appRoutes'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { permissionAsked } from '@/test/fixtures/events'
-import { makeRepo, makeScheduleRunWithContext, makeSession } from '@/test/fixtures/api'
+import { makeRepo, makeScheduleRun, makeScheduleRunWithContext, makeSession } from '@/test/fixtures/api'
 import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { CatchUpOverlay } from './CatchUpOverlay'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
@@ -42,6 +43,7 @@ interface RenderOptions {
   withOverlay?: boolean
   withInbox?: boolean
   route?: string
+  runDetail?: Partial<ScheduleRun>
 }
 
 function renderCatchUp({
@@ -49,6 +51,7 @@ function renderCatchUp({
   withOverlay = true,
   withInbox = false,
   route = '/?mobileTab=catchup',
+  runDetail,
 }: RenderOptions = {}) {
   installWindowSize(375)
   const capturedSearch = { current: '' }
@@ -79,6 +82,20 @@ function renderCatchUp({
           method: 'POST',
           path: '/api/schedules/all/runs/:runId/viewed',
           respond: () => ({ json: { updated: true } }),
+        },
+        {
+          method: 'GET',
+          path: '/api/repos/:repoId/schedules/:jobId/runs/:runId',
+          respond: (_request, params) => ({
+            json: {
+              run: makeScheduleRun({
+                id: Number(params.runId),
+                repoId: Number(params.repoId),
+                jobId: Number(params.jobId),
+                ...runDetail,
+              }),
+            },
+          }),
         },
         ...appRoutes({ repos: [repo], sessions: [session], ...seed }),
       ],
@@ -291,6 +308,53 @@ describe('CatchUpOverlay', () => {
     await waitFor(() => {
       expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/11/viewed')).toBeDefined()
     })
+  })
+
+  it('renders the full markdown response preview without marking the run viewed', async () => {
+    const { fetchFake } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+      runDetail: { responseText: '## Summary\n\nAll checks passed.' },
+    })
+
+    expect(await screen.findByText('All checks passed.')).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/11/viewed')).toHaveLength(0)
+  })
+
+  it('does not mark a report viewed when dragging inside the scrollable preview', async () => {
+    const { fetchFake } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+      runDetail: { responseText: '## Summary\n\nAll checks passed.' },
+    })
+
+    const preview = await screen.findByText('All checks passed.')
+    dragCard(preview, 120)
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/11/viewed')).toHaveLength(0)
+  })
+
+  it('renders the error text for a failed run', async () => {
+    renderCatchUp({
+      seed: {
+        unreadSchedules: { runs: [{ ...unreadRun, status: 'failed' }], total: 1, failed: 1 },
+      },
+      runDetail: { status: 'failed', errorText: 'Agent exited with code 1' },
+    })
+
+    expect(await screen.findByText('Agent exited with code 1')).toBeInTheDocument()
+  })
+
+  it('opens the report run from the Open button', async () => {
+    const { user, capturedPathname, capturedSearch } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+      runDetail: { responseText: 'All checks passed.' },
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/schedules'))
+    expect(capturedSearch.current).toBe('?scheduleTab=runs&runId=11')
   })
 })
 

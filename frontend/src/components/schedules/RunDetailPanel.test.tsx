@@ -387,3 +387,31 @@ describe('RunDetailPanel open session', () => {
     expect(screen.getAllByRole('button', { name: /session|repo/i })).toHaveLength(1)
   })
 })
+
+describe('RunDetailPanel compact run action buttons', () => {
+  it('renders the open session action as an icon button that reveals its label at sm and up', async () => {
+    renderPanel({ activeRun: { ...run, sessionId: 'ses_run', worktreePath: null } })
+
+    const button = await screen.findByRole('button', { name: 'Open session' })
+
+    expect(button.getAttribute('title')).toBe('Open session')
+    expect(button.querySelector('svg')).not.toBeNull()
+    const label = button.querySelector('span')
+    expect(label?.textContent).toBe('Open session')
+    expect(label?.className).toContain('hidden')
+    expect(label?.className).toContain('sm:inline')
+  })
+
+  it('renders the cancel run action as an icon button that reveals its label at sm and up', async () => {
+    renderPanel({ activeRun: { ...run, status: 'running', sessionId: 'ses_run' } })
+
+    const button = await screen.findByRole('button', { name: 'Cancel run' })
+
+    expect(button.getAttribute('title')).toBe('Cancel run')
+    expect(button.querySelector('svg')).not.toBeNull()
+    const label = button.querySelector('span')
+    expect(label?.textContent).toBe('Cancel run')
+    expect(label?.className).toContain('hidden')
+    expect(label?.className).toContain('sm:inline')
+  })
+})

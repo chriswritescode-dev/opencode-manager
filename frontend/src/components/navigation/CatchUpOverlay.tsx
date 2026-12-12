@@ -1,17 +1,18 @@
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
-import { CheckCircle2, ChevronRight, XCircle } from 'lucide-react'
+import { CheckCircle2, ChevronRight, Loader2, XCircle } from 'lucide-react'
 import { getFormText } from '@opencode-manager/shared/notifications'
 import type { PermissionReply } from '@opencode-manager/shared/opencode'
 import type { UnreadScheduleRun } from '@/api/schedules'
 import { BottomSheet, BottomSheetContent, BottomSheetHeader } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
+import { ScheduleRunMarkdown } from '@/components/schedules/ScheduleRunMarkdown'
 import { PermissionRequestDetails } from '@/components/session/PermissionRequestDetails'
 import { useForms, usePermissions } from '@/contexts/event-context'
 import { useMobileDrawer } from '@/hooks/useMobileDrawer'
 import { useSessionPickerNavigation } from '@/hooks/useSessionPickerNavigation'
-import { useMarkScheduleRunViewed, useUnreadScheduleRuns } from '@/hooks/useSchedules'
+import { useMarkScheduleRunViewed, useScheduleRunDetail, useUnreadScheduleRuns } from '@/hooks/useSchedules'
 import { attentionKey, isSessionUnread, useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
@@ -31,10 +32,11 @@ interface SwipeableCardProps {
   kind: 'session' | 'report'
   onSwipeRight: () => void
   onSwipeLeft?: () => void
+  className?: string
   children: ReactNode
 }
 
-function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableCardProps) {
+function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, className, children }: SwipeableCardProps) {
   const gesture = useRef<SwipeGesture | null>(null)
   const offsetRef = useRef(0)
   const horizontalDragRef = useRef(false)
@@ -96,7 +98,7 @@ function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableC
         transform: offset === 0 ? undefined : `translateX(${offset}px)`,
         transition: offset === 0 ? 'transform 150ms ease-out' : undefined,
       }}
-      className="touch-pan-y rounded-2xl border border-border bg-card p-4"
+      className={cn('touch-pan-y rounded-2xl border border-border bg-card p-4', className)}
     >
       {children}
     </div>
@@ -104,6 +106,91 @@ function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableC
 }
 
 type UndoAction = { kind: 'read'; sessionId: string } | { kind: 'skip'; sessionId: string }
+
+interface CatchUpReportCardProps {
+  run: UnreadScheduleRun
+  isMarkingRead: boolean
+  onMarkRead: () => void
+  onOpen: () => void
+}
+
+function CatchUpReportCard({ run, isMarkingRead, onMarkRead, onOpen }: CatchUpReportCardProps) {
+  const { data: detail, isLoading } = useScheduleRunDetail(run)
+  const failed = run.status === 'failed'
+  const StatusIcon = failed ? XCircle : CheckCircle2
+  const responseText = detail?.responseText ?? run.responseText
+  const errorText = detail?.errorText ?? run.errorText
+  const logText = detail?.logText ?? run.logText
+
+  return (
+    <SwipeableCard kind="report" onSwipeRight={onMarkRead} className="mb-4 flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-start gap-3">
+        <StatusIcon
+          className={cn('mt-1 size-4 shrink-0', failed ? 'text-destructive' : 'text-success')}
+          aria-hidden="true"
+        />
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <span className="block truncate text-sm font-medium text-foreground">{run.jobName}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {run.repoName}
+            {' · '}
+            {formatDistanceToNow(run.finishedAt ?? run.startedAt, { addSuffix: true })}
+          </span>
+        </button>
+      </div>
+      <div
+        className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-background/60 px-3 py-2.5"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        {failed && errorText ? (
+          <>
+            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-destructive">{errorText}</pre>
+            {responseText && (
+              <div className="mt-3 border-t border-border/60 pt-3">
+                <ScheduleRunMarkdown content={responseText} />
+              </div>
+            )}
+          </>
+        ) : responseText ? (
+          <ScheduleRunMarkdown content={responseText} />
+        ) : isLoading ? (
+          <>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              Loading preview…
+            </div>
+            {run.preview && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
+                {run.preview}
+              </p>
+            )}
+          </>
+        ) : logText ? (
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-muted-foreground">{logText}</pre>
+        ) : run.preview ? (
+          <p
+            className={cn(
+              'whitespace-pre-wrap break-words text-xs leading-relaxed',
+              failed ? 'text-destructive/80' : 'text-muted-foreground',
+            )}
+          >
+            {run.preview}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">No output captured.</p>
+        )}
+      </div>
+      <div className="mt-3 flex shrink-0 gap-2">
+        <Button variant="outline" className="min-h-11 flex-1" disabled={isMarkingRead} onClick={onMarkRead}>
+          Mark read
+        </Button>
+        <Button className="min-h-11 flex-1" onClick={onOpen}>
+          Open
+        </Button>
+      </div>
+    </SwipeableCard>
+  )
+}
 
 export function CatchUpOverlay() {
   const navigate = useNavigate()
@@ -245,52 +332,14 @@ export function CatchUpOverlay() {
     }
 
     if (card.kind === 'report') {
-      const failed = card.run.status === 'failed'
-      const StatusIcon = failed ? XCircle : CheckCircle2
       return (
-        <SwipeableCard kind="report" onSwipeRight={() => markRunViewed.mutate(card.run.id)}>
-          <div className="flex items-start gap-3">
-            <StatusIcon
-              className={cn('mt-1 size-4 shrink-0', failed ? 'text-destructive' : 'text-success')}
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              onClick={() => openReport(card.run)}
-              className="min-w-0 flex-1 text-left"
-            >
-              <span className="block truncate text-sm font-medium text-foreground">{card.run.jobName}</span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {card.run.repoName}
-                {' · '}
-                {formatDistanceToNow(card.run.finishedAt ?? card.run.startedAt, { addSuffix: true })}
-              </span>
-              {card.run.preview && (
-                <span
-                  className={cn(
-                    'mt-1 block truncate text-xs',
-                    failed ? 'text-destructive/80' : 'text-muted-foreground',
-                  )}
-                >
-                  {card.run.preview}
-                </span>
-              )}
-            </button>
-          </div>
-          <div className="mt-3 flex gap-2">
-            <Button
-              variant="outline"
-              className="min-h-11 flex-1"
-              disabled={markRunViewed.isPending}
-              onClick={() => markRunViewed.mutate(card.run.id)}
-            >
-              Mark read
-            </Button>
-            <Button className="min-h-11 flex-1" onClick={() => openReport(card.run)}>
-              Open
-            </Button>
-          </div>
-        </SwipeableCard>
+        <CatchUpReportCard
+          key={card.run.id}
+          run={card.run}
+          isMarkingRead={markRunViewed.isPending}
+          onMarkRead={() => markRunViewed.mutate(card.run.id)}
+          onOpen={() => openReport(card.run)}
+        />
       )
     }
 
