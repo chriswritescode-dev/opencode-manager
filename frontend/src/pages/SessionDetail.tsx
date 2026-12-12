@@ -77,6 +77,7 @@ import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
 import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
+import { MobileSessionHeader } from "@/components/session/MobileSessionHeader";
 import { SideQuestionDialog } from "@/components/session/SideQuestionDialog";
 import { SessionMessagePickerDialog } from "@/components/session/SessionMessagePickerDialog";
 import { ChangesWalkthroughSheet, type WalkthroughSourceRequest } from "@/components/session/ChangesWalkthroughSheet";
@@ -821,6 +822,7 @@ export function SessionDetail() {
     <div
       className="h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col"
     >
+      {!isMobile && (
       <div
         data-testid="session-header-region"
         className="flex-shrink-0 overflow-hidden bg-background max-h-72 sm:max-h-80"
@@ -890,10 +892,27 @@ export function SessionDetail() {
         </Header>
         <ReconnectingBanner key={sessionId} connected={streamConnected} />
       </div>
+      )}
 
       <div className="flex flex-1 min-h-0">
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
-        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]" style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
+        {isMobile && sessionId && (
+          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30 pt-safe">
+            <MobileSessionHeader
+              sessionId={sessionId}
+              title={session?.title}
+              projectName={projectDisplayName}
+              isBusy={isSessionActive}
+              parentID={session?.parentID}
+              repoId={repoId}
+              serverId={serverId}
+              onOpenDetails={() => setSessionDetailsOpen(true)}
+              onBackToParent={handleParentSessionClick}
+            />
+            <ReconnectingBanner key={sessionId} connected={streamConnected} />
+          </div>
+        )}
+        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn("flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]", isMobile && "pt-[calc(var(--safe-area-top)_+_3.25rem)]")} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
           {isTranscriptLoading ? (
             <MessageSkeleton />
           ) : sessionDirectory ? (
