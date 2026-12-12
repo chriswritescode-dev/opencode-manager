@@ -304,6 +304,33 @@ describe('MessagePart', () => {
       expect(container.firstChild).toBeNull()
     })
 
+    it('renders the image from a tool call in simpleChatMode without the tool header or file chips', () => {
+      setupSettings({
+        simpleChatMode: true,
+        showReasoning: false,
+        expandToolCalls: false,
+        expandDiffs: true,
+      })
+
+      renderPart(
+        <MessagePart
+          part={toolPart('read', {
+            status: 'completed',
+            input: { path: '/repo/shot.png' },
+            content: [
+              { type: 'file', uri: 'data:image/png;base64,aGVsbG8=', mime: 'image/png', name: 'shot.png' },
+              { type: 'file', uri: 'file:///tmp/notes.txt', mime: 'text/plain', name: 'notes.txt' },
+            ],
+            metadata: {},
+          })}
+        />,
+      )
+
+      expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
+      expect(screen.queryByText('read')).toBeNull()
+      expect(screen.queryByText('notes.txt')).toBeNull()
+    })
+
     it('renders the subagent tool in simpleChatMode', () => {
       setupSettings({
         simpleChatMode: true,

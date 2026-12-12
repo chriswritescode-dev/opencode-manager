@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { X } from 'lucide-react'
+import { BottomSheet, BottomSheetContent, BottomSheetHeader } from '@/components/ui/bottom-sheet'
 import { useMobile } from '@/hooks/useMobile'
 import { clampDisplayText, tailLines } from '@/lib/clampDisplayText'
 import { cn } from '@/lib/utils'
@@ -29,14 +30,25 @@ export function ToolDetails({
 
   if (isMobile) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent mobileFullscreen className="flex flex-col gap-0 p-0">
-          <DialogHeader className="border-b border-border px-4 py-3">
-            <DialogTitle className="truncate pr-8 font-mono text-sm">{title}</DialogTitle>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto space-y-3 p-4">{children}</div>
-        </DialogContent>
-      </Dialog>
+      <BottomSheet
+        isOpen={open}
+        onClose={() => onOpenChange(false)}
+        heightClass="h-[90dvh]"
+        ariaLabel="Tool details"
+      >
+        <BottomSheetHeader className="flex items-center gap-2 py-2.5">
+          <h2 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-foreground">{title}</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => onOpenChange(false)}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </BottomSheetHeader>
+        <BottomSheetContent className="space-y-3 p-4">{children}</BottomSheetContent>
+      </BottomSheet>
     )
   }
 

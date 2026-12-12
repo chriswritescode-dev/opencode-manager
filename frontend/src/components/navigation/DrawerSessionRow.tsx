@@ -119,7 +119,7 @@ export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset }:
         onContextMenu={handleContextMenu}
         aria-current={isCurrent ? 'page' : undefined}
         className={cn(
-          'relative flex min-h-11 w-full items-center gap-3 bg-background px-3 text-left',
+          'relative flex min-h-11 w-full items-center gap-3 bg-background px-3 py-1.5 text-left',
           peekOffset === 0 && 'transition-transform duration-150 ease-out',
           'pointer-fine:group-hover/row:translate-x-14',
           isCurrent && 'bg-accent',
@@ -135,8 +135,13 @@ export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset }:
         >
           {tile.initials}
         </span>
-        <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm text-foreground [mask-image:linear-gradient(to_right,black_calc(100%_-_20px),transparent)]">
-          {title}
+        <span className="min-w-0 flex-1">
+          <span className="block overflow-hidden whitespace-nowrap text-sm leading-tight text-foreground [mask-image:linear-gradient(to_right,black_calc(100%_-_20px),transparent)]">
+            {title}
+          </span>
+          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
+            {entry.projectName}
+          </span>
         </span>
         {indicator === 'needs-input' && (
           <span role="img" aria-label="Needs input" className="size-2 shrink-0 rounded-full bg-warning" />

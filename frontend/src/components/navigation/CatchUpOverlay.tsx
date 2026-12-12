@@ -1,19 +1,25 @@
-import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
+import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ChevronRight, Loader2, XCircle } from 'lucide-react'
 import { getFormText } from '@opencode-manager/shared/notifications'
-import type { PermissionReply } from '@opencode-manager/shared/opencode'
+import type { PermissionReply, SessionInboxInfo } from '@opencode-manager/shared/opencode'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { listSessionMessages } from '@/api/opencode'
 import type { UnreadScheduleRun } from '@/api/schedules'
 import { BottomSheet, BottomSheetContent, BottomSheetHeader } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
+import { MessageThread } from '@/components/message/MessageThread'
 import { ScheduleRunMarkdown } from '@/components/schedules/ScheduleRunMarkdown'
 import { PermissionRequestDetails } from '@/components/session/PermissionRequestDetails'
+import { OpenCodeServerContext } from '@/contexts/opencode-server-context'
 import { useForms, usePermissions } from '@/contexts/event-context'
 import { useMobileDrawer } from '@/hooks/useMobileDrawer'
 import { useSessionPickerNavigation } from '@/hooks/useSessionPickerNavigation'
 import { useMarkScheduleRunViewed, useScheduleRunDetail, useUnreadScheduleRuns } from '@/hooks/useSchedules'
 import { attentionKey, isSessionUnread, useSessionAttentionStore } from '@/stores/sessionAttentionStore'
+import { serverScopedKey } from '@/lib/serverScope'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
 import { buildCatchUpQueue, type CatchUpCard, type CatchUpSession } from './catchUpQueue'
@@ -192,6 +198,93 @@ function CatchUpReportCard({ run, isMarkingRead, onMarkRead, onOpen }: CatchUpRe
   )
 }
 
+const CATCHUP_PREVIEW_MESSAGE_LIMIT = 20
+const EMPTY_PENDING: SessionInboxInfo[] = []
+
+interface CatchUpSessionCardProps {
+  session: CatchUpSession
+  serverId: string
+  onMarkRead: () => void
+  onKeepUnread: () => void
+  onOpen: () => void
+}
+
+function CatchUpSessionCard({ session, serverId, onMarkRead, onKeepUnread, onOpen }: CatchUpSessionCardProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const scrolledSessionRef = useRef<string | null>(null)
+  const { data, isLoading, isError } = useQuery({
+    queryKey: serverScopedKey(['opencode', 'session-preview', session.sessionId], serverId),
+    queryFn: () => listSessionMessages(session.sessionId, { limit: CATCHUP_PREVIEW_MESSAGE_LIMIT }, serverId),
+    staleTime: 30_000,
+  })
+  const messages = data?.messages ?? []
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!data || !element) return
+    if (scrolledSessionRef.current === session.sessionId) return
+    scrolledSessionRef.current = session.sessionId
+    element.scrollTop = element.scrollHeight
+  }, [data, session.sessionId])
+
+  const subtitle = session.projectName
+    ? session.activityAt > 0
+      ? `${session.projectName} · ${formatDistanceToNow(session.activityAt, { addSuffix: true })}`
+      : session.projectName
+    : 'Unread session'
+
+  return (
+    <SwipeableCard
+      kind="session"
+      onSwipeRight={onMarkRead}
+      onSwipeLeft={onKeepUnread}
+      className="mb-4 flex min-h-0 flex-1 flex-col"
+    >
+      <button type="button" onClick={onOpen} className="flex w-full shrink-0 items-start gap-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{session.title}</span>
+          <span className="mt-1 block truncate text-xs text-muted-foreground">{subtitle}</span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+      <div
+        ref={scrollRef}
+        className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-background/60 px-2 py-2"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        {isLoading ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            Loading preview…
+          </div>
+        ) : isError ? (
+          <p className="px-1 py-0.5 text-xs text-muted-foreground">Failed to load session preview.</p>
+        ) : messages.length === 0 ? (
+          <p className="px-1 py-0.5 text-xs text-muted-foreground">No messages yet.</p>
+        ) : (
+          <OpenCodeServerContext.Provider value={serverId}>
+            <MessageThread
+              sessionID={session.sessionId}
+              directory={session.directory}
+              messages={messages}
+              pending={EMPTY_PENDING}
+              readOnly
+            />
+          </OpenCodeServerContext.Provider>
+        )}
+      </div>
+      <div className="mt-3 flex shrink-0 gap-2">
+        <Button variant="outline" className="min-h-11 flex-1" onClick={onMarkRead}>
+          Mark read
+        </Button>
+        <Button variant="ghost" className="min-h-11 flex-1" onClick={onKeepUnread}>
+          Keep unread
+        </Button>
+      </div>
+    </SwipeableCard>
+  )
+}
+
 export function CatchUpOverlay() {
   const navigate = useNavigate()
   const { overlay, close } = useMobileDrawer()
@@ -227,6 +320,8 @@ export function CatchUpOverlay() {
         title: session.title,
         path: session.path,
         activityAt: session.activityAt ?? 0,
+        projectName: session.projectName,
+        directory: session.directory,
       }))
   }, [baselines, live.sessions, liveServerId, records, skipped])
 
@@ -295,6 +390,7 @@ export function CatchUpOverlay() {
             permission={card.permission}
             repoDirectory={currentDirectory}
             onOpenSession={navigateToCurrent}
+            showAlwaysScope={false}
           />
           <div className="mt-3 flex gap-2">
             <Button
@@ -344,39 +440,14 @@ export function CatchUpOverlay() {
     }
 
     return (
-      <SwipeableCard
-        kind="session"
-        onSwipeRight={() => markSessionRead(card.session.sessionId)}
-        onSwipeLeft={() => keepSessionUnread(card.session.sessionId)}
-      >
-        <button
-          type="button"
-          onClick={() => openSession(card.session)}
-          className="flex w-full items-start gap-3 text-left"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-foreground">{card.session.title}</span>
-            <span className="mt-1 block text-xs text-muted-foreground">Unread session</span>
-          </span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
-        <div className="mt-3 flex gap-2">
-          <Button
-            variant="outline"
-            className="min-h-11 flex-1"
-            onClick={() => markSessionRead(card.session.sessionId)}
-          >
-            Mark read
-          </Button>
-          <Button
-            variant="ghost"
-            className="min-h-11 flex-1"
-            onClick={() => keepSessionUnread(card.session.sessionId)}
-          >
-            Keep unread
-          </Button>
-        </div>
-      </SwipeableCard>
+      <CatchUpSessionCard
+        key={card.session.sessionId}
+        session={card.session}
+        serverId={liveServerId ?? LOCAL_OPENCODE_SERVER_ID}
+        onMarkRead={() => markSessionRead(card.session.sessionId)}
+        onKeepUnread={() => keepSessionUnread(card.session.sessionId)}
+        onOpen={() => openSession(card.session)}
+      />
     )
   }
 

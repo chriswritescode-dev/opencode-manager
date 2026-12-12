@@ -165,6 +165,8 @@ describe('DrawerSessionList', () => {
     expect(titles[0]).toContain('Alpha newest session')
     expect(titles[1]).toContain('Older beta session')
     expect(within(sessionRow('Alpha newest session')).getByText('A')).toBeInTheDocument()
+    expect(within(sessionRow('Alpha newest session')).getByText('Alpha')).toBeInTheDocument()
+    expect(within(sessionRow('Older beta session')).getByText('Beta')).toBeInTheDocument()
     expect(screen.queryByText('Child session')).not.toBeInTheDocument()
     expect(screen.queryByText('Archived session')).not.toBeInTheDocument()
     expect(screen.queryByText('Hidden session')).not.toBeInTheDocument()
@@ -189,6 +191,7 @@ describe('DrawerSessionList', () => {
 
     expect(screen.queryByRole('button', { name: /Assistant/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
+    expect(within(sessionRow('Remote session')).getByText('Remote Alpha')).toBeInTheDocument()
   })
 
   it('prefers needs-input over running and running over unread', async () => {

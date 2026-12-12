@@ -18,6 +18,19 @@ const failedTool = (id: string, name: string): SessionMessageAssistantTool => ({
 const text = (value: string): SessionMessageAssistant['content'][number] => ({ type: 'text', text: value })
 const reasoning = (value: string): SessionMessageAssistant['content'][number] => ({ type: 'reasoning', text: value })
 
+const imageReadTool = (id: string): SessionMessageAssistantTool => ({
+  type: 'tool',
+  id,
+  name: 'read',
+  state: {
+    status: 'completed',
+    input: { path: '/repo/shot.png' },
+    content: [{ type: 'file', uri: 'data:image/png;base64,aGVsbG8=', mime: 'image/png', name: 'shot.png' }],
+    metadata: {},
+  },
+  time: { created: 0, ran: 0, completed: 1 },
+})
+
 describe('groupExplorationParts', () => {
   it('collapses consecutive exploration tools and breaks runs on visible non-exploration parts', () => {
     const items = groupExplorationParts(
@@ -41,6 +54,18 @@ describe('groupExplorationParts', () => {
 
   it('lets visible reasoning split a run', () => {
     expect(groupExplorationParts([tool('a', 'read'), reasoning('thinking'), tool('b', 'read')], true)).toHaveLength(3)
+  })
+
+  it('keeps a read that returned an image out of the run so it renders inline', () => {
+    const items = groupExplorationParts(
+      [tool('a', 'read'), imageReadTool('b'), tool('c', 'read')],
+      false,
+    )
+    expect(items.map((item) => (item.type === 'exploration' ? item.parts.map((part) => part.id) : item.part.type))).toEqual([
+      ['a'],
+      'tool',
+      ['c'],
+    ])
   })
 })
 

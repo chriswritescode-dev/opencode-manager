@@ -24,6 +24,8 @@ export interface SessionAttentionLiveSession {
   title: string
   path: string
   activityAt?: number
+  projectName?: string
+  directory?: string
 }
 
 export interface SessionAttentionLiveSummary {

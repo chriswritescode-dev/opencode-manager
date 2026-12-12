@@ -84,6 +84,9 @@ describe('ComposerRequestDock', () => {
     await user.click(await screen.findByRole('button', { name: 'Always Allow' }))
 
     const confirmation = await screen.findByRole('group', { name: 'Confirm always allow' })
+    expect(
+      within(confirmation).getByText('This will always allow the following patterns for this project.'),
+    ).toBeInTheDocument()
     expect(within(confirmation).getByText('echo *')).toBeInTheDocument()
     expect(fetchFake.lastRequest('POST', replyPath)).toBeUndefined()
 
@@ -94,15 +97,27 @@ describe('ComposerRequestDock', () => {
     })
   })
 
-  it('expands the full request details on demand', async () => {
+  it('shows the request details open by default and toggles them', async () => {
     const { eventStream } = await renderPromptInput({ mobile: true })
 
     await pushPermission(eventStream, sessionPermission())
 
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Details' }))
-
+    expect(await screen.findByText('echo hello')).toBeInTheDocument()
     expect(screen.getByText('Run Command')).toBeInTheDocument()
+    const hideDetails = screen.getByRole('button', { name: 'Hide details' })
+    expect(hideDetails).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByText(/This will always allow/)).toBeNull()
+    expect(screen.queryByText('echo *')).toBeNull()
+
+    const user = userEvent.setup()
+    await user.click(hideDetails)
+
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('echo hello')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Details' }))
+
+    expect(screen.getByText('echo hello')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true')
   })
 

@@ -2,6 +2,7 @@ import { memo } from 'react'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import { TextPart } from './TextPart'
 import { ToolCallPart } from './ToolCallPart'
+import { ToolContentFiles, hasToolRenderableImages } from './ToolContentFiles'
 import { readShowArtifactCall } from '@/lib/artifactTool'
 import { useSettings } from '@/hooks/useSettings'
 import { cn } from '@/lib/utils'
@@ -45,7 +46,9 @@ export const MessagePart = memo(function MessagePart({ part, messageID, director
         </details>
       )
     case 'tool':
-      if (simpleChatMode && part.name !== 'subagent' && !readShowArtifactCall(part)) return null
+      if (simpleChatMode && part.name !== 'subagent' && !readShowArtifactCall(part)) {
+        return hasToolRenderableImages(part) ? <ToolContentFiles part={part} imagesOnly className="my-1" /> : null
+      }
       return (
         <ToolCallPart
           part={part}

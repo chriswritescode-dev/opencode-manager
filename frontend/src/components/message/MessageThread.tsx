@@ -30,6 +30,7 @@ import { readShowArtifactCall } from '@/lib/artifactTool'
 import { groupExplorationParts, type AssistantContentItem } from '@/lib/explorationGroups'
 import type { WalkthroughSource } from '@opencode-manager/shared/schemas'
 import { ExplorationGroup } from './ExplorationGroup'
+import { hasToolRenderableImages } from './ToolContentFiles'
 import { ShellPreview, ToolDetails, useToolDetailsState } from './ToolDetails'
 import { cn, formatDuration } from '@/lib/utils'
 import { getAgentStyleVars } from '@/lib/agent-colors'
@@ -76,7 +77,9 @@ function hasRenderableContent(
       return message.content.some((part) => {
         if (part.type === 'text') return part.text.trim().length > 0
         if (part.type === 'reasoning') return !simpleChatMode && showReasoning && part.text.trim().length > 0
-        if (part.type === 'tool') return !simpleChatMode || isSubagentTool(part) || isArtifactTool(part)
+        if (part.type === 'tool') {
+          return !simpleChatMode || isSubagentTool(part) || isArtifactTool(part) || hasToolRenderableImages(part)
+        }
         return false
       })
     case 'synthetic':
@@ -367,6 +370,7 @@ interface MessageRowProps {
   showReasoning: boolean
   groupToolCalls: boolean
   shellOutcomes: ReadonlyMap<string, ShellNoticeOutcome>
+  readOnly: boolean
 }
 
 const MessageRow = memo(function MessageRow({
@@ -390,14 +394,15 @@ const MessageRow = memo(function MessageRow({
   showReasoning,
   groupToolCalls,
   shellOutcomes,
+  readOnly,
 }: MessageRowProps) {
   const messageTextContent = getMessageText(message)
   const shellOutcomeFor = (part: SessionMessageAssistant['content'][number]) =>
     part.type === 'tool' ? shellOutcomes.get(backgroundShellID(part) ?? '') : undefined
   const streaming = message.type === 'assistant' && message.time.completed === undefined
   const isEditingThisMessage = editingUserMessageId === message.id
-  const canEditUserMessage = isLastUserMessage && !isSessionBusy
-  const canUndoUserMessage = isLastUserMessage && !isSessionBusy && onUndoMessage
+  const canEditUserMessage = !readOnly && isLastUserMessage && !isSessionBusy
+  const canUndoUserMessage = !readOnly && isLastUserMessage && !isSessionBusy && onUndoMessage
 
   if (message.type === 'user') {
     if (!hasRenderableContent(message, simpleChatMode, showReasoning)) return null
@@ -644,6 +649,7 @@ interface MessageThreadProps {
   onUndoMessage?: (restoredPrompt: string) => void
   model?: string
   isSessionBusy?: boolean
+  readOnly?: boolean
 }
 
 export const MessageThread = memo(function MessageThread({
@@ -659,6 +665,7 @@ export const MessageThread = memo(function MessageThread({
   onUndoMessage,
   model,
   isSessionBusy = false,
+  readOnly = false,
 }: MessageThreadProps) {
   const [editingUserMessageId, setEditingUserMessageId] = useState<string | null>(null)
   const { preferences } = useSettings()
@@ -737,6 +744,7 @@ export const MessageThread = memo(function MessageThread({
           showReasoning={showReasoning}
           groupToolCalls={groupToolCalls}
           shellOutcomes={shellOutcomes}
+          readOnly={readOnly}
         />
       ))}
       {pending.map((item) => (

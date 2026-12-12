@@ -164,6 +164,7 @@ export default defineConfig({
         "frontend/src/components/message/FileToolRender.tsx",
         "frontend/src/components/message/CodePreview.tsx",
         "frontend/src/components/message/ToolDetails.tsx",
+        "frontend/src/components/message/ToolContentFiles.tsx",
       ],
       rules: {
         "react/only-export-components": "off",

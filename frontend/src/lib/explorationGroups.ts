@@ -1,4 +1,5 @@
 import type { SessionMessageAssistant, SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
+import { hasToolRenderableImages } from '@/components/message/ToolContentFiles'
 
 type AssistantContentPart = SessionMessageAssistant['content'][number]
 
@@ -9,7 +10,11 @@ export type AssistantContentItem =
 const EXPLORATION_TOOLS = new Set(['read', 'glob', 'grep', 'webfetch', 'websearch'])
 
 function isExplorationTool(part: AssistantContentPart): part is SessionMessageAssistantTool {
-  return part.type === 'tool' && EXPLORATION_TOOLS.has(part.name.toLowerCase())
+  return (
+    part.type === 'tool' &&
+    EXPLORATION_TOOLS.has(part.name.toLowerCase()) &&
+    !hasToolRenderableImages(part)
+  )
 }
 
 function isInvisiblePart(part: AssistantContentPart, showReasoning: boolean): boolean {
