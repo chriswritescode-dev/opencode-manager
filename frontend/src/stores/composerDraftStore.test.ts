@@ -10,7 +10,7 @@ const createDraft = (prompt: string): ComposerDraft => ({
 
 describe('useComposerDraftStore', () => {
   beforeEach(() => {
-    useComposerDraftStore.setState({ drafts: {} })
+    useComposerDraftStore.setState({ drafts: {}, incoming: {} })
   })
 
   it('clears the stored draft when it still holds the submitted content', () => {
@@ -70,5 +70,19 @@ describe('useComposerDraftStore', () => {
     expect(draft.prompt).toBe('')
     expect(draft.isBashMode).toBe(false)
     expect(draft.attachedFiles).toBe(submitted.attachedFiles)
+  })
+
+  it('hands an enqueued attachment to the composer once', () => {
+    const attachment = { id: 'image-1', filename: 'annotated-image.png', mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA' }
+    useComposerDraftStore.getState().enqueueAttachment('session-1', attachment)
+
+    expect(useComposerDraftStore.getState().incoming['session-1']).toEqual([attachment])
+    expect(useComposerDraftStore.getState().takeIncoming('session-1')).toEqual([attachment])
+    expect(useComposerDraftStore.getState().incoming['session-1']).toBeUndefined()
+    expect(useComposerDraftStore.getState().takeIncoming('session-1')).toEqual([])
+  })
+
+  it('returns no attachments when none were enqueued', () => {
+    expect(useComposerDraftStore.getState().takeIncoming('session-2')).toEqual([])
   })
 })

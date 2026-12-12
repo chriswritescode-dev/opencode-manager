@@ -111,6 +111,23 @@ describe('SessionMediaSheet', () => {
     expect(screen.getByRole('tab', { name: 'Media' })).toHaveAttribute('data-state', 'active')
   })
 
+  it('opens the fullscreen viewer above the sheet and returns to it on close', async () => {
+    const user = userEvent.setup()
+    renderSheet()
+
+    await user.click(await screen.findByRole('button', { name: 'Open shot.png' }))
+
+    const viewer = await screen.findByRole('dialog', { name: 'shot.png' })
+    expect(viewer).toHaveClass('z-[300]')
+    expect(screen.getByRole('button', { name: 'Close viewer' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Session media', hidden: true })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Close viewer' }))
+
+    expect(screen.queryByRole('dialog', { name: 'shot.png' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Session media' })).toBeInTheDocument()
+  })
+
   it('toggles between grid and list on the media tab only', async () => {
     const user = userEvent.setup()
     renderSheet()

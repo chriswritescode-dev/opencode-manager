@@ -23,6 +23,7 @@ import {
   type SessionMediaItem,
   type SessionMediaKind,
 } from './sessionMediaIndex'
+import { FullscreenMediaViewer } from './FullscreenMediaViewer'
 import { useSessionMediaIndex } from './useSessionMediaIndex'
 
 type MediaTab = 'media' | 'files' | 'links'
@@ -306,7 +307,6 @@ export interface SessionMediaSheetProps {
   sessionId: string
   directory: string
   revertMessageID?: string
-  onOpenViewer?: (index: number) => void
   onOpenPath?: (path: string) => void
 }
 
@@ -316,11 +316,11 @@ export function SessionMediaSheet({
   sessionId,
   directory,
   revertMessageID,
-  onOpenViewer,
   onOpenPath,
 }: SessionMediaSheetProps) {
   const [tab, setTab] = useState<MediaTab>('media')
   const [view, setView] = useState<'grid' | 'list'>('grid')
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
   const pointerStart = useRef<{ x: number; y: number } | null>(null)
   const { index, isBackfilling, capped, backfillError, retryBackfill } = useSessionMediaIndex(
     sessionId,
@@ -352,155 +352,161 @@ export function SessionMediaSheet({
   }
 
   return (
-    <BottomSheet
-      isOpen={open}
-      onClose={onClose}
-      heightClass="h-[100dvh]"
-      ariaLabel="Session media"
-    >
-      <div className="flex items-center gap-2 px-4 pb-2">
-        <h2 className="flex-1 text-lg font-semibold text-foreground">Media</h2>
-        <Button
-          type="button"
-          size="icon-lg"
-          variant="ghost"
-          className="min-h-11 min-w-11"
-          aria-label="Close media"
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </div>
-      {isBackfilling && (
-        <div role="status" className="border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-          Loading older media
-        </div>
-      )}
-      {capped && (
-        <div role="status" className="border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-          Showing the newest media
-        </div>
-      )}
-      {backfillError && (
-        <div role="status" className="flex items-center justify-between gap-2 border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-          <span>Could not load older media</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="min-h-11"
-            onClick={retryBackfill}
-          >
-            Retry
-          </Button>
-        </div>
-      )}
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value === 'files' || value === 'links' ? value : 'media')}
-        className="flex min-h-0 flex-1 flex-col pt-2"
+    <>
+      <BottomSheet
+        isOpen={open}
+        onClose={onClose}
+        heightClass="h-[100dvh]"
+        ariaLabel="Session media"
       >
         <div className="flex items-center gap-2 px-4 pb-2">
-          <TabsList className="grid h-auto flex-1 grid-cols-3">
-            <TabsTrigger value="media" className="min-h-11">Media</TabsTrigger>
-            <TabsTrigger value="files" className="min-h-11">Files</TabsTrigger>
-            <TabsTrigger value="links" className="min-h-11">Links</TabsTrigger>
-          </TabsList>
-          {tab === 'media' && (
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="icon-lg"
-                variant={view === 'grid' ? 'secondary' : 'ghost'}
-                className="min-h-11 min-w-11"
-                aria-label="Grid view"
-                aria-pressed={view === 'grid'}
-                onClick={() => setView('grid')}
-              >
-                <LayoutGrid aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-lg"
-                variant={view === 'list' ? 'secondary' : 'ghost'}
-                className="min-h-11 min-w-11"
-                aria-label="List view"
-                aria-pressed={view === 'list'}
-                onClick={() => setView('list')}
-              >
-                <List aria-hidden="true" />
-              </Button>
-            </div>
-          )}
+          <h2 className="flex-1 text-lg font-semibold text-foreground">Media</h2>
+          <Button
+            type="button"
+            size="icon-lg"
+            variant="ghost"
+            className="min-h-11 min-w-11"
+            aria-label="Close media"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" />
+          </Button>
         </div>
-        <div
-          role="group"
-          aria-label="Media content"
-          onPointerDown={handlePointerDown}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={() => {
-            pointerStart.current = null
-          }}
-          className="min-h-0 flex-1 overflow-y-auto px-4 pb-safe"
+        {isBackfilling && (
+          <div role="status" className="border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+            Loading older media
+          </div>
+        )}
+        {capped && (
+          <div role="status" className="border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+            Showing the newest media
+          </div>
+        )}
+        {backfillError && (
+          <div role="status" className="flex items-center justify-between gap-2 border-y border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+            <span>Could not load older media</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              onClick={retryBackfill}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value === 'files' || value === 'links' ? value : 'media')}
+          className="flex min-h-0 flex-1 flex-col pt-2"
         >
-          <TabsContent value="media" className="mt-0">
-            {index.media.length === 0 ? (
-              <EmptyState label="No media yet" />
-            ) : monthGroups.map((group) => (
-              <section key={group.label} className="pb-4">
-                <h3 className="pb-2 text-xs font-medium text-muted-foreground">{group.label}</h3>
-                {view === 'grid' ? (
-                  <div className="grid grid-cols-3 gap-1">
-                    {group.items.map((item) => (
-                      <MediaGridTile
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpenViewer
-                          ? () => onOpenViewer(mediaPositions.get(item.id) ?? 0)
-                          : undefined}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {group.items.map((item) => (
-                      <MediaListRow
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpenViewer
-                          ? () => onOpenViewer(mediaPositions.get(item.id) ?? 0)
-                          : undefined}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            ))}
-          </TabsContent>
-          <TabsContent value="files" className="mt-0">
-            {index.files.length === 0 ? (
-              <EmptyState label="No files yet" />
-            ) : (
-              <div className="flex flex-col gap-2">
-                {index.files.map((item) => (
-                  <FileRow key={item.id} item={item} onOpenPath={onOpenPath} />
-                ))}
+          <div className="flex items-center gap-2 px-4 pb-2">
+            <TabsList className="grid h-auto flex-1 grid-cols-3">
+              <TabsTrigger value="media" className="min-h-11">Media</TabsTrigger>
+              <TabsTrigger value="files" className="min-h-11">Files</TabsTrigger>
+              <TabsTrigger value="links" className="min-h-11">Links</TabsTrigger>
+            </TabsList>
+            {tab === 'media' && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  variant={view === 'grid' ? 'secondary' : 'ghost'}
+                  className="min-h-11 min-w-11"
+                  aria-label="Grid view"
+                  aria-pressed={view === 'grid'}
+                  onClick={() => setView('grid')}
+                >
+                  <LayoutGrid aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  variant={view === 'list' ? 'secondary' : 'ghost'}
+                  className="min-h-11 min-w-11"
+                  aria-label="List view"
+                  aria-pressed={view === 'list'}
+                  onClick={() => setView('list')}
+                >
+                  <List aria-hidden="true" />
+                </Button>
               </div>
             )}
-          </TabsContent>
-          <TabsContent value="links" className="mt-0">
-            {index.links.length === 0 ? (
-              <EmptyState label="No links yet" />
-            ) : (
-              <div className="flex flex-col gap-2">
-                {index.links.map((item) => (
-                  <LinkRow key={item.id} item={item} />
-                ))}
-              </div>
-            )}
-          </TabsContent>
-        </div>
-      </Tabs>
-    </BottomSheet>
+          </div>
+          <div
+            role="group"
+            aria-label="Media content"
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={() => {
+              pointerStart.current = null
+            }}
+            className="min-h-0 flex-1 overflow-y-auto px-4 pb-safe"
+          >
+            <TabsContent value="media" className="mt-0">
+              {index.media.length === 0 ? (
+                <EmptyState label="No media yet" />
+              ) : monthGroups.map((group) => (
+                <section key={group.label} className="pb-4">
+                  <h3 className="pb-2 text-xs font-medium text-muted-foreground">{group.label}</h3>
+                  {view === 'grid' ? (
+                    <div className="grid grid-cols-3 gap-1">
+                      {group.items.map((item) => (
+                        <MediaGridTile
+                          key={item.id}
+                          item={item}
+                          onOpen={() => setViewerIndex(mediaPositions.get(item.id) ?? 0)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {group.items.map((item) => (
+                        <MediaListRow
+                          key={item.id}
+                          item={item}
+                          onOpen={() => setViewerIndex(mediaPositions.get(item.id) ?? 0)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </TabsContent>
+            <TabsContent value="files" className="mt-0">
+              {index.files.length === 0 ? (
+                <EmptyState label="No files yet" />
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {index.files.map((item) => (
+                    <FileRow key={item.id} item={item} onOpenPath={onOpenPath} />
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+            <TabsContent value="links" className="mt-0">
+              {index.links.length === 0 ? (
+                <EmptyState label="No links yet" />
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {index.links.map((item) => (
+                    <LinkRow key={item.id} item={item} />
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+          </div>
+        </Tabs>
+      </BottomSheet>
+      <FullscreenMediaViewer
+        open={viewerIndex !== null}
+        items={index.media}
+        initialIndex={viewerIndex ?? 0}
+        sessionId={sessionId}
+        onClose={() => setViewerIndex(null)}
+        onAddedToPrompt={onClose}
+      />
+    </>
   )
 }

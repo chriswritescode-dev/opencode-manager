@@ -214,6 +214,15 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const saveDraft = useComposerDraftStore((state) => state.saveDraft)
   const clearDraft = useComposerDraftStore((state) => state.clearDraft)
   const clearDraftIfUnchanged = useComposerDraftStore((state) => state.clearDraftIfUnchanged)
+  const incomingAttachments = useComposerDraftStore((state) => state.incoming[sessionID])
+  const takeIncoming = useComposerDraftStore((state) => state.takeIncoming)
+
+  useEffect(() => {
+    if (!incomingAttachments || incomingAttachments.length === 0) return
+    const attachments = takeIncoming(sessionID)
+    if (attachments.length === 0) return
+    setImageAttachments((previous) => [...previous, ...attachments])
+  }, [incomingAttachments, sessionID, takeIncoming])
 
   useEffect(() => {
     if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0) {

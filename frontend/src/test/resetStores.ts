@@ -11,7 +11,7 @@ import { useUIState } from '@/stores/uiStateStore'
 import { useUserBash } from '@/stores/userBashStore'
 
 export function resetTestStores(): void {
-  useComposerDraftStore.setState({ drafts: {} })
+  useComposerDraftStore.setState({ drafts: {}, incoming: {} })
   useModelStore.setState({ newSessionPicks: {}, sessionPicks: {}, activeAgent: null })
   useRecentCommandsStore.setState({ names: [] })
   useSendErrorStore.setState({ errors: {} })

@@ -237,4 +237,21 @@ describe('PromptInput new-session draft', () => {
     fireEvent.blur(promptTextarea())
     await waitFor(() => expect(onFocusChange).toHaveBeenLastCalledWith(false))
   })
+
+  it('shows an externally enqueued attachment once and clears the queue', async () => {
+    await renderPromptInput({ sessionID: 'session-a' })
+
+    act(() => {
+      useComposerDraftStore.getState().enqueueAttachment('session-a', {
+        id: 'annotated-1',
+        filename: 'annotated-image.png',
+        mime: 'image/png',
+        dataUrl: 'data:image/png;base64,AAAA',
+      })
+    })
+
+    expect(await screen.findByText('annotated-image.png')).toBeInTheDocument()
+    expect(screen.getAllByText('annotated-image.png')).toHaveLength(1)
+    expect(useComposerDraftStore.getState().incoming['session-a']).toBeUndefined()
+  })
 })

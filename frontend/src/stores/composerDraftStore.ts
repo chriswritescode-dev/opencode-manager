@@ -14,10 +14,13 @@ export interface ComposerDraftClearOptions {
 
 interface ComposerDraftStore {
   drafts: Record<string, ComposerDraft>
+  incoming: Record<string, ImageAttachment[]>
   getDraft: (sessionID: string) => ComposerDraft
   saveDraft: (sessionID: string, draft: ComposerDraft) => void
   clearDraft: (sessionID: string) => void
   clearDraftIfUnchanged: (sessionID: string, submitted: ComposerDraft, options?: ComposerDraftClearOptions) => void
+  enqueueAttachment: (sessionID: string, attachment: ImageAttachment) => void
+  takeIncoming: (sessionID: string) => ImageAttachment[]
 }
 
 const matchesSubmittedDraft = (draft: ComposerDraft, submitted: ComposerDraft): boolean =>
@@ -34,6 +37,7 @@ const createEmptyDraft = (): ComposerDraft => ({
 
 export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
   drafts: {},
+  incoming: {},
   getDraft: (sessionID) => get().drafts[sessionID] ?? createEmptyDraft(),
   saveDraft: (sessionID, draft) => {
     set((state) => ({ drafts: { ...state.drafts, [sessionID]: draft } }))
@@ -67,5 +71,23 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
       delete drafts[sessionID]
       return { drafts }
     })
+  },
+  enqueueAttachment: (sessionID, attachment) => {
+    set((state) => ({
+      incoming: {
+        ...state.incoming,
+        [sessionID]: [...(state.incoming[sessionID] ?? []), attachment],
+      },
+    }))
+  },
+  takeIncoming: (sessionID) => {
+    const attachments = get().incoming[sessionID]
+    if (!attachments || attachments.length === 0) return []
+    set((state) => {
+      const incoming = { ...state.incoming }
+      delete incoming[sessionID]
+      return { incoming }
+    })
+    return attachments
   },
 }))
