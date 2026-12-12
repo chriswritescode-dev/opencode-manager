@@ -74,6 +74,11 @@ import { PreviewPanel } from "@/components/preview/PreviewPanel";
 import { SessionSendErrorBanner } from "@/components/session/SessionSendErrorBanner";
 import { ReconnectingBanner } from "@/components/session/ReconnectingBanner";
 import { SessionDetailsSheet } from "@/components/session/SessionDetailsSheet";
+import { SessionWorkspaceTools } from "@/components/session/details/SessionWorkspaceTools";
+import { MultiRunSheet } from "@/components/repo/MultiRunSheet";
+import { RemoteMultiRun } from "@/components/repo/RemoteMultiRunButton";
+import { RepoSecretsDialog } from "@/components/secrets/RepoSecretsDialog";
+import { ServerSchedulesDialog } from "@/components/schedules/ServerSchedulesDialog";
 import { BackgroundWorkBar } from "@/components/session/BackgroundWorkBar";
 import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
@@ -151,6 +156,9 @@ export function SessionDetail() {
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions');
   const [walkthroughOpen, setWalkthroughOpen] = useDialogParam('walkthrough');
   const [, setMediaOpen] = useDialogParam('media');
+  const [multiRunsOpen, setMultiRunsOpen] = useDialogParam('multiRuns');
+  const [secretsOpen, setSecretsOpen] = useDialogParam('secrets');
+  const [serverSchedulesOpen, setServerSchedulesOpen] = useDialogParam('serverSchedules');
   const [requestedWalkthroughSource, setRequestedWalkthroughSource] = useState<WalkthroughSourceRequest | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>();
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -1147,6 +1155,7 @@ export function SessionDetail() {
         sessionId={sessionId}
         actions={sessionActions}
         isChild={Boolean(session?.parentID)}
+        toolsSlot={<SessionWorkspaceTools onClose={() => setSessionDetailsOpen(false)} />}
         onOpenModelPicker={handleOpenModelDialog}
         onDeleted={() => navigate('/')}
       />
@@ -1265,6 +1274,38 @@ export function SessionDetail() {
           onOpenChange={setResetPermissionsOpen}
           repoId={repoId}
         />
+      )}
+
+      {isMobile && (
+        <>
+          {isRemoteServer
+            ? sessionDirectory && (
+              <RemoteMultiRun
+                serverId={serverId}
+                directory={sessionDirectory}
+                open={multiRunsOpen}
+                onOpenChange={setMultiRunsOpen}
+              />
+            )
+            : (
+              <MultiRunSheet
+                target={{ kind: 'repo', repoId }}
+                directory={sessionDirectory}
+                open={multiRunsOpen}
+                onOpenChange={setMultiRunsOpen}
+              />
+            )}
+          {!isRemoteServer && (
+            <RepoSecretsDialog open={secretsOpen} onOpenChange={setSecretsOpen} repoId={repoId} />
+          )}
+          {isRemoteServer && sessionDirectory && (
+            <ServerSchedulesDialog
+              open={serverSchedulesOpen}
+              onOpenChange={setServerSchedulesOpen}
+              target={{ serverId, directory: sessionDirectory }}
+            />
+          )}
+        </>
       )}
     </div>
   );

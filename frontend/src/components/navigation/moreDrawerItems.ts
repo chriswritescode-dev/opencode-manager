@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound } from 'lucide-react'
+import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound, Layers } from 'lucide-react'
 import { ASSISTANT_REPO_ID } from '@opencode-manager/shared/utils'
 import { getAssistantPath, isAssistantPath } from '@/lib/navigation'
 
@@ -11,6 +11,7 @@ export interface NavItem {
   dialog?: string
   panelTool?: string
   danger?: boolean
+  surface?: 'mobile'
 }
 
 export interface NavPrimaryCta {
@@ -67,9 +68,31 @@ export function isManagerOnlyNavItem(item: NavItem): boolean {
   return MANAGER_ONLY_ITEM_KEYS.has(item.key)
 }
 
+function buildMobileSessionItems(pathname: string): NavItem[] {
+  const sessionDetailMatch = SESSION_DETAIL_PATH.exec(pathname)
+  if (sessionDetailMatch) {
+    if (sessionDetailMatch[1] === String(ASSISTANT_REPO_ID)) return []
+    return [
+      { key: 'multi-runs', label: 'Multi-Runs', icon: Layers, dialog: 'multiRuns', surface: 'mobile' },
+      { key: 'secrets', label: 'Secrets & Variables', icon: KeyRound, dialog: 'secrets', surface: 'mobile' },
+    ]
+  }
+  if (SERVER_SESSION_DETAIL_PATH.test(pathname)) {
+    return [
+      { key: 'multi-runs', label: 'Multi-Runs', icon: Layers, dialog: 'multiRuns', surface: 'mobile' },
+      { key: 'server-schedules', label: 'Schedules', icon: CalendarClock, dialog: 'serverSchedules', surface: 'mobile' },
+    ]
+  }
+  return []
+}
+
 export function buildToolItems(pathname: string): NavItem[] {
   const routeItems = buildNavModel(pathname).items.filter((item) => !NON_TOOL_ITEM_KEYS.has(item.key))
-  return [{ key: 'sessions', label: 'Sessions', icon: List, panelTool: 'sessions' }, ...routeItems]
+  return [
+    { key: 'sessions', label: 'Sessions', icon: List, panelTool: 'sessions' },
+    ...routeItems,
+    ...buildMobileSessionItems(pathname),
+  ]
 }
 
 export function toolKeyOf(item: NavItem): string | null {

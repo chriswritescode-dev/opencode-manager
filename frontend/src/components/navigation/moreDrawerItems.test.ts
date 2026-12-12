@@ -24,6 +24,8 @@ describe('buildToolItems', () => {
       'walkthrough',
       'actions',
       'preview',
+      'multi-runs',
+      'secrets',
     ])
   })
 
@@ -34,6 +36,8 @@ describe('buildToolItems', () => {
       'skills',
       'source-control',
       'terminal',
+      'multi-runs',
+      'server-schedules',
     ])
   })
 
@@ -49,6 +53,37 @@ describe('buildToolItems', () => {
 
   it('returns the home route tools', () => {
     expect(buildToolItems('/').map((item) => item.key)).toEqual(['sessions', 'all-schedules', 'files'])
+  })
+
+  it('marks the local session mobile tools with their dialog and surface', () => {
+    const items = buildToolItems('/repos/42/sessions/abc')
+    const multiRuns = items.find((item) => item.key === 'multi-runs')
+    const secrets = items.find((item) => item.key === 'secrets')
+
+    expect(multiRuns?.dialog).toBe('multiRuns')
+    expect(multiRuns?.surface).toBe('mobile')
+    expect(secrets?.dialog).toBe('secrets')
+    expect(secrets?.surface).toBe('mobile')
+    expect(secrets?.label).toBe('Secrets & Variables')
+  })
+
+  it('marks the linked-server session mobile tools with their dialog and surface', () => {
+    const items = buildToolItems('/servers/srv_kitchen/sessions/abc')
+    const multiRuns = items.find((item) => item.key === 'multi-runs')
+    const schedules = items.find((item) => item.key === 'server-schedules')
+
+    expect(multiRuns?.dialog).toBe('multiRuns')
+    expect(multiRuns?.surface).toBe('mobile')
+    expect(schedules?.dialog).toBe('serverSchedules')
+    expect(schedules?.surface).toBe('mobile')
+  })
+
+  it('does not add mobile session tools to the assistant session', () => {
+    expect(buildToolItems('/repos/0/sessions/abc').map((item) => item.key)).not.toContain('multi-runs')
+  })
+
+  it('does not add mobile session tools to project routes', () => {
+    expect(buildToolItems('/repos/42').map((item) => item.key)).not.toContain('multi-runs')
   })
 
   it.each(['/repos/42', '/assistant'])('opens schedules in the panel on %s', (path) => {

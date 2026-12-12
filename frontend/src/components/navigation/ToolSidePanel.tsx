@@ -312,6 +312,7 @@ export function ToolSidePanel({
   const terminalWorkspaceTarget: TerminalTarget | undefined =
     terminalTarget ?? (repoId === undefined ? undefined : { kind: 'repo', repoId })
   for (const item of buildToolItems(location.pathname)) {
+    if (item.surface === 'mobile') continue
     if (isRemoteRoute && !REMOTE_TOOL_KEYS.has(item.key)) continue
     const tool = toolKeyOf(item)
     if (isPanelTool(tool)) panelTools.push({ item, tool })
