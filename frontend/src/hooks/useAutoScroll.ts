@@ -3,7 +3,7 @@ import type { SessionMessageInfo } from '@opencode-manager/shared/opencode'
 
 const SCROLL_LOCK_MS = 300
 const BOTTOM_THRESHOLD_PX = 48
-const SHOW_SCROLL_BUTTON_THRESHOLD_PX = 120
+export const SHOW_SCROLL_BUTTON_THRESHOLD_PX = 120
 const SCROLL_TO_BOTTOM_FRAME_COUNT = 2
 const MIN_SCROLL_UP_DISENGAGE_PX = 12
 
@@ -18,13 +18,11 @@ function isScrollableContainer(container: HTMLElement): boolean {
 function hasScrollableAncestorForScrollUp(target: EventTarget | null, boundary: HTMLElement): boolean {
   let node = target instanceof HTMLElement ? target : null
   while (node && node !== boundary) {
-    const { overflowY } = window.getComputedStyle(node)
-    if (
-      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay')
-      && node.scrollHeight > node.clientHeight + 1
-      && node.scrollTop > 0
-    ) {
-      return true
+    if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight + 1) {
+      const { overflowY } = window.getComputedStyle(node)
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return true
+      }
     }
     node = node.parentElement
   }
@@ -84,9 +82,9 @@ export function useAutoScroll({
   const isScrollButtonVisibleRef = useRef(false)
   const lastScrollTopRef = useRef(0)
   const lastDistanceFromBottomRef = useRef(0)
-  const isProgrammaticScrollRef = useRef(false)
   const explicitJumpRequestIdRef = useRef(0)
   const pendingFollowRef = useRef(false)
+  const lastContainerClickAtRef = useRef(0)
   const isContentReadyRef = useRef(isContentReady)
 
   onScrollStateChangeRef.current = onScrollStateChange
@@ -110,11 +108,9 @@ export function useAutoScroll({
   }, [])
 
   const applyScrollToBottom = useCallback((element: HTMLDivElement) => {
-    isProgrammaticScrollRef.current = true
     element.scrollTop = element.scrollHeight
     lastScrollTopRef.current = element.scrollTop
     lastDistanceFromBottomRef.current = getDistanceFromBottom(element)
-    isProgrammaticScrollRef.current = false
   }, [])
 
   const scheduleScrollToBottom = useCallback((explicitJump: boolean) => {
@@ -124,6 +120,7 @@ export function useAutoScroll({
     pendingFollowRef.current = false
     isScrollButtonVisibleRef.current = false
     if (explicitJump) {
+      lastContainerClickAtRef.current = 0
       pointerStartXRef.current = null
       pointerStartYRef.current = null
       pointerActiveRef.current = false
@@ -215,6 +212,7 @@ export function useAutoScroll({
     touchStartYRef.current = null
     touchActiveRef.current = false
     pendingFollowRef.current = false
+    lastContainerClickAtRef.current = 0
     lastScrollTopRef.current = 0
     lastDistanceFromBottomRef.current = 0
     scrollRequestIdRef.current += 1
@@ -332,7 +330,7 @@ export function useAutoScroll({
       lastScrollTopRef.current = scrollTop
       lastDistanceFromBottomRef.current = distanceFromBottom
 
-      if (isProgrammaticScrollRef.current || !hasInitialScrolledRef.current) return
+      if (!hasInitialScrolledRef.current) return
 
       const movedUp = scrollTop < prevScrollTop && distanceFromBottom > prevDistanceFromBottom
       const movedDown = scrollTop > prevScrollTop || distanceFromBottom < prevDistanceFromBottom
@@ -377,14 +375,25 @@ export function useAutoScroll({
       }
     }
 
+    const handleContainerClick = () => {
+      lastContainerClickAtRef.current = Date.now()
+    }
+
     let resizeObserver: ResizeObserver | undefined
     let mutationObserver: MutationObserver | undefined
     if (typeof ResizeObserver !== 'undefined') {
       let observedChild: Element | null = null
-      const handleResize = () => {
+      const handleResize: ResizeObserverCallback = (entries) => {
         if (!isContentReadyRef.current || !hasInitialScrolledRef.current) return
         if (userDisengagedRef.current) {
           reconcileAfterLayoutChange()
+          return
+        }
+        const containerResized = entries.some((entry) => entry.target === container)
+        const clickedInsideRecently = Date.now() - lastContainerClickAtRef.current < SCROLL_LOCK_MS
+        if (!containerResized && (pointerActiveRef.current || clickedInsideRecently)) {
+          lastScrollTopRef.current = container.scrollTop
+          lastDistanceFromBottomRef.current = getDistanceFromBottom(container)
           return
         }
         if (getDistanceFromBottom(container) > 1) {
@@ -414,6 +423,7 @@ export function useAutoScroll({
       }
     }
 
+    container.addEventListener('click', handleContainerClick, { passive: true })
     container.addEventListener('pointerdown', handlePointerDown, { passive: true })
     container.addEventListener('pointermove', handlePointerMove, { passive: true })
     window.addEventListener('pointerup', handlePointerEnd)
@@ -431,6 +441,7 @@ export function useAutoScroll({
     return () => {
       resizeObserver?.disconnect()
       mutationObserver?.disconnect()
+      container.removeEventListener('click', handleContainerClick)
       container.removeEventListener('pointerdown', handlePointerDown)
       container.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerEnd)

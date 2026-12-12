@@ -1104,4 +1104,62 @@ describe('useAutoScroll', () => {
     observer.reportHeight(400)
     expect(onScrollStateChange).toHaveBeenCalledWith(false)
   })
+
+  it('does not jump to the bottom when a click inside the transcript expands child content', async () => {
+    const callbacks = new Map<Element, { callback: ResizeObserverCallback, observer: ResizeObserver }>()
+    class TargetedResizeObserver implements ResizeObserver {
+      private readonly callback: ResizeObserverCallback
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+
+      observe(element: Element) {
+        callbacks.set(element, { callback: this.callback, observer: this })
+      }
+
+      unobserve(element: Element) {
+        callbacks.delete(element)
+      }
+
+      disconnect() {
+        callbacks.clear()
+      }
+    }
+    vi.stubGlobal('ResizeObserver', TargetedResizeObserver)
+
+    const messages = [createMessage('1', 'user')]
+    const { containerHarness } = setupHook(messages)
+    const content = document.createElement('div')
+    containerHarness.div.appendChild(content)
+
+    await act(async () => {
+      await Promise.resolve()
+      vi.advanceTimersByTime(100)
+    })
+    expect(containerHarness.getScrollTop()).toBe(400)
+
+    const childObserver = callbacks.get(content)
+    expect(childObserver).toBeDefined()
+
+    act(() => {
+      content.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0, bubbles: true }))
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', button: 0, bubbles: true }))
+      content.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      containerHarness.setScrollHeight(1200)
+      if (childObserver) {
+        const entry: ResizeObserverEntry = {
+          target: content,
+          contentRect: content.getBoundingClientRect(),
+          borderBoxSize: [{ blockSize: 1200, inlineSize: 0 }],
+          contentBoxSize: [{ blockSize: 1200, inlineSize: 0 }],
+          devicePixelContentBoxSize: [{ blockSize: 1200, inlineSize: 0 }],
+        }
+        childObserver.callback([entry], childObserver.observer)
+      }
+      vi.advanceTimersByTime(100)
+    })
+
+    expect(containerHarness.getScrollTop()).toBe(400)
+  })
 })
