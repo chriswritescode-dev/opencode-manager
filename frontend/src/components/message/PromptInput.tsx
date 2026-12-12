@@ -1444,6 +1444,41 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const showMobileKeys = isMobile && isPromptFocused && !hasPendingPermissionForSession
   const phoneRequestDock = isMobile && currentPermission?.sessionID === sessionID ? currentPermission : null
 
+  const resyncMobileCaret = useCallback(() => {
+    const textarea = textareaRef.current
+    if (!textarea || document.activeElement !== textarea) return
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    textarea.setSelectionRange(start, end)
+    const { scrollTop } = textarea
+    textarea.scrollTop = scrollTop
+  }, [])
+
+  useEffect(() => {
+    if (!isMobile || !isPromptFocused) return undefined
+    const frame = requestAnimationFrame(resyncMobileCaret)
+    return () => cancelAnimationFrame(frame)
+  }, [isMobile, isPromptFocused, composerExpanded, resyncMobileCaret])
+
+  useEffect(() => {
+    if (!isMobile || !isPromptFocused) return undefined
+    const viewport = window.visualViewport
+    if (!viewport) return undefined
+    viewport.addEventListener('resize', resyncMobileCaret)
+    return () => viewport.removeEventListener('resize', resyncMobileCaret)
+  }, [isMobile, isPromptFocused, resyncMobileCaret])
+
+  useEffect(() => {
+    if (!isMobile || !isModelPickerOpen) return undefined
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      setIsModelPickerOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isMobile, isModelPickerOpen])
+
   const renderVoiceMic = () => (
     <button
       type="button"
@@ -1648,26 +1683,25 @@ return (
                 onSend={() => completeDictation('send')}
               />
             )}
-            <div
-              className={dictationLocked ? 'hidden' : 'grid items-center gap-2'}
-              style={{
-                gridTemplateAreas: composerExpanded
-                  ? '"input input input input" "plus agent model actions"'
-                  : '"plus input mic send"',
-                gridTemplateColumns: composerExpanded
-                  ? 'auto auto minmax(0,1fr) auto'
-                  : 'auto minmax(0,1fr) auto auto',
-              }}
-            >
+            <div className={dictationLocked ? 'hidden' : composerExpanded ? 'flex flex-wrap items-center gap-2' : 'flex flex-nowrap items-center gap-2'}>
               <ComposerActivityBar sessionID={sessionID} />
-              <ComposerPlusMenu
-                goalArmed={isGoalArmed}
-                goalDisabled={isGoalModeDisabled}
-                showGoal={!goalUnsupported}
-                onToggleGoal={toggleGoalArmed}
-                onFiles={(files) => files.forEach(addFileAttachment)}
-                acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
-              />
+              <div
+                className={composerExpanded
+                  ? 'order-2 flex shrink-0'
+                  : 'order-1 flex shrink-0'}
+              >
+                <ComposerPlusMenu
+                  goalArmed={isGoalArmed}
+                  goalDisabled={isGoalModeDisabled}
+                  showGoal={!goalUnsupported}
+                  onToggleGoal={toggleGoalArmed}
+                  onFiles={(files) => files.forEach(addFileAttachment)}
+                  acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
+                  onOpenChange={(open) => {
+                    if (open) setIsModelPickerOpen(false)
+                  }}
+                />
+              </div>
               <textarea
                 ref={textareaRef}
                 data-prompt-input
@@ -1689,8 +1723,9 @@ return (
                     ? "Enter bash command..."
                     : "Send a message..."
                 }
-                style={{ gridArea: 'input' }}
-                className={`w-full min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                className={`min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                  composerExpanded ? 'order-1 basis-full' : 'order-2 flex-1'
+                } ${
                   isBashMode
                     ? 'border-warning/50 bg-warning/5 focus:bg-warning/10'
                     : isDragging ? 'border-info/50 border-dashed bg-info/5' : ''
@@ -1698,14 +1733,19 @@ return (
                 rows={1}
               />
               {composerExpanded && primaryAgents.length > 1 && (
-                <Popover open={isAgentPickerOpen} onOpenChange={setIsAgentPickerOpen}>
+                <Popover
+                  open={isAgentPickerOpen}
+                  onOpenChange={(open) => {
+                    if (open) setIsModelPickerOpen(false)
+                    setIsAgentPickerOpen(open)
+                  }}
+                >
                   <PopoverTrigger asChild>
                     <button
                       type="button"
                       aria-label={`Change agent: ${composerAgentLabel}`}
                       title={`Change agent: ${composerAgentLabel}`}
-                      style={{ gridArea: 'agent' }}
-                      className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                      className="order-3 inline-flex min-h-11 max-w-[35%] shrink-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
                     >
                       <span
                         aria-hidden="true"
@@ -1735,8 +1775,7 @@ return (
                   aria-label={`Change model: ${composerModelName}`}
                   title={composerModelRef ?? composerModelName}
                   onClick={() => setIsModelPickerOpen((open) => !open)}
-                  style={{ gridArea: 'model' }}
-                  className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                  className="order-4 inline-flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
                 >
                   <span className="truncate">{composerModelName}</span>
                   {currentVariant ? (
@@ -1745,11 +1784,12 @@ return (
                 </button>
               )}
               <div
-                style={{ gridArea: 'actions' }}
-                className={composerExpanded ? 'flex items-center justify-self-end gap-2' : 'contents'}
+                className={composerExpanded
+                  ? 'order-5 ml-auto flex shrink-0 items-center gap-2'
+                  : 'order-3 flex shrink-0 items-center gap-2'}
               >
                 {showVoiceMic && !isVoiceActive && !hasPromptContent && !showStopButton && (
-                  <div style={{ gridArea: 'mic' }} className="flex items-center">
+                  <div className="flex items-center">
                     {renderDictationMic()}
                   </div>
                 )}
@@ -1760,7 +1800,6 @@ return (
                         type="button"
                         aria-label="Delivery options"
                         title="Delivery options"
-                        style={{ gridArea: 'mic' }}
                         className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20"
                       >
                         <ChevronDown className="w-4 h-4" />
@@ -1801,7 +1840,6 @@ return (
                     onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
-                    style={{ gridArea: 'send' }}
                     className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
                       hasPendingPermissionForSession
                         ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
@@ -1815,7 +1853,6 @@ return (
                 {showPhoneStop && (
                   <button
                     onClick={handleStop}
-                    style={{ gridArea: 'mic' }}
                     className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center p-1.5 px-5 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
                     title="Stop"
                   >

@@ -1,4 +1,11 @@
+import type { SttEndpointingOptions, SttEndOfSpeechReason } from '@/lib/webSpeechRecognizer'
+
 export type AudioRecorderState = 'idle' | 'recording' | 'stopped' | 'error'
+
+export interface AudioRecorderStartOptions {
+  endpointing?: SttEndpointingOptions
+  onEndOfSpeech?: (reason: SttEndOfSpeechReason) => void
+}
 
 const DEFAULT_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   echoCancellation: true,
@@ -16,6 +23,9 @@ const PREFERRED_MIME_TYPES = [
 ]
 const SPEECH_RMS_THRESHOLD = 0.005
 const SPEECH_PEAK_THRESHOLD = 0.02
+const LIVE_VAD_POLL_MS = 80
+const LIVE_SPEECH_RMS_THRESHOLD = 0.015
+const MIN_SPEECH_DURATION_MS = 160
 
 type AudioContextConstructor = new () => AudioContext
 
@@ -32,6 +42,44 @@ function selectMimeType(): string | undefined {
 function getAudioContextConstructor(): AudioContextConstructor | null {
   if (!('window' in globalThis)) return null
   return window.AudioContext ?? window.webkitAudioContext ?? null
+}
+
+function computeFloatRms(samples: Float32Array): number {
+  if (samples.length === 0) return 0
+  let sumSquares = 0
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i]
+    sumSquares += sample * sample
+  }
+  return Math.sqrt(sumSquares / samples.length)
+}
+
+function computeByteRms(samples: Uint8Array): number {
+  if (samples.length === 0) return 0
+  let sumSquares = 0
+  for (let i = 0; i < samples.length; i++) {
+    const sample = (samples[i] - 128) / 128
+    sumSquares += sample * sample
+  }
+  return Math.sqrt(sumSquares / samples.length)
+}
+
+type ReadableAnalyser = Partial<Pick<AnalyserNode, 'getFloatTimeDomainData' | 'getByteTimeDomainData'>>
+
+function readAnalyserRms(
+  analyser: ReadableAnalyser,
+  floatSamples: Float32Array<ArrayBuffer>,
+  byteSamples: Uint8Array<ArrayBuffer>,
+): number {
+  if (analyser.getFloatTimeDomainData) {
+    analyser.getFloatTimeDomainData(floatSamples)
+    return computeFloatRms(floatSamples)
+  }
+  if (analyser.getByteTimeDomainData) {
+    analyser.getByteTimeDomainData(byteSamples)
+    return computeByteRms(byteSamples)
+  }
+  return 0
 }
 
 async function blobHasSpeech(blob: Blob, AudioContextClass: AudioContextConstructor): Promise<boolean> {
@@ -78,6 +126,13 @@ export class AudioRecorder {
   private onDataAvailable?: (blob: Blob) => void
   private onNoSpeech?: () => void
 
+  private endpointingOptions?: SttEndpointingOptions
+  private endOfSpeechHandler?: (reason: SttEndOfSpeechReason) => void
+  private vadContext: AudioContext | null = null
+  private vadSource: MediaStreamAudioSourceNode | null = null
+  private vadAnalyser: AnalyserNode | null = null
+  private vadTimer: ReturnType<typeof setInterval> | null = null
+
   static isSupported(): boolean {
     return (
       'navigator' in globalThis &&
@@ -113,7 +168,7 @@ export class AudioRecorder {
     this.onStateChange?.(newState)
   }
 
-  async start(): Promise<void> {
+  async start(options?: AudioRecorderStartOptions): Promise<void> {
     if (!AudioRecorder.isSupported()) {
       this.setState('error')
       this.onError?.('Audio recording is not supported in this browser')
@@ -124,6 +179,8 @@ export class AudioRecorder {
       this.isAborted = false
       this.chunks = []
       this.firstChunkType = ''
+      this.endpointingOptions = options?.endpointing
+      this.endOfSpeechHandler = options?.onEndOfSpeech
 
       this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
 
@@ -160,6 +217,7 @@ export class AudioRecorder {
 
       this.mediaRecorder.start()
       this.setState('recording')
+      this.startEndpointingMonitor()
     } catch (error) {
       this.reset('error')
 
@@ -179,7 +237,96 @@ export class AudioRecorder {
     }
   }
 
+  private startEndpointingMonitor(): void {
+    const endpointing = this.endpointingOptions
+    const onEndOfSpeech = this.endOfSpeechHandler
+    const stream = this.mediaStream
+    if (!endpointing || !stream) return
+
+    const AudioContextClass = getAudioContextConstructor()
+    if (!AudioContextClass) return
+
+    let analyser: AnalyserNode
+    try {
+      const context = new AudioContextClass()
+      this.vadContext = context
+      if (context.state === 'suspended') {
+        void context.resume?.().catch(() => undefined)
+      }
+      const source = context.createMediaStreamSource(stream)
+      analyser = context.createAnalyser()
+      analyser.fftSize = 2048
+      source.connect(analyser)
+      this.vadSource = source
+      this.vadAnalyser = analyser
+    } catch {
+      this.stopEndpointingMonitor()
+      return
+    }
+
+    const floatSamples = new Float32Array(analyser.fftSize)
+    const byteSamples = new Uint8Array(analyser.fftSize)
+    const startedAt = Date.now()
+    let speechAccumulatedMs = 0
+    let hasSpoken = false
+    let lastSpeechAt = 0
+
+    this.vadTimer = setInterval(() => {
+      const now = Date.now()
+      const rms = readAnalyserRms(analyser, floatSamples, byteSamples)
+
+      if (rms >= LIVE_SPEECH_RMS_THRESHOLD) {
+        speechAccumulatedMs += LIVE_VAD_POLL_MS
+        lastSpeechAt = now
+        if (speechAccumulatedMs >= MIN_SPEECH_DURATION_MS) {
+          hasSpoken = true
+        }
+      }
+
+      if (hasSpoken && now - lastSpeechAt >= endpointing.pauseMs) {
+        this.stopEndpointingMonitor()
+        onEndOfSpeech?.('pause')
+        this.stop()
+        return
+      }
+
+      if (!hasSpoken && endpointing.noSpeechTimeoutMs !== undefined && now - startedAt >= endpointing.noSpeechTimeoutMs) {
+        this.stopEndpointingMonitor()
+        onEndOfSpeech?.('no-speech')
+        this.abortForNoSpeech()
+      }
+    }, LIVE_VAD_POLL_MS)
+  }
+
+  private abortForNoSpeech(): void {
+    this.isAborted = true
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+      this.mediaRecorder.stop()
+    }
+    this.onNoSpeech?.()
+    this.reset('stopped')
+  }
+
+  private stopEndpointingMonitor(): void {
+    if (this.vadTimer !== null) {
+      clearInterval(this.vadTimer)
+      this.vadTimer = null
+    }
+
+    this.vadSource?.disconnect()
+    this.vadAnalyser?.disconnect()
+    this.vadSource = null
+    this.vadAnalyser = null
+
+    const context = this.vadContext
+    this.vadContext = null
+    if (context) {
+      void context.close().catch(() => undefined)
+    }
+  }
+
   stop(): void {
+    this.stopEndpointingMonitor()
     if (!this.mediaRecorder || this.mediaRecorder.state !== 'recording') {
       return
     }
@@ -235,6 +382,7 @@ export class AudioRecorder {
 
   private teardown(): void {
     this.isAborted = true
+    this.stopEndpointingMonitor()
     if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
       this.mediaRecorder.stop()
     }
@@ -248,6 +396,7 @@ export class AudioRecorder {
   }
 
   private releaseResources(): void {
+    this.stopEndpointingMonitor()
     this.stopTracks()
     this.mediaRecorder = null
     this.mediaStream = null

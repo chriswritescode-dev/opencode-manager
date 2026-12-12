@@ -13,6 +13,7 @@ import type { SessionActions } from '../sessionActions'
 export interface SessionActionGridProps {
   actions: SessionActions
   isChild: boolean
+  onClose?: () => void
 }
 
 const TILE_CLASS =
@@ -39,8 +40,13 @@ function ActionTile({ icon, label, onClick, pressed }: ActionTileProps) {
   )
 }
 
-export function SessionActionGrid({ actions, isChild }: SessionActionGridProps) {
+export function SessionActionGrid({ actions, isChild, onClose }: SessionActionGridProps) {
   const lifecycle = actions.lifecycle
+
+  const closeAndRun = (action: () => void | Promise<void>) => {
+    onClose?.()
+    void action()
+  }
 
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -71,9 +77,13 @@ export function SessionActionGrid({ actions, isChild }: SessionActionGridProps) 
       <ActionTile
         icon={<Minimize2 aria-hidden="true" className="size-4" />}
         label="Compact"
-        onClick={actions.compact}
+        onClick={() => closeAndRun(actions.compact)}
       />
-      <ActionTile icon={<GitFork aria-hidden="true" className="size-4" />} label="Fork" onClick={actions.fork} />
+      <ActionTile
+        icon={<GitFork aria-hidden="true" className="size-4" />}
+        label="Fork"
+        onClick={() => closeAndRun(actions.fork)}
+      />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className={TILE_CLASS}>
@@ -82,10 +92,10 @@ export function SessionActionGrid({ actions, isChild }: SessionActionGridProps) 
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" className="w-44">
-          <DropdownMenuItem onSelect={() => void actions.exportMarkdown()}>Markdown</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void actions.exportJson()}>JSON</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => closeAndRun(actions.exportMarkdown)}>Markdown</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => closeAndRun(actions.exportJson)}>JSON</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void actions.share()}>Share</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => closeAndRun(actions.share)}>Share</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

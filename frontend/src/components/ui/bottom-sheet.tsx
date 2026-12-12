@@ -72,7 +72,7 @@ export function BottomSheet({
     <DialogRoot open={isOpen} onOpenChange={handleOpenChange}>
       <DialogPortal forceMount>
         <div
-          className="fixed inset-0 z-[250]"
+          className="fixed inset-0 z-[70]"
           style={{
             opacity: isOpen ? 1 : 0,
             pointerEvents: isOpen ? 'auto' : 'none',

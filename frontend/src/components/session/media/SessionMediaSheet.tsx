@@ -229,7 +229,15 @@ function FileViewer({ item, text }: { item: SessionFileItem; text: string }) {
   )
 }
 
-function FileRow({ item, onOpenPath }: { item: SessionFileItem; onOpenPath?: (path: string) => void }) {
+function FileRow({
+  item,
+  layout = 'list',
+  onOpenPath,
+}: {
+  item: SessionFileItem
+  layout?: 'list' | 'grid'
+  onOpenPath?: (path: string) => void
+}) {
   const [expanded, setExpanded] = useState(false)
   const dataUrl = item.dataUrl
   const downloadUrl = dataUrl ?? item.url
@@ -239,6 +247,55 @@ function FileRow({ item, onOpenPath }: { item: SessionFileItem; onOpenPath?: (pa
     [dataUrl, item.mime],
   )
   const Icon = item.mime.startsWith('image/') ? ImageIcon : item.mime.startsWith('video/') ? Video : FileText
+
+  const action = text !== undefined ? (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="min-h-11"
+      aria-expanded={expanded}
+      onClick={() => setExpanded((current) => !current)}
+    >
+      View
+    </Button>
+  ) : filePath !== undefined && onOpenPath ? (
+    <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => onOpenPath(filePath)}>
+      Open
+    </Button>
+  ) : downloadUrl ? (
+    <Button
+      type="button"
+      size="icon-lg"
+      variant="ghost"
+      className="min-h-11 min-w-11"
+      aria-label={`Download ${item.name}`}
+      onClick={() => void saveFileFromUrl(downloadUrl, item.name)}
+    >
+      <Download aria-hidden="true" />
+    </Button>
+  ) : null
+
+  if (layout === 'grid') {
+    return (
+      <div className={cn(
+        'flex flex-col rounded-xl border border-border bg-card p-3',
+        expanded && 'col-span-2',
+      )}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-muted">
+            <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+          </span>
+          {action}
+        </div>
+        <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {item.mime || 'File'} · {item.origin}
+        </p>
+        {expanded && text !== undefined && <FileViewer item={item} text={text} />}
+      </div>
+    )
+  }
 
   return (
     <div className="rounded-xl border border-border bg-card">
@@ -250,40 +307,33 @@ function FileRow({ item, onOpenPath }: { item: SessionFileItem; onOpenPath?: (pa
             {item.mime || 'File'} · {item.origin}
           </p>
         </div>
-        {text !== undefined ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="min-h-11"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((current) => !current)}
-          >
-            View
-          </Button>
-        ) : filePath !== undefined && onOpenPath ? (
-          <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => onOpenPath(filePath)}>
-            Open
-          </Button>
-        ) : downloadUrl ? (
-          <Button
-            type="button"
-            size="icon-lg"
-            variant="ghost"
-            className="min-h-11 min-w-11"
-            aria-label={`Download ${item.name}`}
-            onClick={() => void saveFileFromUrl(downloadUrl, item.name)}
-          >
-            <Download aria-hidden="true" />
-          </Button>
-        ) : null}
+        {action}
       </div>
       {expanded && text !== undefined && <FileViewer item={item} text={text} />}
     </div>
   )
 }
 
-function LinkRow({ item }: { item: SessionLinkItem }) {
+function LinkRow({ item, layout = 'list' }: { item: SessionLinkItem; layout?: 'list' | 'grid' }) {
+  if (layout === 'grid') {
+    return (
+      <a
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-border bg-card p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex size-9 items-center justify-center rounded-lg bg-muted">
+          <Link2 aria-hidden="true" className="size-4 text-muted-foreground" />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium text-foreground">{item.host}</span>
+          <span className="block truncate text-xs text-muted-foreground">{item.origin}</span>
+        </span>
+      </a>
+    )
+  }
+
   return (
     <a
       href={item.url}
@@ -417,32 +467,30 @@ export function SessionMediaSheet({
               <TabsTrigger value="files" className="min-h-11">Files</TabsTrigger>
               <TabsTrigger value="links" className="min-h-11">Links</TabsTrigger>
             </TabsList>
-            {tab === 'media' && (
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="icon-lg"
-                  variant={view === 'grid' ? 'secondary' : 'ghost'}
-                  className="min-h-11 min-w-11"
-                  aria-label="Grid view"
-                  aria-pressed={view === 'grid'}
-                  onClick={() => setView('grid')}
-                >
-                  <LayoutGrid aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-lg"
-                  variant={view === 'list' ? 'secondary' : 'ghost'}
-                  className="min-h-11 min-w-11"
-                  aria-label="List view"
-                  aria-pressed={view === 'list'}
-                  onClick={() => setView('list')}
-                >
-                  <List aria-hidden="true" />
-                </Button>
-              </div>
-            )}
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="icon-lg"
+                variant={view === 'grid' ? 'secondary' : 'ghost'}
+                className="min-h-11 min-w-11"
+                aria-label="Grid view"
+                aria-pressed={view === 'grid'}
+                onClick={() => setView('grid')}
+              >
+                <LayoutGrid aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-lg"
+                variant={view === 'list' ? 'secondary' : 'ghost'}
+                className="min-h-11 min-w-11"
+                aria-label="List view"
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+              >
+                <List aria-hidden="true" />
+              </Button>
+            </div>
           </div>
           <div
             role="group"
@@ -488,6 +536,12 @@ export function SessionMediaSheet({
             <TabsContent value="files" className="mt-0">
               {index.files.length === 0 ? (
                 <EmptyState label="No files yet" />
+              ) : view === 'grid' ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {index.files.map((item) => (
+                    <FileRow key={item.id} item={item} layout="grid" onOpenPath={onOpenPath} />
+                  ))}
+                </div>
               ) : (
                 <div className="flex flex-col gap-2">
                   {index.files.map((item) => (
@@ -499,6 +553,12 @@ export function SessionMediaSheet({
             <TabsContent value="links" className="mt-0">
               {index.links.length === 0 ? (
                 <EmptyState label="No links yet" />
+              ) : view === 'grid' ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {index.links.map((item) => (
+                    <LinkRow key={item.id} item={item} layout="grid" />
+                  ))}
+                </div>
               ) : (
                 <div className="flex flex-col gap-2">
                   {index.links.map((item) => (

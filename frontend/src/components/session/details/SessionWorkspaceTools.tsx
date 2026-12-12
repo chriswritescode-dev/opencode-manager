@@ -36,7 +36,7 @@ const REPO_SETTINGS_ORDER: readonly string[] = [
 ]
 
 const TILE_CLASS =
-  'relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl border border-border bg-card px-2 py-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'relative flex h-full min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-card px-2 py-3 text-center text-xs font-medium leading-tight text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 const SETTINGS_ITEM_CLASS =
   'flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'

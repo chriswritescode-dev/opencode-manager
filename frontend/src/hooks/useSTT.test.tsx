@@ -63,6 +63,43 @@ function autoStartRecognition(instance: { start: ReturnType<typeof vi.fn>, onsta
   })
 }
 
+function installLiveAudioContext(amplitude: () => number) {
+  const contexts: Array<{ close: () => Promise<void> }> = []
+
+  class FakeAudioContext {
+    close = vi.fn(async () => undefined)
+
+    decodeAudioData = vi.fn(async () => ({
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array([0.5, 0.5, 0.5, 0.5]),
+    }))
+
+    createMediaStreamSource = vi.fn(() => ({
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+    }))
+
+    createAnalyser = vi.fn(() => ({
+      fftSize: 0,
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+      getFloatTimeDomainData: vi.fn<(samples: Float32Array) => void>((samples) => {
+        samples.fill(amplitude())
+      }),
+      getByteTimeDomainData: vi.fn<(samples: Uint8Array) => void>((samples) => {
+        samples.fill(128 + Math.round(amplitude() * 127))
+      }),
+    }))
+
+    constructor() {
+      contexts.push(this)
+    }
+  }
+
+  vi.stubGlobal('AudioContext', FakeAudioContext)
+  return contexts
+}
+
 beforeEach(() => {
   getWebSpeechRecognizer().abort()
   vi.clearAllMocks()
@@ -100,7 +137,7 @@ describe('useSTT external provider lifecycle', () => {
     expect(result.current.isRecording).toBe(true)
   })
 
-  it('stays tap-to-send with the external provider even when endpointing is requested', async () => {
+  it('enables endpointing for the external provider when requested', async () => {
     installAudioRecorder()
     const { result } = renderStt('external')
     const onEndOfSpeech = vi.fn()
@@ -114,9 +151,97 @@ describe('useSTT external provider lifecycle', () => {
     })
 
     expect(started).toBe(true)
-    expect(result.current.isEndpointing).toBe(false)
+    expect(result.current.isEndpointing).toBe(true)
     expect(recognition.instances[0]?.start).not.toHaveBeenCalled()
     expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('auto-sends with the transcript after a pause with the external provider', async () => {
+    installAudioRecorder()
+    const speechStartedAt = Date.now()
+    installLiveAudioContext(() => (Date.now() - speechStartedAt < 600 ? 0.2 : 0))
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', 'hello world'), { timeout: 5000 })
+    await waitFor(() => expect(result.current.transcript).toBe('hello world'))
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1)
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('reports no-speech without transcribing after the external provider hears nothing', async () => {
+    installAudioRecorder()
+    installLiveAudioContext(() => 0)
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 200 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitFor(() => expect(onEndOfSpeech).toHaveBeenCalledWith('no-speech', ''), { timeout: 5000 })
+    await waitFor(() => expect(result.current.isEndpointing).toBe(false))
+
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+    expect(result.current.transcript).toBe('')
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('does not report end of speech on a manual stop with the external provider', async () => {
+    const recorder = installAudioRecorder()
+    installLiveAudioContext(() => 0.2)
+    const { result } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 20000 },
+        onEndOfSpeech,
+      })
+    })
+
+    act(() => {
+      result.current.stopRecording()
+    })
+
+    await waitFor(() => expect(result.current.transcript).toBe('hello world'))
+    expect(recorder.instances[0].stop).toHaveBeenCalledTimes(1)
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('does not report end of speech on abort with the external provider', async () => {
+    installAudioRecorder()
+    installLiveAudioContext(() => 0.2)
+    const { result, fetchFake } = renderStt('external')
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 5000, noSpeechTimeoutMs: 20000 },
+        onEndOfSpeech,
+      })
+    })
+
+    act(() => {
+      result.current.abortRecording()
+    })
+
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
   })
 
   it('clears processing without an error when stopping a silent recording', async () => {

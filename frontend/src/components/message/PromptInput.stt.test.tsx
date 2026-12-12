@@ -213,14 +213,13 @@ describe('PromptInput voice conversation', () => {
       })
 
       expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
-      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
 
       expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
     })
 
-    it('restores the orb position and expanded card after the drawer closes', async () => {
+    it('restores the orb position after the drawer closes', async () => {
       installPointerCapture()
       const voice = voiceHarness()
       voice.setController({ isActive: true, phase: 'listening', label: 'Listening', orbLabel: 'Send now' })
@@ -233,7 +232,6 @@ describe('PromptInput voice conversation', () => {
       })
 
       const orb = screen.getByTestId('floating-voice-orb')
-      fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
       fireEvent.pointerDown(orb, { clientX: 240, clientY: 640, pointerId: 1 })
       fireEvent.pointerMove(orb, { clientX: 300, clientY: 560, pointerId: 1 })
       fireEvent.pointerUp(orb, { clientX: 300, clientY: 560, pointerId: 1 })
@@ -241,19 +239,16 @@ describe('PromptInput voice conversation', () => {
       const left = orb.style.left
       const top = orb.style.top
       expect(left).not.toBe('')
-      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1?mobileTab=drawer'))
 
       expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
-      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
 
       act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
 
       const restored = screen.getByTestId('floating-voice-orb')
       expect(restored.style.left).toBe(left)
       expect(restored.style.top).toBe(top)
-      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
       expect(voice.input().sessionID).toBe('test-session')
     })
   })

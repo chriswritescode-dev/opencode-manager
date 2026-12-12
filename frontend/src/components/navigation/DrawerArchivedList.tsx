@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { ChevronLeft, Trash2 } from 'lucide-react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { Session } from '@/api/types'
@@ -11,6 +11,7 @@ import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useSessionLifecycleActions } from '@/hooks/useSessionLifecycleActions'
 import { getRepoDisplayName } from '@/lib/utils'
 import { buildRepoByDirectory } from './sidebar-session-tree'
+import { useInfiniteScrollSentinel } from './useInfiniteScrollSentinel'
 
 interface ArchivedSessionRowProps {
   session: Session
@@ -103,6 +104,10 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
   }, [data, isLocal, projects, repoByDirectory])
 
   const canFetchNextPage = Boolean(hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+  const loadMore = useCallback(() => {
+    void fetchNextPage()
+  }, [fetchNextPage])
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: canFetchNextPage, onLoadMore: loadMore })
 
   return (
     <div className="flex flex-col pb-4">
@@ -133,13 +138,19 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
           />
         ))
       )}
-      {canFetchNextPage && (
+      <div ref={sentinelRef} aria-hidden="true" className="h-1 w-full" />
+      {isFetchingNextPage && (
+        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          Loading more...
+        </p>
+      )}
+      {isFetchNextPageError && (
         <button
           type="button"
-          onClick={() => void fetchNextPage()}
+          onClick={loadMore}
           className="mt-1 flex min-h-11 w-full items-center px-3 text-left text-xs text-muted-foreground"
         >
-          Load more
+          Retry loading more
         </button>
       )}
     </div>

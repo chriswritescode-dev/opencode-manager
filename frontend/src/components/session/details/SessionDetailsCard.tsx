@@ -90,26 +90,34 @@ export function SessionDetailsCard({
         <span className="text-sm text-foreground">{cost === undefined ? '—' : formatSessionCost(cost)}</span>
       </DetailRow>
       {!isChild && (
-        <DetailRow label="Permission Mode">
-          <span className="min-w-0 truncate text-xs">{permission.label}</span>
+        <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm text-foreground">Permission Mode</span>
+            <span className="truncate text-xs text-muted-foreground">{permission.label}</span>
+          </div>
           <Switch
+            className="shrink-0"
             aria-label="Permission mode"
             checked={permission.isAuto}
             onCheckedChange={() => permission.toggle()}
             disabled={permission.disabled}
           />
-        </DetailRow>
+        </div>
       )}
       {!remote && sandbox.loaded && sandbox.available && (
-        <DetailRow label="Sandbox">
-          <span className="min-w-0 truncate text-xs">{sandbox.label}</span>
+        <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm text-foreground">Sandbox</span>
+            <span className="truncate text-xs text-muted-foreground">{sandbox.label}</span>
+          </div>
           <Switch
+            className="shrink-0"
             aria-label="Sandbox"
             checked={sandbox.isSandboxed}
             onCheckedChange={() => sandbox.toggle()}
             disabled={sandbox.disabled}
           />
-        </DetailRow>
+        </div>
       )}
     </div>
   )

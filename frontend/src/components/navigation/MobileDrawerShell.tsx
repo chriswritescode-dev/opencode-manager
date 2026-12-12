@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type TransitionEvent as ReactTransitionEvent,
+} from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { useMobile } from '@/hooks/useMobile'
@@ -52,6 +60,20 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const draggingRef = useRef(false)
   const suppressScrimClickRef = useRef(false)
   const [gesture, setGesture] = useState(initialDrawerGesture)
+  const [isAnimatingClose, setIsAnimatingClose] = useState(false)
+  const previousOpenRef = useRef(isDrawerOpen)
+
+  useLayoutEffect(() => {
+    if (previousOpenRef.current && !isDrawerOpen) setIsAnimatingClose(true)
+    else if (isDrawerOpen) setIsAnimatingClose(false)
+    previousOpenRef.current = isDrawerOpen
+  }, [isDrawerOpen])
+
+  useEffect(() => {
+    if (!isAnimatingClose) return undefined
+    const timer = setTimeout(() => setIsAnimatingClose(false), 250)
+    return () => clearTimeout(timer)
+  }, [isAnimatingClose])
 
   const send = (event: DrawerGestureEvent) => {
     const next = drawerGestureReducer(gestureRef.current, event)
@@ -137,6 +159,12 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const width = isTracking ? gesture.width : getDrawerWidth()
   const offset = isTracking ? gesture.offset : isDrawerOpen ? width : 0
   const progress = width > 0 ? Math.min(offset / width, 1) : 0
+  const keepTransform = isDrawerOpen || isTracking || offset > 0 || isAnimatingClose
+
+  const handleCardTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.propertyName !== 'transform') return
+    if (!isDrawerOpen && !isTracking) setIsAnimatingClose(false)
+  }
 
   return (
     <div
@@ -151,14 +179,17 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
         ref={cardRef}
         data-drawer-card=""
         inert={isDrawerOpen}
+        onTransitionEnd={handleCardTransitionEnd}
         className={cn(
           'relative z-10 flex h-full w-full min-w-0 flex-col touch-pan-y bg-background',
           offset > 0 && 'overflow-hidden rounded-2xl',
         )}
-        style={{
-          transform: `translateX(${offset}px)`,
-          transition: isTracking ? undefined : 'transform 200ms ease-out',
-        }}
+        style={keepTransform
+          ? {
+              transform: `translateX(${offset}px)`,
+              transition: isTracking ? undefined : 'transform 200ms ease-out',
+            }
+          : undefined}
       >
         {children}
       </div>
@@ -167,7 +198,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
           data-drawer-scrim=""
           aria-hidden="true"
           onClick={handleScrimClick}
-          className="absolute inset-y-0 right-0 z-30 touch-pan-y bg-black/40"
+          className="absolute inset-y-0 right-0 z-30 touch-pan-y rounded-l-2xl bg-black/40"
           style={{ left: offset, transition: isTracking ? undefined : 'left 200ms ease-out' }}
         />
       )}

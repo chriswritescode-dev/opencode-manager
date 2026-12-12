@@ -22,6 +22,7 @@ import { useRepoSiblings } from "@/hooks/useRepoSiblings";
 import { useSSE } from "@/hooks/useSSE";
 import { useVcsInfo } from "@/hooks/useVcsInfo";
 import { useUIState } from "@/stores/uiStateStore";
+import { useComposerDraftStore } from "@/stores/composerDraftStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
 import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
@@ -529,13 +530,17 @@ export function SessionDetail() {
       const forkedSession = await forkSession(sessionId, messageID, serverId);
       if (forkedSession?.id) {
         setMessagePickerMode(null);
-        navigate(getSessionPath(repoId, forkedSession.id, { serverId }));
         if (messageID) {
           const chosenMessage = forkPickerMessages?.find((message) => message.id === messageID);
           if (chosenMessage?.type === 'user') {
-            promptInputRef.current?.setPromptValue(chosenMessage.text);
+            const draftStore = useComposerDraftStore.getState();
+            draftStore.saveDraft(forkedSession.id, {
+              ...draftStore.getDraft(forkedSession.id),
+              prompt: chosenMessage.text,
+            });
           }
         }
+        navigate(getSessionPath(repoId, forkedSession.id, { serverId }));
         showToast.success('Session forked');
       }
     } catch (error) {
@@ -1037,6 +1042,18 @@ export function SessionDetail() {
               )}
             >
               <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
+                {showScrollButton && isMobile && (
+                  <button
+                    type="button"
+                    aria-label="Back to latest"
+                    title="Back to latest"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={scrollToBottom}
+                    className="flex size-8 items-center justify-center rounded-full border border-border bg-card/90 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-accent active:scale-95"
+                  >
+                    <ArrowDown className="size-4" aria-hidden="true" />
+                  </button>
+                )}
                 {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
                   <button
                     onMouseDown={(e) => e.preventDefault()}
@@ -1107,8 +1124,6 @@ export function SessionDetail() {
                       isSessionActive={isSessionActive}
                       pending={pendingPrompts}
                       connected={streamConnected}
-                      showScrollButton={showScrollButton}
-                      onScrollToBottom={scrollToBottom}
                       onChildSessionClick={handleChildSessionClick}
                       multiRunTarget={multiRunTarget}
                       ttsSlot={<TextToSpeechMiniBar />}
