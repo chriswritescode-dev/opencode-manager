@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, dehydrate } from '@tanstack/react-que
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describeUserAgent } from '@opencode-manager/shared/utils'
 import { PAIRING_CODE_INVALID_MESSAGE } from '@opencode-manager/shared/schemas'
+import { fetchWrapperVoid } from '@/api/fetchWrapper'
 import { authClient } from '@/lib/auth-client'
 import { createFetchFake, type FetchFake, type FetchRoute } from '@/test/fetchFake'
 import { installPasskeyAuthenticator } from '@/test/browserFakes'
@@ -32,6 +33,7 @@ interface AuthHarnessOptions {
   sessionRoute?: FetchRoute['respond']
   extraRoutes?: FetchRoute[]
   persistence?: boolean
+  initialSessionUser?: FixtureUser | null
 }
 
 interface AuthHarness {
@@ -97,10 +99,24 @@ function AuthProbe({ captured }: { captured: { current: AuthValue | null } }) {
     setError(result.error ?? null)
   }
 
+  const triggerUnauthorized = async () => {
+    await fetchWrapperVoid('/api/protected').catch(() => undefined)
+  }
+
+  const triggerRemoteUnauthorized = async () => {
+    await fetchWrapperVoid('/api/opencode/servers/srv_1/api/session').catch(() => undefined)
+  }
+
   return (
     <>
       <button type="button" onClick={pair}>
         Pair
+      </button>
+      <button type="button" onClick={triggerUnauthorized}>
+        Trigger 401
+      </button>
+      <button type="button" onClick={triggerRemoteUnauthorized}>
+        Trigger remote 401
       </button>
       {error ? <p>{error}</p> : null}
     </>
@@ -112,7 +128,7 @@ function renderAuth(initialEntry: string, options: AuthHarnessOptions = {}): Aut
   const capturedSearch = { current: '' }
   const captured: ValueRef<AuthValue | null> = { current: null }
   const queryClient = new QueryClient()
-  const session: SessionState = { user: null }
+  const session: SessionState = { user: options.initialSessionUser ?? null }
 
   const routes: FetchRoute[] = []
   if (options.sessionRoute) {
@@ -133,6 +149,7 @@ function renderAuth(initialEntry: string, options: AuthHarnessOptions = {}): Aut
         <LocationCatcher capturedSearch={capturedSearch} capturedPathname={capturedPathname} />
         <Routes>
           <Route path="/login" element={<AuthProvider>{content}</AuthProvider>} />
+          <Route path="/dashboard" element={<AuthProvider>{content}</AuthProvider>} />
           <Route path="/repos/1" element={<div>repos marker</div>} />
           <Route path="/repos/:id" element={<div>repo marker</div>} />
           <Route path="/" element={<div>home marker</div>} />
@@ -379,5 +396,122 @@ describe('AuthProvider session restore', () => {
 
     await waitFor(() => expect(captured.current?.isAuthenticated).toBe(false))
     expect(fetchFake.findRequests('POST', '/api/auth/sign-out')).toHaveLength(1)
+  })
+
+  it('signs out and resolves even when sign-out fails', async () => {
+    const { captured } = renderAuth('/login', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'POST',
+          path: '/api/auth/sign-out',
+          respond: () => {
+            throw new TypeError('Failed to fetch')
+          },
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+
+    await act(async () => {
+      await expect(captured.current?.logout()).resolves.toBeUndefined()
+    })
+
+    expect(captured.current?.isAuthenticated).toBe(false)
+    expect(localStorage.getItem(STORED_AUTH_USER_KEY)).toBeNull()
+  })
+
+  it('refetches the session and redirects to login after a mid-session 401', async () => {
+    const user = userEvent.setup()
+    const { captured, capturedPathname, capturedSearch, fetchFake, session } = renderAuth('/dashboard', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/protected',
+          respond: () => ({ status: 401, json: { error: 'Unauthorized' } }),
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+    const sessionRequests = fetchFake.findRequests('GET', '/api/auth/get-session').length
+    session.user = null
+
+    await user.click(screen.getByRole('button', { name: 'Trigger 401' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/login'))
+    expect(capturedSearch.current).toBe('?redirect=%2Fdashboard')
+    expect(fetchFake.findRequests('GET', '/api/auth/get-session').length).toBeGreaterThan(sessionRequests)
+    expect(captured.current?.isAuthenticated).toBe(false)
+  })
+
+  it('does not revalidate the manager session when a proxied OpenCode server returns 401', async () => {
+    const user = userEvent.setup()
+    const { captured, capturedPathname, fetchFake, session } = renderAuth('/dashboard', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/srv_1/api/session',
+          respond: () => ({ status: 401, json: { error: 'Unauthorized' } }),
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+    const sessionRequests = fetchFake.findRequests('GET', '/api/auth/get-session').length
+    session.user = null
+
+    await user.click(screen.getByRole('button', { name: 'Trigger remote 401' }))
+
+    expect(fetchFake.findRequests('GET', '/api/opencode/servers/srv_1/api/session')).toHaveLength(1)
+    expect(fetchFake.findRequests('GET', '/api/auth/get-session')).toHaveLength(sessionRequests)
+    expect(capturedPathname.current).toBe('/dashboard')
+    expect(captured.current?.isAuthenticated).toBe(true)
+  })
+
+  it('revalidates and redirects when a proxied OpenCode server 401 carries the manager auth marker', async () => {
+    const user = userEvent.setup()
+    const { captured, capturedPathname, capturedSearch, fetchFake, session } = renderAuth('/dashboard', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/srv_1/api/session',
+          respond: () => ({
+            status: 401,
+            headers: { 'X-OCM-Auth-Required': '1' },
+            json: { error: 'Unauthorized' },
+          }),
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+    const sessionRequests = fetchFake.findRequests('GET', '/api/auth/get-session').length
+    session.user = null
+
+    await user.click(screen.getByRole('button', { name: 'Trigger remote 401' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/login'))
+    expect(capturedSearch.current).toBe('?redirect=%2Fdashboard')
+    expect(fetchFake.findRequests('GET', '/api/auth/get-session').length).toBeGreaterThan(sessionRequests)
+    expect(captured.current?.isAuthenticated).toBe(false)
+  })
+
+  it('clears the signed-out state after signing in again', async () => {
+    const { captured } = renderAuth('/login?redirect=%2Flogin', {
+      initialSessionUser: STORED_USER,
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+
+    await act(async () => {
+      await captured.current?.logout()
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(false))
+
+    await act(async () => {
+      await captured.current?.signInWithEmail('user@example.com', 'password')
+    })
+
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
   })
 })

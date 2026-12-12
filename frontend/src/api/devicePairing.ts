@@ -1,6 +1,7 @@
 import {
   DevicePairingAvailabilitySchema,
   DevicePairingLinksResponseSchema,
+  DevicePairingStatusResponseSchema,
   PairedDevicesResponseSchema,
   RedeemDevicePairingCodeResponseSchema,
   RemoteAccessHeadersResponseSchema,
@@ -9,6 +10,7 @@ import type {
   CreateDevicePairingLinksRequest,
   DevicePairingAvailability,
   DevicePairingLinksResponse,
+  DevicePairingStatusResponse,
   PairedDevice,
   RedeemDevicePairingCodeRequest,
   RedeemDevicePairingCodeResponse,
@@ -63,6 +65,15 @@ export async function createDevicePairingLinks(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+export async function getDevicePairingCodeStatus(
+  id: string,
+): Promise<DevicePairingStatusResponse> {
+  return fetchWrapper(
+    `${API_BASE_URL}/api/device-pairing/status/${encodeURIComponent(id)}`,
+    DevicePairingStatusResponseSchema,
+  )
 }
 
 export async function getDevicePairingAvailability(

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import {
+  buildManagerAppLink,
   buildManagerBrowserPairingLink,
   PAIRING_CODE_INVALID_MESSAGE,
 } from '@opencode-manager/shared/schemas'
@@ -106,12 +107,49 @@ describe('Login', () => {
     expect(screen.getByLabelText('QR code scanner preview')).toBeInTheDocument()
   })
 
-  it('redeems the code from a manager sign-in QR code', async () => {
+  it('redeems the code from a native manager connect QR code', async () => {
     const { fetchFake } = renderLogin({
       redeem: () => ({ json: { user: { id: 'u1', name: 'User', email: 'u@example.com' } } }),
     })
 
     await scanQrCode(buildManagerBrowserPairingLink(window.location.origin, code))
+
+    await waitFor(() => {
+      expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(1)
+    })
+    expect(fetchFake.lastRequest('POST', '/api/auth/device-pairing/redeem')?.body).toMatchObject({ code })
+    expect(await screen.findByText('home marker')).toBeInTheDocument()
+  })
+
+  it('redeems the code from a mobile app QR code', async () => {
+    const { fetchFake } = renderLogin({
+      redeem: () => ({ json: { user: { id: 'u1', name: 'User', email: 'u@example.com' } } }),
+    })
+
+    await scanQrCode(buildManagerAppLink({
+      kind: 'manager',
+      name: 'Desk',
+      baseUrl: window.location.origin,
+      code,
+      headers: [],
+    }))
+
+    await waitFor(() => {
+      expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(1)
+    })
+    expect(fetchFake.lastRequest('POST', '/api/auth/device-pairing/redeem')?.body).toMatchObject({ code })
+    expect(await screen.findByText('home marker')).toBeInTheDocument()
+  })
+
+  it('redeems a pasted pairing link', async () => {
+    const user = userEvent.setup()
+    const { fetchFake } = renderLogin({
+      redeem: () => ({ json: { user: { id: 'u1', name: 'User', email: 'u@example.com' } } }),
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Paste pairing link' }))
+    await user.type(screen.getByLabelText('Pairing link'), buildManagerBrowserPairingLink(window.location.origin, code))
+    await user.click(screen.getByRole('button', { name: 'Use link' }))
 
     await waitFor(() => {
       expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(1)
@@ -127,7 +165,7 @@ describe('Login', () => {
 
     expect(
       await screen.findByText(
-        'This QR code is for https://other.example.com. Open that address to sign in.',
+        'This link is for https://other.example.com. Open that address to sign in.',
       ),
     ).toBeInTheDocument()
     expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(0)
@@ -141,7 +179,7 @@ describe('Login', () => {
       await scanQrCode(text)
 
       expect(
-        await screen.findByText('That QR code is not a Manager sign-in code.'),
+        await screen.findByText('That is not a Manager sign-in link.'),
       ).toBeInTheDocument()
       expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(0)
     },

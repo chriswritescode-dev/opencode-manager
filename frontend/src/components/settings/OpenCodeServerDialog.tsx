@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -143,6 +143,12 @@ export function OpenCodeServerDialog({
   const [testResult, setTestResult] = useState<OpenCodeServerTestResult | null>(null)
   const [testError, setTestError] = useState<string | null>(null)
   const [isTesting, setIsTesting] = useState(false)
+  const prePairingValues = useRef<{
+    name: string
+    baseUrl: string
+    password: string
+    clearPassword: boolean
+  } | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -153,6 +159,7 @@ export function OpenCodeServerDialog({
     setClearPassword(false)
     setTestResult(null)
     setTestError(null)
+    prePairingValues.current = null
   }, [open, server, form])
 
   const baseUrlValue = form.watch('baseUrl')
@@ -179,14 +186,34 @@ export function OpenCodeServerDialog({
     setLinkError(null)
     setTestResult(null)
     setTestError(null)
-    form.setValue('name', link.name, { shouldValidate: true })
+    if (pairingLink === null) {
+      prePairingValues.current = {
+        name: form.getValues('name'),
+        baseUrl: form.getValues('baseUrl'),
+        password: form.getValues('password'),
+        clearPassword,
+      }
+    }
+    if (!isEditing || form.getValues('name').trim().length === 0) {
+      form.setValue('name', link.name, { shouldValidate: true })
+    }
     form.setValue('baseUrl', link.baseUrl, { shouldValidate: true })
+    form.setValue('password', '')
+    setClearPassword(false)
   }
 
   const clearPairing = () => {
     setPairingLink(null)
     setLinkInput('')
     setLinkError(null)
+    const snapshot = prePairingValues.current
+    if (snapshot) {
+      form.setValue('name', snapshot.name, { shouldValidate: true })
+      form.setValue('baseUrl', snapshot.baseUrl, { shouldValidate: true })
+      form.setValue('password', snapshot.password)
+      setClearPassword(snapshot.clearPassword)
+      prePairingValues.current = null
+    }
   }
 
   const collectValues = (): OpenCodeServerFormValues => ({
@@ -234,68 +261,65 @@ export function OpenCodeServerDialog({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           <Form {...form}>
             <div className="space-y-4">
-              {!isEditing && (
-                <section className="space-y-3 rounded-lg border border-border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-medium">Pair from QR code</p>
-                      <p className="text-xs text-muted-foreground">
-                        Run <code>opencode pair --remote</code> on the server (or <code>opencode pair</code> on the same
-                        network), then scan its QR code or paste the link.
-                      </p>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setIsScannerOpen(true)}>
-                      <ScanLine className="mr-2 h-4 w-4" />
-                      Scan QR
-                    </Button>
+              <section className="space-y-3 rounded-lg border border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">{isEditing ? 'Re-pair from QR code' : 'Pair from QR code'}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Run <code>opencode pair --remote</code> on the server (or <code>opencode pair</code> on the same
+                      network), then scan its QR code or paste the link.
+                    </p>
                   </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setIsScannerOpen(true)}>
+                    <ScanLine className="mr-2 h-4 w-4" />
+                    Scan QR
+                  </Button>
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="pairing-link">Pairing link</Label>
-                    <Textarea
-                      id="pairing-link"
-                      value={linkInput}
-                      onChange={(event) => {
-                        setLinkInput(event.target.value)
-                        setLinkError(null)
-                      }}
-                      placeholder="https://…/auth/connect/…"
-                      rows={2}
-                      className="font-mono"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => applyPairingLink(linkInput)}
-                        disabled={!linkInput.trim()}
-                      >
-                        Use link
-                      </Button>
-                      {pairingLink && (
-                        <>
-                          <Badge variant="secondary">Pairing with {pairingLink.name}</Badge>
-                          <Button type="button" variant="ghost" size="sm" onClick={clearPairing}>
-                            Clear
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                    {linkError && (
-                      <p role="alert" className="text-sm text-destructive">
-                        {linkError}
-                      </p>
-                    )}
+                <div className="space-y-2">
+                  <Label htmlFor="pairing-link">Pairing link</Label>
+                  <Textarea
+                    id="pairing-link"
+                    value={linkInput}
+                    onChange={(event) => {
+                      setLinkInput(event.target.value)
+                      setLinkError(null)
+                    }}
+                    placeholder="https://…/auth/connect/…"
+                    rows={2}
+                    className="font-mono"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => applyPairingLink(linkInput)}
+                      disabled={!linkInput.trim()}
+                    >
+                      Use link
+                    </Button>
                     {pairingLink && (
-                      <p className="text-xs text-muted-foreground">
-                        OpenCode pairing links sign this Manager in for 30 days. The Manager renews them automatically
-                        while the server stays reachable.
-                      </p>
+                      <>
+                        <Badge variant="secondary">Pairing with {pairingLink.name}</Badge>
+                        <Button type="button" variant="ghost" size="sm" onClick={clearPairing}>
+                          Clear
+                        </Button>
+                      </>
                     )}
                   </div>
-                </section>
-              )}
+                  {linkError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {linkError}
+                    </p>
+                  )}
+                  {pairingLink && (
+                    <p className="text-xs text-muted-foreground">
+                      OpenCode pairing links keep this Manager signed in automatically while the server stays reachable.
+                    </p>
+                  )}
+                </div>
+              </section>
 
               <FormField
                 control={form.control}

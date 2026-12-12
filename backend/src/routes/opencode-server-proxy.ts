@@ -12,7 +12,7 @@ import { toContentfulStatus } from '../utils/error-utils'
 
 const MOUNT_PREFIX = '/api/opencode/servers/'
 const REQUEST_EXCLUDED_HEADERS = new Set(['cookie', 'origin', 'referer'])
-const RESPONSE_EXCLUDED_HEADERS = new Set(['set-cookie'])
+const RESPONSE_EXCLUDED_HEADERS = new Set(['set-cookie', 'x-ocm-auth-required'])
 const UPSTREAM_HEADERS_TIMEOUT_MS = 30_000
 
 type UpstreamPath = { ok: true; path: string } | { ok: false; status: 400 | 404 }

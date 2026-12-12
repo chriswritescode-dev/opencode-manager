@@ -9,7 +9,7 @@ import {
   type AuthConfig,
 } from './auth-loaders'
 import { STORED_AUTH_USER_KEY } from './authSession'
-import { createFetchFake, type FetchRoute } from '@/test/fetchFake'
+import { createFetchFake, type FetchFake, type FetchRoute } from '@/test/fetchFake'
 import { makeAuthConfig, makeAuthSession } from '@/test/fixtures/api'
 
 const STORED_USER_KEY_VALUE = { id: 'user-1', email: 'user@example.com', name: 'Ada' }
@@ -35,8 +35,10 @@ function configRoute(config = makeAuthConfig()): FetchRoute {
   return { method: 'GET', path: CONFIG_ROUTE, respond: () => ({ json: config }) }
 }
 
-function installRoutes(routes: FetchRoute[]): void {
-  createFetchFake(routes).install()
+function installRoutes(routes: FetchRoute[]): FetchFake {
+  const fetchFake = createFetchFake(routes)
+  fetchFake.install()
+  return fetchFake
 }
 
 describe('auth redirect targets', () => {
@@ -173,5 +175,35 @@ describe('loginLoader', () => {
     const result = await loginLoader(loaderArgs('http://localhost/login?redirect=%2F%2Fevil.example.com'))
 
     expect(redirectLocation(result)).toBe('/')
+  })
+
+  it('falls back to default config when the config request fails offline', async () => {
+    installRoutes([
+      {
+        method: 'GET',
+        path: CONFIG_ROUTE,
+        respond: () => {
+          throw new TypeError('Failed to fetch')
+        },
+      },
+      sessionRoute(() => ({ json: null })),
+    ])
+
+    const result = await loginLoader(loaderArgs('http://localhost/login'))
+
+    expect(redirectLocation(result)).toBeNull()
+    expect(result).toMatchObject({
+      config: { enabledProviders: ['credentials'], registrationEnabled: true },
+    })
+  })
+
+  it('sends the page origin when loading the config', async () => {
+    const fetchFake = installRoutes([configRoute(), sessionRoute(() => ({ json: null }))])
+
+    await loginLoader(loaderArgs('http://localhost/login'))
+
+    expect(fetchFake.lastRequest('GET', CONFIG_ROUTE)?.searchParams.get('origin')).toBe(
+      window.location.origin,
+    )
   })
 })

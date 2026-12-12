@@ -29,7 +29,7 @@ export function ComposerPillRows({
   ttsSlot,
 }: ComposerPillRowsProps) {
   return (
-    <div data-testid="composer-pill-rows" className="mb-2 flex flex-wrap items-center gap-2 empty:hidden">
+    <div data-testid="composer-pill-rows" className="pointer-events-none flex flex-wrap items-end gap-2 empty:hidden [&>*]:pointer-events-auto">
       <BackgroundWorkBar
         sessionID={sessionID}
         directory={directory}

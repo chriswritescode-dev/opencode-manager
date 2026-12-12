@@ -22,7 +22,7 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic, ChevronDown, Loader2 } from 'lucide-react'
+import { X, Mic, ChevronDown, Loader2, Paperclip } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -1530,6 +1530,46 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isMobile, isModelPickerOpen])
 
+  const renderImageAttachments = () => {
+    if (imageAttachments.length === 0) return null
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">
+        {imageAttachments.map((attachment) => {
+          const isImage = attachment.mime.startsWith('image/') && Boolean(attachment.dataUrl)
+          return (
+            <div
+              key={attachment.id}
+              title={attachment.filename}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/80 px-1.5 py-0.5 text-xs text-muted-foreground"
+            >
+              <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {isImage ? (
+                <>
+                  <img
+                    src={attachment.dataUrl}
+                    alt=""
+                    className="h-5 w-5 shrink-0 rounded-sm object-cover"
+                  />
+                  <span className="sr-only">{attachment.filename}</span>
+                </>
+              ) : (
+                <span className="max-w-[100px] truncate">{attachment.filename}</span>
+              )}
+              <button
+                type="button"
+                aria-label={`Remove ${attachment.filename}`}
+                onClick={() => removeImageAttachment(attachment.id)}
+                className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   const renderVoiceMic = () => (
     <button
       type="button"
@@ -1841,7 +1881,7 @@ return (
                   ? 'order-5 ml-auto flex shrink-0 items-center gap-2'
                   : 'order-3 flex shrink-0 items-center gap-2'}
               >
-                {showVoiceMic && !isVoiceActive && !hasPromptContent && !showStopButton && (
+                {showVoiceMic && !isVoiceActive && !hasPromptContent && (
                   <div className="flex items-center">
                     {renderDictationMic()}
                   </div>
@@ -1922,26 +1962,7 @@ return (
               />
             </div>
 
-            {imageAttachments.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2 px-2 py-2">
-                {imageAttachments.map((attachment) => (
-                  <div
-                    key={attachment.id}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted/80 border border-border text-xs text-muted-foreground"
-                  >
-                    <span className="max-w-[120px] truncate">{attachment.filename}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${attachment.filename}`}
-                      onClick={() => removeImageAttachment(attachment.id)}
-                      className="min-h-11 min-w-11 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            {renderImageAttachments()}
           </div>
 
           {showMobileKeys && (
@@ -2032,7 +2053,7 @@ return (
           className="hidden"
           onChange={handleFileInputChange}
         />
-        {showVoiceMic && !hasPromptContent && !showStopButton && renderVoiceMic()}
+        {showVoiceMic && !hasPromptContent && renderVoiceMic()}
         {trailingAction !== undefined && (
           <div
             data-testid="composer-trailing-slot"
@@ -2043,26 +2064,7 @@ return (
         )}
       </div>
 
-      {imageAttachments.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2 px-2 py-2">
-          {imageAttachments.map((attachment) => (
-            <div
-              key={attachment.id}
-              className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted/80 border border-border text-xs text-muted-foreground"
-            >
-              <span className="max-w-[120px] truncate">{attachment.filename}</span>
-              <button
-                type="button"
-                aria-label={`Remove ${attachment.filename}`}
-                onClick={() => removeImageAttachment(attachment.id)}
-                className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {renderImageAttachments()}
 
       {showMobileKeys && (
         <div data-testid="composer-keys-row" className="mt-1.5 flex">

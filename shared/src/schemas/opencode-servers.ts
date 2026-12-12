@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { trimUrlTrailingSlashes } from "../utils/url";
 import {
   DevicePairingCodeSchema,
   RemoteAccessHeaderListSchema,
   formatRemoteAccessHeaderParam,
+  parseManagerBrowserPairingLink,
 } from "./device-pairing";
 
 export const LOCAL_OPENCODE_SERVER_ID = "local";
@@ -29,6 +31,7 @@ export const OpenCodeServerSchema = z.object({
 
 export const OpenCodeConnectPairingSchema = z.object({
   connectCode: z.string().regex(/^[A-Za-z0-9_-]+$/).min(1).max(256),
+  candidateUrls: z.array(HttpUrlSchema).min(1).max(16).optional(),
 });
 
 export const CreateOpenCodeServerRequestSchema = z
@@ -94,39 +97,42 @@ export type ManagerAppLink = z.infer<typeof ManagerAppLinkSchema>;
 export interface OpenCodeConnectLink {
   name: string;
   baseUrl: string;
-  pairing: { connectCode: string };
+  urls: string[];
+  pairing: OpenCodeConnectPairing;
 }
 
 const CONNECT_CODE_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
-const CONNECT_LINK_PATH_PATTERN = /^\/auth\/connect\/([A-Za-z0-9_-]{1,256})$/;
+const CONNECT_LINK_PATH_PATTERN = /^(.*)\/auth\/connect\/([A-Za-z0-9_-]{1,256})$/;
 
-function readConnectOrigin(value: string): string | null {
+function normalizeBaseUrl(value: string): string | null {
   let url: URL;
   try {
-    url = new URL(value);
+    url = new URL(value.trim());
   } catch {
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.username || url.password || url.search || url.hash) return null;
-  if (url.pathname !== "/") return null;
-  return url.origin;
+  return `${url.origin}${trimUrlTrailingSlashes(url.pathname)}`;
 }
-
-const ConnectOriginSchema = z.string().transform((value, ctx) => {
-  const origin = readConnectOrigin(value);
-  if (origin === null) {
-    ctx.addIssue({ code: "custom", message: "URL must be an http(s) origin" });
-    return z.NEVER;
-  }
-  return origin;
-});
 
 const ConnectPayloadSchema = z.object({
   code: z.string().regex(CONNECT_CODE_PATTERN),
-  urls: z.array(ConnectOriginSchema).min(1),
+  urls: z.array(z.string()).min(1).max(16),
   name: z.string().optional(),
 });
+
+function buildConnectLink(
+  name: string,
+  urls: string[],
+  connectCode: string,
+): OpenCodeConnectLink | null {
+  const baseUrl = urls[0];
+  if (baseUrl === undefined) return null;
+  const pairing: OpenCodeConnectPairing =
+    urls.length > 1 ? { connectCode, candidateUrls: urls } : { connectCode };
+  return { name, baseUrl, urls, pairing };
+}
 
 function parseConnectPayload(text: string): OpenCodeConnectLink | null {
   let payload: unknown;
@@ -139,15 +145,22 @@ function parseConnectPayload(text: string): OpenCodeConnectLink | null {
   const parsed = ConnectPayloadSchema.safeParse(payload);
   if (!parsed.success) return null;
 
-  const baseUrl = parsed.data.urls[0];
+  const urls: string[] = [];
+  for (const raw of parsed.data.urls) {
+    const normalized = normalizeBaseUrl(raw);
+    if (normalized === null) return null;
+    if (!urls.includes(normalized)) urls.push(normalized);
+  }
+
+  const baseUrl = urls[0];
   if (baseUrl === undefined) return null;
 
   const name = parsed.data.name?.trim();
-  return {
-    name: name !== undefined && name.length > 0 ? name : new URL(baseUrl).hostname,
-    baseUrl,
-    pairing: { connectCode: parsed.data.code },
-  };
+  return buildConnectLink(
+    name !== undefined && name.length > 0 ? name : new URL(baseUrl).hostname,
+    urls,
+    parsed.data.code,
+  );
 }
 
 function parseConnectUrl(text: string): OpenCodeConnectLink | null {
@@ -159,9 +172,13 @@ function parseConnectUrl(text: string): OpenCodeConnectLink | null {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.username || url.password || url.search || url.hash) return null;
-  const connectCode = CONNECT_LINK_PATH_PATTERN.exec(url.pathname)?.[1];
-  if (!connectCode) return null;
-  return { name: url.hostname, baseUrl: url.origin, pairing: { connectCode } };
+  const match = CONNECT_LINK_PATH_PATTERN.exec(url.pathname);
+  if (!match) return null;
+  const prefix = match[1];
+  const connectCode = match[2];
+  if (prefix === undefined || connectCode === undefined) return null;
+  const baseUrl = `${url.origin}${trimUrlTrailingSlashes(prefix)}`;
+  return buildConnectLink(url.hostname, [baseUrl], connectCode);
 }
 
 export function parseOpenCodeConnectLink(text: string): OpenCodeConnectLink | null {
@@ -169,6 +186,14 @@ export function parseOpenCodeConnectLink(text: string): OpenCodeConnectLink | nu
   const link = trimmed.startsWith("{") ? parseConnectPayload(trimmed) : parseConnectUrl(trimmed);
   if (link === null) return null;
   return { ...link, name: link.name.slice(0, 100) };
+}
+
+export function parseManagerSignInLink(text: string): { origin: string; code: string } | null {
+  const browser = parseManagerBrowserPairingLink(text);
+  if (browser !== null) return browser;
+  const appLink = parseManagerAppLink(text);
+  if (appLink === null) return null;
+  return { origin: new URL(appLink.baseUrl).origin, code: appLink.code };
 }
 
 export function buildManagerAppLink(link: ManagerAppLink): string {

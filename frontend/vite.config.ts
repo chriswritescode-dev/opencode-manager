@@ -29,6 +29,10 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
         },
+        "/auth/connect": {
+          target: `http://localhost:${backendPort}`,
+          changeOrigin: true,
+        },
       },
     },
     build: {

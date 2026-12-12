@@ -72,6 +72,25 @@ async function handleResponse(response: Response): Promise<never> {
   )
 }
 
+const unauthorizedListeners = new Set<() => void>()
+
+function subscribeUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+function notifyUnauthorized(): void {
+  unauthorizedListeners.forEach((listener) => {
+    try {
+      listener()
+    } catch {
+      return
+    }
+  })
+}
+
 function buildUrl(url: string, params?: Record<string, string | number | boolean | undefined>): URL {
   const urlObj = new URL(url, window.location.origin)
   if (params) {
@@ -102,6 +121,18 @@ async function fetchWithTimeout(
     })
 
     if (timeoutId) clearTimeout(timeoutId)
+
+    const isRemoteServerProxy = urlObj.pathname.startsWith('/api/opencode/servers/')
+    const isManagerUnauthorized =
+      !isRemoteServerProxy || response.headers.get('x-ocm-auth-required') === '1'
+    if (
+      response.status === 401 &&
+      !acceptedStatuses?.includes(401) &&
+      !urlObj.pathname.startsWith('/api/auth/') &&
+      isManagerUnauthorized
+    ) {
+      notifyUnauthorized()
+    }
 
     if (!response.ok && !acceptedStatuses?.includes(response.status)) {
       await handleResponse(response)
@@ -149,4 +180,4 @@ async function fetchWrapperBlob(
   return response.blob()
 }
 
-export { fetchWrapper, fetchWrapperVoid, fetchWrapperBlob }
+export { fetchWrapper, fetchWrapperVoid, fetchWrapperBlob, subscribeUnauthorized }

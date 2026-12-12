@@ -288,13 +288,15 @@ describe('PromptInput composer layout', () => {
   })
 
   describe('stop action', () => {
-    it.each([true, false])('shows Stop in the input row while a turn runs and hides the mic (mobile: %s)', async (mobile) => {
+    it.each([true, false])('shows Stop and keeps the mic in the input row while a turn runs (mobile: %s)', async (mobile) => {
       const { rerenderWith } = await renderPromptInput({ mobile, isSessionActive: true })
 
       await screen.findByPlaceholderText('Send a message...')
       const stop = screen.getByTitle('Stop')
       expect(inputRow()).toContainElement(stop)
-      expect(micButton()).toBeNull()
+      const mic = micButton()
+      expect(mic).not.toBeNull()
+      expect(inputRow()).toContainElement(mic)
       if (mobile) {
         expect(stop).toHaveClass('min-h-11', 'min-w-11')
       }

@@ -100,11 +100,12 @@ export function buildDevicePairingLinks(input: {
   headers: RemoteAccessHeader[]
   headersUnreadable: boolean
   policy: AppLinkPolicy
+  statusId?: string
 }): DevicePairingLinksResponse {
-  const { origin, name, code, headers, policy } = input
+  const { origin, name, code, headers, policy, statusId } = input
   const baseUrl = origin.origin
 
-  return {
+  const response: DevicePairingLinksResponse = {
     appLink:
       policy.blockedReason === null
         ? buildManagerAppLink({ kind: 'manager', name, baseUrl, code, headers })
@@ -115,4 +116,6 @@ export function buildDevicePairingLinks(input: {
     headerNames: headers.map((header) => header.name),
     warnings: input.headersUnreadable ? [...policy.warnings, 'headers-unreadable'] : policy.warnings,
   }
+  if (statusId !== undefined) response.statusId = statusId
+  return response
 }

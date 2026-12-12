@@ -110,13 +110,14 @@ describe('devicePairing', () => {
     return cookieHeaders(response)
   }
 
-  it('mints a code stored only as a hash with the three-minute lifetime', async () => {
+  it('mints a code stored only as a hash with the five-minute lifetime', async () => {
     const headers = await signUp()
     const mintedAt = Date.now()
 
-    const { code, expiresAt } = await auth.api.createDevicePairingCode({ headers })
+    const { code, expiresAt, id } = await auth.api.createDevicePairingCode({ headers })
 
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(id).toBe(createHash('sha256').update(code).digest('base64url'))
     const lifetimeMs = new Date(expiresAt).getTime() - mintedAt
     expect(lifetimeMs).toBeGreaterThan((DEVICE_PAIRING_CODE_TTL_SECONDS - 5) * 1000)
     expect(lifetimeMs).toBeLessThanOrEqual((DEVICE_PAIRING_CODE_TTL_SECONDS + 5) * 1000)
@@ -391,6 +392,48 @@ describe('devicePairing', () => {
       `device-pairing:${createHash('sha256').update(code).digest('base64url')}`,
       'email-verification:expired',
     ].sort())
+  })
+
+  describe('getDevicePairingCodeStatus', () => {
+    it('reports a freshly minted code as active for its owner', async () => {
+      const headers = await signUp()
+      const { id } = await auth.api.createDevicePairingCode({ headers })
+
+      const status = await auth.api.getDevicePairingCodeStatus({ headers, body: { id } })
+
+      expect(status).toEqual({ active: true })
+    })
+
+    it('reports a redeemed code as inactive', async () => {
+      const headers = await signUp()
+      const { code, id } = await auth.api.createDevicePairingCode({ headers })
+      const redeemed = await auth.handler(redeemRequest(code, 'Chris iPhone'))
+      expect(redeemed.status).toBe(200)
+
+      const status = await auth.api.getDevicePairingCodeStatus({ headers, body: { id } })
+
+      expect(status).toEqual({ active: false })
+    })
+
+    it('reports an expired code as inactive', async () => {
+      const headers = await signUp()
+      const { id } = await auth.api.createDevicePairingCode({ headers })
+      db.prepare('UPDATE verification SET expiresAt = ?').run(Date.now() - 1000)
+
+      const status = await auth.api.getDevicePairingCodeStatus({ headers, body: { id } })
+
+      expect(status).toEqual({ active: false })
+    })
+
+    it('reports another user code as inactive', async () => {
+      const creatorHeaders = await signUp()
+      const { id } = await auth.api.createDevicePairingCode({ headers: creatorHeaders })
+      const otherHeaders = await signUp('other@example.com', 'Other')
+
+      const status = await auth.api.getDevicePairingCodeStatus({ headers: otherHeaders, body: { id } })
+
+      expect(status).toEqual({ active: false })
+    })
   })
 
   it('does not override rate limiting for the redeem endpoint', () => {

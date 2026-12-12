@@ -109,4 +109,14 @@ describe('ComposerPillRows', () => {
 
     expect(screen.getByText('Speaking')).toBeInTheDocument()
   })
+
+  it('floats above the composer and opens the running list upward', async () => {
+    renderPillRows({ messages: [backgroundSubagentTool('child-1')] })
+
+    expect(screen.getByTestId('composer-pill-rows')).toHaveClass('pointer-events-none', 'items-end')
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
+
+    expect(screen.getByRole('button', { name: /1 running/ }).parentElement).toHaveClass('flex-col-reverse')
+  })
 })
