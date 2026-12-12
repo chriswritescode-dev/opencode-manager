@@ -16,11 +16,9 @@ interface TabBarView {
 const MODES: ThemeMode[] = ['dark', 'light']
 const COLOR_THEME_IDS: ColorThemeId[] = [MANAGER_COLOR_THEME_ID, ...OPENCODE_THEMES.map((theme) => theme.id)]
 const DEFAULT_APPEARANCE = { theme: 'dark', colorTheme: MANAGER_COLOR_THEME_ID } as const
-const PRIMARY_NAV = 'Primary navigation'
 const SCHEDULE_NAV = 'Schedule navigation'
 
 const VIEWS: TabBarView[] = [
-  { name: 'schedules-mobile', path: () => '/schedules', label: PRIMARY_NAV, activeTab: 'Schedules' },
   { name: 'repo-schedules-mobile', path: (repo) => `/repos/${repo.id}/schedules`, label: SCHEDULE_NAV, activeTab: 'Jobs' },
 ]
 
@@ -97,11 +95,11 @@ test.describe('mobile tab bar accessibility', () => {
 
   for (const colorTheme of COLOR_THEME_IDS) {
     for (const mode of MODES) {
-      test(`active tab meets color-contrast in ${colorTheme} ${mode}`, async ({ page }) => {
-        await openTabBar(page, '/schedules', PRIMARY_NAV, colorTheme, mode)
+      test(`active tab meets color-contrast in ${colorTheme} ${mode}`, async ({ page, repo }) => {
+        await openTabBar(page, `/repos/${repo.id}/schedules`, SCHEDULE_NAV, colorTheme, mode)
 
         const results = await new AxeBuilder({ page })
-          .include(`nav[aria-label="${PRIMARY_NAV}"] [aria-current="true"]`)
+          .include(`nav[aria-label="${SCHEDULE_NAV}"] [aria-current="true"]`)
           .withRules(['color-contrast'])
           .analyze()
 

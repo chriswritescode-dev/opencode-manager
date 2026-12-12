@@ -20,7 +20,6 @@ import { SettingsDialog } from './components/settings/SettingsDialog'
 import { VersionNotifier } from './components/VersionNotifier'
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
 import { MobileTabBar } from '@/components/navigation/MobileTabBar'
-import { MobileSheetHost } from '@/components/navigation/MobileSheetHost'
 import { MobileDrawerShell } from '@/components/navigation/MobileDrawerShell'
 import { CatchUpOverlay } from '@/components/navigation/CatchUpOverlay'
 import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
@@ -189,7 +188,6 @@ export function AppShell() {
             </div>
           </div>
           <MobileTabBar />
-          <MobileSheetHost />
           <PhoneCatchUpOverlay />
           <PermissionDialogWrapper />
           <SSHHostKeyDialogWrapper />

@@ -161,7 +161,7 @@ describe('SessionDetail remote server mode', () => {
     )
   })
 
-  it('keeps only the remote-capable tools and the More button', async () => {
+  it('keeps only the remote-capable tools and the drawer trigger', async () => {
     renderRemoteSession()
     await screen.findByText('Remote chat')
 
@@ -171,7 +171,7 @@ describe('SessionDetail remote server mode', () => {
     for (const label of ['Files', 'Preview', 'Actions', 'Schedules', 'Secrets']) {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open sessions' })).toBeInTheDocument()
   })
 
   it('shows the session goal bar for a remote session', async () => {

@@ -27,7 +27,7 @@ import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useMobile } from "@/hooks/useMobile";
-import { useMobileTabBar } from "@/hooks/useMobileTabBar";
+import { useMobileDrawer } from "@/hooks/useMobileDrawer";
 import { useToolPanelLayout } from "@/hooks/useToolPanelLayout";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import { useTTS } from "@/hooks/useTTS";
@@ -76,7 +76,7 @@ import { BackgroundWorkBar } from "@/components/session/BackgroundWorkBar";
 import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
-import { SessionMoreButton } from "@/components/navigation/SessionMoreButton";
+import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
 import { SideQuestionDialog } from "@/components/session/SideQuestionDialog";
 import { SessionMessagePickerDialog } from "@/components/session/SessionMessagePickerDialog";
 import { ChangesWalkthroughSheet, type WalkthroughSourceRequest } from "@/components/session/ChangesWalkthroughSheet";
@@ -158,7 +158,7 @@ export function SessionDetail() {
   const [forkPickerLoading, setForkPickerLoading] = useState(false);
 
   const isMobile = useMobile();
-  const { open: openMobileSheet } = useMobileTabBar();
+  const { openDrawer } = useMobileDrawer();
   const { docked, showRail } = useToolPanelLayout();
   const sidePanel = useToolPanel(showRail);
   const { activeTool: activePanelTool, toggleTool: togglePanelTool } = sidePanel;
@@ -379,11 +379,11 @@ export function SessionDetail() {
 
   const handleShowSessionsDialog = useCallback(() => {
     if (isMobile) {
-      openMobileSheet('sessions');
+      openDrawer();
       return;
     }
     if (activePanelTool !== 'sessions') togglePanelTool('sessions');
-  }, [isMobile, openMobileSheet, activePanelTool, togglePanelTool]);
+  }, [isMobile, openDrawer, activePanelTool, togglePanelTool]);
   const handleShowMcpDialog = useCallback(() => setMcpDialogOpen(true), [setMcpDialogOpen]);
   const handleShowSkillsDialog = useCallback(() => setSkillsDialogOpen(true), [setSkillsDialogOpen]);
   const handleShowWalkthrough = useCallback((source?: WalkthroughSource) => {
@@ -885,7 +885,7 @@ export function SessionDetail() {
               )}
               <PendingActionsGroup showScheduleReports={!isRemoteServer} />
             </div>
-            <SessionMoreButton />
+            <DrawerTriggerButton className="md:hidden" />
           </Header.Actions>
         </Header>
         <ReconnectingBanner key={sessionId} connected={streamConnected} />
