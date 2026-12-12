@@ -259,4 +259,44 @@ describe('ConnectDeviceDialog', () => {
     expect(linkRequests()).toBe(2)
     expect(screen.getByAltText('Mobile app pairing QR code')).toBeInTheDocument()
   })
+
+  it('does not report a pairing when an inactive status arrives just before the code expires', async () => {
+    vi.useFakeTimers()
+    const startedAt = new Date('2026-01-01T00:00:00.000Z').getTime()
+    vi.setSystemTime(startedAt)
+    const serverExpiresAt = startedAt + 297_500
+
+    const { linkRequests, statusRequests } = renderDialog({
+      respond: () => ({ json: { ...BASE_LINKS, statusId: 'status-1' } }),
+      status: () => ({ json: { active: Date.now() < serverExpiresAt } }),
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByAltText('Mobile app pairing QR code')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(297_000)
+    })
+
+    expect(statusRequests()).toBeGreaterThan(0)
+    expect(screen.queryByText('Device paired')).not.toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+
+    expect(screen.queryByText('Device paired')).not.toBeInTheDocument()
+    expect(linkRequests()).toBe(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+
+    expect(linkRequests()).toBe(2)
+    expect(screen.queryByText('Device paired')).not.toBeInTheDocument()
+    expect(screen.getByAltText('Mobile app pairing QR code')).toBeInTheDocument()
+  })
 })

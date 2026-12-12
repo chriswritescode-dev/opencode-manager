@@ -177,6 +177,18 @@ describe('PromptInput per-session composer draft', () => {
     expect(screen.getByRole('button', { name: 'Remove pic.png' })).toBeInTheDocument()
   })
 
+  it('renders a compact thumbnail preview for an attached image', async () => {
+    const { container } = await renderPromptInput({ sessionID: 'session-a' })
+
+    await attachImage(container)
+
+    const thumbnail = container.querySelector('img')
+    expect(thumbnail).not.toBeNull()
+    expect(thumbnail?.getAttribute('src')).toMatch(/^data:image\/png/)
+    expect(thumbnail).toHaveClass('h-5', 'w-5', 'object-cover')
+    expect(screen.getByRole('button', { name: 'Remove pic.png' })).toBeInTheDocument()
+  })
+
   it('turns a long phone paste into a card and sends it after the prompt', async () => {
     const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true })
     const longText = Array.from({ length: 13 }, (_, index) => `line ${index + 1}`).join('\n')

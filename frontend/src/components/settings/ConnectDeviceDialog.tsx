@@ -38,6 +38,7 @@ const BROWSER_HINT =
 
 const LINKS_FAILED_MESSAGE = 'Failed to create pairing links'
 const STATUS_POLL_INTERVAL_MS = 2000
+const STATUS_EXPIRY_MARGIN_MS = STATUS_POLL_INTERVAL_MS * 2
 
 interface ConnectDeviceDialogProps {
   open: boolean
@@ -64,14 +65,14 @@ export function ConnectDeviceDialog({ open, onOpenChange }: ConnectDeviceDialogP
   const requestLinks = useCallback(() => {
     setError(null)
     setPaired(false)
+    const requestedAt = Date.now()
     mutate(
       {},
       {
         onSuccess: (response) => {
-          const receivedAt = Date.now()
           setLinks(response)
-          setLocalExpiresAt(receivedAt + DEVICE_PAIRING_CODE_TTL_SECONDS * 1000)
-          setNow(receivedAt)
+          setLocalExpiresAt(requestedAt + DEVICE_PAIRING_CODE_TTL_SECONDS * 1000)
+          setNow(Date.now())
         },
         onError: (requestError) => {
           setLinks(null)
@@ -125,10 +126,11 @@ export function ConnectDeviceDialog({ open, onOpenChange }: ConnectDeviceDialogP
     if (!open || paired || statusId === undefined || localExpiresAt === null) return undefined
     let cancelled = false
     const interval = setInterval(() => {
+      if (Date.now() >= localExpiresAt - STATUS_EXPIRY_MARGIN_MS) return
       void getDevicePairingCodeStatus(statusId)
         .then((status) => {
           if (cancelled || status.active) return
-          if (Date.now() >= localExpiresAt) return
+          if (Date.now() >= localExpiresAt - STATUS_EXPIRY_MARGIN_MS) return
           setPaired(true)
           void invalidatePairedDevices()
         })

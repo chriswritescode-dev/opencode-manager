@@ -666,7 +666,16 @@ export const MessageThread = memo(function MessageThread({
   const showReasoning = preferences?.showReasoning ?? false
   const groupToolCalls = preferences?.groupToolCalls ?? true
 
-  const lastUserMessageId = useMemo(() => findLastUserMessageId(messages), [messages])
+  const pendingUserIds = useMemo(
+    () => new Set(pending.filter((item) => item.type === 'user').map((item) => item.id)),
+    [pending],
+  )
+  const visibleMessages = useMemo(
+    () => (pendingUserIds.size === 0 ? messages : messages.filter((message) => !pendingUserIds.has(message.id))),
+    [messages, pendingUserIds],
+  )
+
+  const lastUserMessageId = useMemo(() => findLastUserMessageId(visibleMessages), [visibleMessages])
 
   const shellOutcomesKey = useMemo(
     () => [...collectBackgroundParts(messages).shellNotices].map(([id, outcome]) => `${id}=${outcome}`).join(','),
@@ -686,15 +695,15 @@ export const MessageThread = memo(function MessageThread({
   const nextAssistantIdByMessageId = useMemo(() => {
     const map = new Map<string, string | undefined>()
     let nextAssistantId: string | undefined
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index]
+    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
+      const message = visibleMessages[index]
       map.set(message.id, nextAssistantId)
       if (message.type === 'assistant') {
         nextAssistantId = message.id
       }
     }
     return map
-  }, [messages])
+  }, [visibleMessages])
 
   const handleStartEditUserMessage = useCallback((userMessageId: string) => {
     setEditingUserMessageId(userMessageId)
@@ -704,7 +713,7 @@ export const MessageThread = memo(function MessageThread({
     setEditingUserMessageId(null)
   }, [])
 
-  if (messages.length === 0 && pending.length === 0) {
+  if (visibleMessages.length === 0 && pending.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground">
         No messages yet. Start a conversation below.
@@ -714,7 +723,7 @@ export const MessageThread = memo(function MessageThread({
 
   return (
     <div className="flex flex-col space-y-2 p-2 overflow-x-hidden">
-      {messages.map((message) => (
+      {visibleMessages.map((message) => (
         <MessageRow
           key={message.id}
           message={message}

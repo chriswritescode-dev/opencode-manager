@@ -104,7 +104,7 @@ describe('OpenCodeServerDialog', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Office')
     expect(screen.getByLabelText('URL')).toHaveValue('https://relay.one.example:8443/prefix')
     expect(screen.queryByText(originChangeWarning)).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Username')).toHaveValue('opencode')
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -121,6 +121,51 @@ describe('OpenCodeServerDialog', () => {
         candidateUrls: ['https://relay.one.example:8443/prefix', 'https://relay.two.example'],
       },
     })
+  })
+
+  it('allows a custom username to be paired and submits it with the pairing', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderDialog()
+
+    await user.clear(screen.getByLabelText('Username'))
+    await user.type(screen.getByLabelText('Username'), 'alice')
+    await user.type(screen.getByLabelText('Pairing link'), nativePairingLink)
+    await user.click(screen.getByRole('button', { name: 'Use link' }))
+
+    expect(screen.getByLabelText('Username')).toHaveValue('alice')
+
+    await user.click(screen.getByRole('button', { name: 'Add server' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      name: 'abc.def.opentunnel.xyz',
+      baseUrl: 'https://abc.def.opentunnel.xyz',
+      username: 'alice',
+      password: '',
+      pairing: { connectCode: 'AbC_12-x' },
+    })
+  })
+
+  it('restores pre-pairing form values when clearing a pairing link', async () => {
+    const user = userEvent.setup()
+    renderDialog({ server: { ...savedServer, username: 'alice', baseUrl: 'https://office.example.com' } })
+
+    await user.type(screen.getByLabelText('Password'), 'server-password')
+    await user.click(screen.getByLabelText('Clear stored password'))
+
+    await user.type(screen.getByLabelText('Pairing link'), nativePairingLink)
+    await user.click(screen.getByRole('button', { name: 'Use link' }))
+
+    expect(screen.getByLabelText('URL')).toHaveValue('https://abc.def.opentunnel.xyz')
+    expect(screen.getByText('Pairing with abc.def.opentunnel.xyz')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Office')
+    expect(screen.getByLabelText('URL')).toHaveValue('https://office.example.com')
+    expect(screen.getByLabelText('Username')).toHaveValue('alice')
+    expect(screen.getByLabelText('Password')).toHaveValue('server-password')
+    expect(screen.getByLabelText('Clear stored password')).toBeChecked()
   })
 
   it('rejects an invalid pairing link with an inline error', async () => {

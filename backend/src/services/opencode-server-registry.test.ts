@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from 'bun:sqlite'
 import { z } from 'zod'
-import type { OpenCodeServer } from '@opencode-manager/shared/schemas'
+import { CreateOpenCodeServerRequestSchema, type OpenCodeServer } from '@opencode-manager/shared/schemas'
 import type { JsonValue } from '@opencode-manager/shared/utils'
 import { selectRow } from '../db/rows'
 import { decryptSecret } from '../utils/crypto'
@@ -97,17 +97,17 @@ describe('OpenCodeServerRegistry', () => {
       expect(readStoredSecret(db, server.id)).toBeNull()
     })
 
-    it('redeems a native pairing link and stores the session token', async () => {
+    it('redeems a native pairing link and preserves a custom username', async () => {
       fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'session-token' }))
 
       const server = await createServer({
         name: 'Tunnel',
         baseUrl: 'https://abc.def.opentunnel.xyz/',
-        username: 'ignored',
+        username: 'alice',
         pairing: { connectCode: 'AbC_12-x' },
       })
 
-      expect(server.username).toBe('opencode')
+      expect(server.username).toBe('alice')
       expect(server.hasPassword).toBe(true)
       expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('session-token')
 
@@ -115,6 +115,20 @@ describe('OpenCodeServerRegistry', () => {
       expect(url).toBe('https://abc.def.opentunnel.xyz/auth/connect/AbC_12-x')
       expect(init?.method).toBeUndefined()
       expect(new Headers(init?.headers).get('accept')).toBe('application/json')
+    })
+
+    it('defaults the username to opencode when pairing without one', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'session-token' }))
+
+      const request = CreateOpenCodeServerRequestSchema.parse({
+        name: 'Tunnel',
+        baseUrl: 'https://abc.def.opentunnel.xyz',
+        pairing: { connectCode: 'AbC_12-x' },
+      })
+      const server = await registry.create(request)
+
+      expect(server.username).toBe('opencode')
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('session-token')
     })
 
     it('fails with a pairing error when the native pairing endpoint rejects the code', async () => {
@@ -192,7 +206,7 @@ describe('OpenCodeServerRegistry', () => {
         }
         if (target === `${preferred}/api/info`) {
           expect(new Headers(init?.headers).get('authorization')).toBe(
-            `Basic ${btoa('opencode:session-token')}`,
+            `Basic ${btoa('alice:session-token')}`,
           )
           return jsonResponse({ version: '2.5.1' })
         }
@@ -202,15 +216,59 @@ describe('OpenCodeServerRegistry', () => {
       const server = await createServer({
         name: 'Tunnel',
         baseUrl: preferred,
+        username: 'alice',
         pairing: { connectCode: 'AbC_12-x', candidateUrls: [alternate] },
       })
 
       expect(server.baseUrl).toBe(preferred)
+      expect(server.username).toBe('alice')
       expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('session-token')
     })
 
     it('reports an expired pairing link when every candidate rejects the code', async () => {
       fetchFn.mockResolvedValue(new Response(null, { status: 401 }))
+
+      const error = await captureServerError(createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://preferred.example.com',
+        pairing: { connectCode: 'AbC_12-x', candidateUrls: ['https://alternate.example.com'] },
+      }))
+
+      expect(error).toBeInstanceOf(OpenCodeServerPairingError)
+      expect(error.message).toBe('Pairing link expired or already used')
+      expect(registry.list()).toEqual([])
+    })
+
+    it('reports an alternate rejection when the primary pairing URL is unreachable', async () => {
+      fetchFn.mockImplementation(async (url) => {
+        const target = String(url)
+        if (target === 'https://alternate.example.com/auth/connect/AbC_12-x') {
+          return new Response(null, { status: 401 })
+        }
+        throw new Error('connect ECONNREFUSED')
+      })
+
+      const error = await captureServerError(createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://preferred.example.com',
+        pairing: { connectCode: 'AbC_12-x', candidateUrls: ['https://alternate.example.com'] },
+      }))
+
+      expect(error).toBeInstanceOf(OpenCodeServerPairingError)
+      expect(error.message).toBe(
+        'Could not reach the primary pairing URL, and an alternate URL rejected the pairing code',
+      )
+      expect(registry.list()).toEqual([])
+    })
+
+    it('reports an expired pairing link when the primary URL rejects the code and the alternate is unreachable', async () => {
+      fetchFn.mockImplementation(async (url) => {
+        const target = String(url)
+        if (target === 'https://preferred.example.com/auth/connect/AbC_12-x') {
+          return new Response(null, { status: 401 })
+        }
+        throw new Error('connect ECONNREFUSED')
+      })
 
       const error = await captureServerError(createServer({
         name: 'Tunnel',
@@ -348,6 +406,39 @@ describe('OpenCodeServerRegistry', () => {
       expect(updated.username).toBe('opencode')
       expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('paired-pass')
       expect(fetchFn.mock.calls[0]?.[0]).toBe('https://other-host.example.com/auth/connect/AbC_12-x')
+    })
+
+    it('preserves an existing custom username when pairing without a username', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'paired-pass' }))
+      const server = await createServer({
+        name: 'Studio',
+        baseUrl: 'https://studio.example.com',
+        username: 'alice',
+        password: 'super-secret',
+      })
+
+      const updated = await registry.update(server.id, { pairing: { connectCode: 'AbC_12-x' } })
+
+      expect(updated.username).toBe('alice')
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('paired-pass')
+    })
+
+    it('updates the username when pairing with a new username', async () => {
+      fetchFn.mockResolvedValueOnce(jsonResponse({ token: 'paired-pass' }))
+      const server = await createServer({
+        name: 'Studio',
+        baseUrl: 'https://studio.example.com',
+        username: 'alice',
+        password: 'super-secret',
+      })
+
+      const updated = await registry.update(server.id, {
+        username: 'bob',
+        pairing: { connectCode: 'AbC_12-x' },
+      })
+
+      expect(updated.username).toBe('bob')
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe('paired-pass')
     })
 
     it('redeems a native pairing link against the stored base URL', async () => {
@@ -649,6 +740,32 @@ describe('OpenCodeServerRegistry', () => {
       expect(new Headers(requests[0]!.init?.headers).get('authorization')).toBe(
         `Basic ${btoa(`opencode:${originalToken}`)}`,
       )
+    })
+
+    it('sends the stored custom username when renewing a pairing token', async () => {
+      const originalToken = pairingToken(Date.now() + 3 * DAY_MS)
+      const server = await createServer({
+        name: 'Tunnel',
+        baseUrl: 'https://studio.example.com',
+        username: 'alice',
+        password: originalToken,
+      })
+
+      const requests: Array<{ url: string; init: RequestInit | undefined }> = []
+      fetchFn.mockImplementation(async (url, init) => {
+        requests.push({ url: String(url), init })
+        if (String(url).endsWith('/api/pair')) return jsonResponse({ code: 'renew-code', expires_in: 300 })
+        return jsonResponse({ token: renewedToken })
+      })
+
+      await registry.renewExpiringPairingTokens()
+
+      expect(requests[0]?.url).toBe('https://studio.example.com/api/pair')
+      expect(new Headers(requests[0]!.init?.headers).get('authorization')).toBe(
+        `Basic ${btoa(`alice:${originalToken}`)}`,
+      )
+      expect(decryptSecret(readStoredSecret(db, server.id)!.value)).toBe(renewedToken)
+      expect(registry.get(server.id)?.username).toBe('alice')
     })
 
     it('leaves a token that expires beyond the renewal window unchanged', async () => {

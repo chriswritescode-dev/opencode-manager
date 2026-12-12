@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -143,6 +143,12 @@ export function OpenCodeServerDialog({
   const [testResult, setTestResult] = useState<OpenCodeServerTestResult | null>(null)
   const [testError, setTestError] = useState<string | null>(null)
   const [isTesting, setIsTesting] = useState(false)
+  const prePairingValues = useRef<{
+    name: string
+    baseUrl: string
+    password: string
+    clearPassword: boolean
+  } | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -153,6 +159,7 @@ export function OpenCodeServerDialog({
     setClearPassword(false)
     setTestResult(null)
     setTestError(null)
+    prePairingValues.current = null
   }, [open, server, form])
 
   const baseUrlValue = form.watch('baseUrl')
@@ -179,11 +186,18 @@ export function OpenCodeServerDialog({
     setLinkError(null)
     setTestResult(null)
     setTestError(null)
+    if (pairingLink === null) {
+      prePairingValues.current = {
+        name: form.getValues('name'),
+        baseUrl: form.getValues('baseUrl'),
+        password: form.getValues('password'),
+        clearPassword,
+      }
+    }
     if (!isEditing || form.getValues('name').trim().length === 0) {
       form.setValue('name', link.name, { shouldValidate: true })
     }
     form.setValue('baseUrl', link.baseUrl, { shouldValidate: true })
-    form.setValue('username', OPENCODE_SERVER_USERNAME, { shouldValidate: true })
     form.setValue('password', '')
     setClearPassword(false)
   }
@@ -192,6 +206,14 @@ export function OpenCodeServerDialog({
     setPairingLink(null)
     setLinkInput('')
     setLinkError(null)
+    const snapshot = prePairingValues.current
+    if (snapshot) {
+      form.setValue('name', snapshot.name, { shouldValidate: true })
+      form.setValue('baseUrl', snapshot.baseUrl, { shouldValidate: true })
+      form.setValue('password', snapshot.password)
+      setClearPassword(snapshot.clearPassword)
+      prePairingValues.current = null
+    }
   }
 
   const collectValues = (): OpenCodeServerFormValues => ({
@@ -338,69 +360,67 @@ export function OpenCodeServerDialog({
                 </div>
               )}
 
+              <FormField
+                control={form.control}
+                name="username"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Username</FormLabel>
+                    <FormControl>
+                      <Input {...field} autoComplete="username" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
               {!pairingLink && (
-                <>
+                <div className="space-y-3">
                   <FormField
                     control={form.control}
-                    name="username"
+                    name="password"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Username</FormLabel>
+                        <FormLabel>Password</FormLabel>
                         <FormControl>
-                          <Input {...field} autoComplete="username" />
+                          <Input
+                            {...field}
+                            type="password"
+                            autoComplete="new-password"
+                            disabled={clearPassword}
+                            placeholder={isEditing ? 'Leave blank to keep the current password' : 'Server password'}
+                          />
                         </FormControl>
+                        <FormDescription>
+                          {isEditing
+                            ? 'Leave blank to keep the current password.'
+                            : 'Password used to authenticate with the remote server.'}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
 
-                  <div className="space-y-3">
-                    <FormField
-                      control={form.control}
-                      name="password"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Password</FormLabel>
-                          <FormControl>
-                            <Input
-                              {...field}
-                              type="password"
-                              autoComplete="new-password"
-                              disabled={clearPassword}
-                              placeholder={isEditing ? 'Leave blank to keep the current password' : 'Server password'}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            {isEditing
-                              ? 'Leave blank to keep the current password.'
-                              : 'Password used to authenticate with the remote server.'}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                  {needsCredentialsForOriginChange && (
+                    <div role="status" className="flex items-start gap-2 rounded-md border border-warning/40 p-2 text-sm text-warning">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>Changing the server address requires re-entering the password or pairing again.</span>
+                    </div>
+                  )}
 
-                    {needsCredentialsForOriginChange && (
-                      <div role="status" className="flex items-start gap-2 rounded-md border border-warning/40 p-2 text-sm text-warning">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                        <span>Changing the server address requires re-entering the password or pairing again.</span>
-                      </div>
-                    )}
-
-                    {isEditing && server?.hasPassword && (
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id="clear-password"
-                          checked={clearPassword}
-                          onCheckedChange={(checked) => setClearPassword(checked === true)}
-                        />
-                        <Label htmlFor="clear-password" className="font-normal">
-                          Clear stored password
-                        </Label>
-                      </div>
-                    )}
-                  </div>
-                </>
+                  {isEditing && server?.hasPassword && (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="clear-password"
+                        checked={clearPassword}
+                        onCheckedChange={(checked) => setClearPassword(checked === true)}
+                      />
+                      <Label htmlFor="clear-password" className="font-normal">
+                        Clear stored password
+                      </Label>
+                    </div>
+                  )}
+                </div>
               )}
 
               <FormField

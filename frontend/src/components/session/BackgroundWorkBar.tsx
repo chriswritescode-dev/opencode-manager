@@ -332,12 +332,12 @@ export function BackgroundWorkBar({
   if (isPill) {
     const runningCount = tasks.length + runningMultiRunEntries.length
     return (
-      <div className="flex flex-col gap-2 text-xs">
+      <div className="flex flex-col-reverse items-start gap-2 text-xs">
         {reconcilers}
         <button
           type="button"
           onClick={() => setExpanded((value) => !value)}
-          className="flex min-h-11 w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 text-foreground transition-colors hover:bg-accent"
+          className="flex min-h-9 w-fit items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-accent"
           aria-expanded={expanded}
         >
           <ActivitySpinner className="text-warning" />
@@ -345,7 +345,7 @@ export function BackgroundWorkBar({
           {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
         </button>
         {expanded && (
-          <div className="rounded-xl border border-border bg-card">
+          <div className="max-h-48 w-full overflow-auto rounded-xl border border-border bg-card/95 shadow-md backdrop-blur-sm">
             {tasks.length > 0 && <ul>{taskRows}</ul>}
             {hasRunningMultiRun && (
               <ul>

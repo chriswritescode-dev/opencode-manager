@@ -1072,6 +1072,21 @@ export function SessionDetail() {
                 cn("w-full md:w-[94%] md:max-w-4xl", isFormOpen && !isMobile && "flex max-h-full min-h-0 flex-col"),
               )}
             >
+              {isMobile && (
+                <div className="pointer-events-none absolute bottom-full left-[3%] right-[3%] z-40 mb-2 pr-12">
+                  <ComposerPillRows
+                    sessionID={sessionId}
+                    directory={sessionDirectory}
+                    messages={messages}
+                    isSessionActive={isSessionActive}
+                    pending={pendingPrompts}
+                    connected={streamConnected}
+                    onChildSessionClick={handleChildSessionClick}
+                    multiRunTarget={multiRunTarget}
+                    ttsSlot={<TextToSpeechMiniBar />}
+                  />
+                </div>
+              )}
               <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
                 {showScrollButton && isMobile && (
                   <button
@@ -1147,19 +1162,7 @@ export function SessionDetail() {
                 <div className="px-[3%] md:px-0">
                   <SessionSendErrorBanner sessionId={sessionId} isConnected={streamConnected} isReconnecting={streamReconnecting} />
                   <SessionGoalBar sessionID={sessionId} directory={resolvedDirectory} />
-                  {isMobile ? (
-                    <ComposerPillRows
-                      sessionID={sessionId}
-                      directory={sessionDirectory}
-                      messages={messages}
-                      isSessionActive={isSessionActive}
-                      pending={pendingPrompts}
-                      connected={streamConnected}
-                      onChildSessionClick={handleChildSessionClick}
-                      multiRunTarget={multiRunTarget}
-                      ttsSlot={<TextToSpeechMiniBar />}
-                    />
-                  ) : (
+                  {!isMobile && (
                     <BackgroundWorkBar
                       sessionID={sessionId}
                       directory={sessionDirectory}

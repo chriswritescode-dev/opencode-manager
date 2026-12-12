@@ -608,6 +608,46 @@ describe('MessageThread', () => {
     expect(screen.getByText('QUEUED')).toBeInTheDocument()
   })
 
+  it('renders a pending steering prompt once instead of duplicating its materialized message', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+
+    const pending: SessionInboxUser[] = [
+      {
+        id: 'inbox_steer',
+        sessionID: 'test-session',
+        type: 'user',
+        payload: { text: 'Steer the turn' },
+        delivery: 'steer',
+        time: { created: Date.now() },
+      },
+    ]
+    const messages = [userMessage('1', 'Hello'), userMessage('inbox_steer', 'Steer the turn')]
+
+    const view = renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={pending}
+      />,
+    )
+
+    expect(screen.getAllByText('Steer the turn')).toHaveLength(1)
+    expect(screen.getByText('STEERING')).toBeInTheDocument()
+
+    view.unmount()
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getAllByText('Steer the turn')).toHaveLength(1)
+    expect(screen.queryByText('STEERING')).toBeNull()
+  })
+
   it('renders step file changes from the assistant snapshot and opens clicked files', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
     const onFileClick = vi.fn()
