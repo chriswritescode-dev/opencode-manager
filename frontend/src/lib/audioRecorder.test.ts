@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Mock } from 'vitest'
 import { waitFor } from '@testing-library/react'
-import { AudioRecorder, type AudioRecorderState } from './audioRecorder'
+import { AudioRecorder, type AudioContinuationState, type AudioRecorderState } from './audioRecorder'
 import type { SttEndOfSpeechReason } from './webSpeechRecognizer'
 
 class FakeMediaRecorder {
@@ -57,6 +57,95 @@ function createMockStream(tracks: MockTrack[] = [createMockTrack()]): MockStream
 }
 
 const originalArrayBuffer = Blob.prototype.arrayBuffer
+
+interface FakeDecodedAudio {
+  numberOfChannels: number
+  getChannelData: (channel: number) => Float32Array
+}
+
+interface FakeBiquadFilter {
+  type: BiquadFilterType
+  frequency: { value: number }
+  Q: { value: number }
+  connect: Mock<(destination: AudioNode) => void>
+  disconnect: Mock<() => void>
+}
+
+interface MonitoringContextConfig {
+  decodeError?: boolean
+  decodeDelayMs?: number
+}
+
+function installMonitoringAudioContext(
+  amplitude: () => number,
+  config: MonitoringContextConfig = {},
+) {
+  const contexts: FakeAudioContext[] = []
+
+  class FakeAudioContext {
+    state: AudioContextState = 'running'
+    close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    resume = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+
+    createMediaStreamSource = vi.fn(() => ({
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+    }))
+
+    createBiquadFilter = vi.fn<() => FakeBiquadFilter>(() => ({
+      type: 'lowpass',
+      frequency: { value: 0 },
+      Q: { value: 0 },
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+    }))
+
+    createAnalyser = vi.fn(() => ({
+      fftSize: 0,
+      connect: vi.fn<(destination: AudioNode) => void>(),
+      disconnect: vi.fn<() => void>(),
+      getFloatTimeDomainData: vi.fn<(samples: Float32Array) => void>((samples) => {
+        samples.fill(amplitude())
+      }),
+      getByteTimeDomainData: vi.fn<(samples: Uint8Array) => void>((samples) => {
+        samples.fill(128 + Math.round(amplitude() * 127))
+      }),
+    }))
+
+    decodeAudioData: () => Promise<FakeDecodedAudio> = createDecoder(config)
+
+    constructor() {
+      contexts.push(this)
+    }
+  }
+
+  Object.defineProperty(window, 'AudioContext', {
+    value: FakeAudioContext,
+    writable: true,
+    configurable: true,
+  })
+  return contexts
+}
+
+function createDecoder(config: MonitoringContextConfig): () => Promise<FakeDecodedAudio> {
+  const decoded: FakeDecodedAudio = {
+    numberOfChannels: 1,
+    getChannelData: () => new Float32Array([0.5, 0.5, 0.5, 0.5]),
+  }
+  if (config.decodeError) {
+    return async () => {
+      throw new Error('decode failed')
+    }
+  }
+  if (config.decodeDelayMs !== undefined) {
+    const delay = config.decodeDelayMs
+    return () =>
+      new Promise<FakeDecodedAudio>(resolve => {
+        setTimeout(() => resolve(decoded), delay)
+      })
+  }
+  return async () => decoded
+}
 
 describe('AudioRecorder.isSupported', () => {
   afterEach(() => {
@@ -526,77 +615,6 @@ describe('AudioRecorder endpointing', () => {
   let onNoSpeech: Mock<() => void>
   let onEndOfSpeech: Mock<(reason: SttEndOfSpeechReason) => void>
 
-  interface FakeDecodedAudio {
-    numberOfChannels: number
-    getChannelData: (channel: number) => Float32Array
-  }
-
-  interface FakeBiquadFilter {
-    type: BiquadFilterType
-    frequency: { value: number }
-    Q: { value: number }
-    connect: Mock<(destination: AudioNode) => void>
-    disconnect: Mock<() => void>
-  }
-
-  function installMonitoringAudioContext(
-    amplitude: () => number,
-    config: { decodeError?: boolean } = {},
-  ) {
-    const contexts: FakeAudioContext[] = []
-
-    class FakeAudioContext {
-      state: AudioContextState = 'running'
-      close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
-      resume = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
-
-      createMediaStreamSource = vi.fn(() => ({
-        connect: vi.fn<(destination: AudioNode) => void>(),
-        disconnect: vi.fn<() => void>(),
-      }))
-
-      createBiquadFilter = vi.fn<() => FakeBiquadFilter>(() => ({
-        type: 'lowpass',
-        frequency: { value: 0 },
-        Q: { value: 0 },
-        connect: vi.fn<(destination: AudioNode) => void>(),
-        disconnect: vi.fn<() => void>(),
-      }))
-
-      createAnalyser = vi.fn(() => ({
-        fftSize: 0,
-        connect: vi.fn<(destination: AudioNode) => void>(),
-        disconnect: vi.fn<() => void>(),
-        getFloatTimeDomainData: vi.fn<(samples: Float32Array) => void>((samples) => {
-          samples.fill(amplitude())
-        }),
-        getByteTimeDomainData: vi.fn<(samples: Uint8Array) => void>((samples) => {
-          samples.fill(128 + Math.round(amplitude() * 127))
-        }),
-      }))
-
-      decodeAudioData: () => Promise<FakeDecodedAudio> = config.decodeError
-        ? async () => {
-            throw new Error('decode failed')
-          }
-        : async () => ({
-            numberOfChannels: 1,
-            getChannelData: () => new Float32Array([0.5, 0.5, 0.5, 0.5]),
-          })
-
-      constructor() {
-        contexts.push(this)
-      }
-    }
-
-    Object.defineProperty(window, 'AudioContext', {
-      value: FakeAudioContext,
-      writable: true,
-      configurable: true,
-    })
-    return contexts
-  }
-
   beforeEach(() => {
     FakeMediaRecorder._instances = []
     FakeMediaRecorder._supportedTypes = new Set(['audio/webm;codecs=opus'])
@@ -837,5 +855,227 @@ describe('AudioRecorder endpointing', () => {
 
     expect(filters[0].disconnect).toHaveBeenCalled()
     expect(filters[1].disconnect).toHaveBeenCalled()
+  })
+})
+
+describe('AudioRecorder hold continuation', () => {
+  let mockGetUserMedia: GetUserMediaMock
+  let mockTrack: MockTrack
+  let mockStream: MockStream
+  let recorder: AudioRecorder
+  let onDataAvailable: Mock<(blob: Blob) => void>
+  let onNoSpeech: Mock<() => void>
+  let onEndOfSpeech: Mock<(reason: SttEndOfSpeechReason) => void>
+  let onContinuationStateChange: Mock<(state: AudioContinuationState) => void>
+
+  function speechWindow(elapsed: number, windows: [number, number][]): number {
+    return windows.some(([start, end]) => elapsed >= start && elapsed < end) ? 0.2 : 0
+  }
+
+  beforeEach(() => {
+    FakeMediaRecorder._instances = []
+    FakeMediaRecorder._supportedTypes = new Set(['audio/webm;codecs=opus'])
+    Object.defineProperty(window, 'MediaRecorder', {
+      value: FakeMediaRecorder,
+      writable: true,
+      configurable: true,
+    })
+
+    mockTrack = createMockTrack()
+    mockStream = createMockStream([mockTrack])
+    mockGetUserMedia = vi.fn<(constraints?: MediaStreamConstraints) => Promise<MockStream>>().mockResolvedValue(mockStream)
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: mockGetUserMedia },
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      configurable: true,
+      writable: true,
+    })
+
+    onDataAvailable = vi.fn<(blob: Blob) => void>()
+    onNoSpeech = vi.fn<() => void>()
+    onEndOfSpeech = vi.fn<(reason: SttEndOfSpeechReason) => void>()
+    onContinuationStateChange = vi.fn<(state: AudioContinuationState) => void>()
+
+    recorder = new AudioRecorder()
+    recorder.setOnDataAvailable(onDataAvailable)
+    recorder.setOnNoSpeech(onNoSpeech)
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window, 'AudioContext', {
+      value: undefined,
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: originalArrayBuffer,
+      configurable: true,
+      writable: true,
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('rolls to a second MediaRecorder on the same live stream after a pause', async () => {
+    const startedAt = Date.now()
+    installMonitoringAudioContext(() => (Date.now() - startedAt < 600 ? 0.2 : 0))
+
+    await recorder.start({
+      endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+      holdContinuation: true,
+      onContinuationStateChange,
+    })
+
+    FakeMediaRecorder._instances[0].ondataavailable?.({
+      data: new Blob(['segment-one'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(onDataAvailable).toHaveBeenCalledTimes(1), { timeout: 4000 })
+
+    expect(onEndOfSpeech).toHaveBeenCalledWith('pause')
+    expect(mockTrack.stop).not.toHaveBeenCalled()
+    expect(mockGetUserMedia).toHaveBeenCalledTimes(1)
+    expect(recorder.getState()).toBe('recording')
+    expect(FakeMediaRecorder._instances).toHaveLength(2)
+    expect(FakeMediaRecorder._instances[1].stream).toBe(mockStream)
+    expect(FakeMediaRecorder._instances[1].state).toBe('recording')
+    expect(onNoSpeech).not.toHaveBeenCalled()
+
+    recorder.commitTurn()
+  })
+
+  it('ends silently when the turn is committed during a silent continuation', async () => {
+    const startedAt = Date.now()
+    const contexts = installMonitoringAudioContext(() => (Date.now() - startedAt < 600 ? 0.2 : 0))
+
+    await recorder.start({
+      endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+      holdContinuation: true,
+      onContinuationStateChange,
+    })
+
+    FakeMediaRecorder._instances[0].ondataavailable?.({
+      data: new Blob(['segment-one'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(onDataAvailable).toHaveBeenCalledTimes(1), { timeout: 4000 })
+
+    recorder.commitTurn()
+
+    expect(mockTrack.stop).toHaveBeenCalled()
+    expect(contexts[0].close).toHaveBeenCalled()
+    expect(recorder.getState()).toBe('stopped')
+    expect(onDataAvailable).toHaveBeenCalledTimes(1)
+    expect(onNoSpeech).not.toHaveBeenCalled()
+  })
+
+  it('emits a second segment after the user resumes speaking and pauses again', async () => {
+    const startedAt = Date.now()
+    installMonitoringAudioContext(() =>
+      speechWindow(Date.now() - startedAt, [[0, 600], [1400, 2400]]),
+    )
+
+    await recorder.start({
+      endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+      holdContinuation: true,
+      onContinuationStateChange,
+    })
+
+    FakeMediaRecorder._instances[0].ondataavailable?.({
+      data: new Blob(['segment-one'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(FakeMediaRecorder._instances).toHaveLength(2), { timeout: 4000 })
+
+    FakeMediaRecorder._instances[1].ondataavailable?.({
+      data: new Blob(['segment-two!'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(onContinuationStateChange).toHaveBeenCalledWith('speaking'), { timeout: 5000 })
+    await waitFor(() => expect(onDataAvailable).toHaveBeenCalledTimes(2), { timeout: 6000 })
+
+    const firstBlob = onDataAvailable.mock.calls[0][0]
+    const secondBlob = onDataAvailable.mock.calls[1][0]
+    expect(firstBlob.size).toBe(11)
+    expect(secondBlob.size).toBe(12)
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(2)
+    expect(onEndOfSpeech).toHaveBeenNthCalledWith(2, 'pause')
+    expect(onNoSpeech).not.toHaveBeenCalled()
+    expect(FakeMediaRecorder._instances).toHaveLength(3)
+    expect(recorder.getState()).toBe('recording')
+
+    recorder.commitTurn()
+
+    expect(mockTrack.stop).toHaveBeenCalled()
+    expect(recorder.getState()).toBe('stopped')
+    expect(onDataAvailable).toHaveBeenCalledTimes(2)
+  })
+
+  it('toggles the continuation state for a brief click without rolling over', async () => {
+    const startedAt = Date.now()
+    installMonitoringAudioContext(() => {
+      const elapsed = Date.now() - startedAt
+      if (elapsed < 600) return 0.2
+      return elapsed >= 1300 && elapsed < 1400 ? 0.3 : 0
+    })
+
+    await recorder.start({
+      endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+      holdContinuation: true,
+      onContinuationStateChange,
+    })
+
+    FakeMediaRecorder._instances[0].ondataavailable?.({
+      data: new Blob(['segment-one'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(FakeMediaRecorder._instances).toHaveLength(2), { timeout: 4000 })
+
+    await waitFor(() => expect(onContinuationStateChange).toHaveBeenCalledWith('speaking'), { timeout: 4000 })
+    await waitFor(() => expect(onContinuationStateChange).toHaveBeenCalledWith('idle'), { timeout: 4000 })
+
+    expect(FakeMediaRecorder._instances).toHaveLength(2)
+    expect(onDataAvailable).toHaveBeenCalledTimes(1)
+    expect(onNoSpeech).not.toHaveBeenCalled()
+
+    recorder.commitTurn()
+  })
+
+  it('drops an in-flight rolled segment decode when aborted', async () => {
+    const startedAt = Date.now()
+    const contexts = installMonitoringAudioContext(() => (Date.now() - startedAt < 600 ? 0.2 : 0), {
+      decodeDelayMs: 150,
+    })
+
+    await recorder.start({
+      endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+      onEndOfSpeech,
+      holdContinuation: true,
+      onContinuationStateChange,
+    })
+
+    FakeMediaRecorder._instances[0].ondataavailable?.({
+      data: new Blob(['segment-one'], { type: 'audio/webm;codecs=opus' }),
+    })
+
+    await waitFor(() => expect(FakeMediaRecorder._instances).toHaveLength(2), { timeout: 4000 })
+
+    recorder.abort()
+
+    expect(mockTrack.stop).toHaveBeenCalled()
+    expect(contexts[0].close).toHaveBeenCalled()
+    expect(recorder.getState()).toBe('idle')
+
+    await new Promise(resolve => setTimeout(resolve, 300))
+
+    expect(onDataAvailable).not.toHaveBeenCalled()
+    expect(onNoSpeech).not.toHaveBeenCalled()
   })
 })
