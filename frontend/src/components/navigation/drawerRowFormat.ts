@@ -1,9 +1,9 @@
 const TILE_TONE_CLASSES = [
-  'bg-info/20 text-info',
-  'bg-success/20 text-success',
-  'bg-warning/20 text-warning',
-  'bg-highlight/20 text-highlight',
-  'bg-destructive/20 text-destructive',
+  'bg-info/20 text-foreground',
+  'bg-success/20 text-foreground',
+  'bg-warning/20 text-foreground',
+  'bg-highlight/20 text-foreground',
+  'bg-destructive/20 text-foreground',
   'bg-accent text-foreground',
 ] as const
 

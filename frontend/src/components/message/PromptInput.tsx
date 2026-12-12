@@ -1579,6 +1579,7 @@ return (
         ref={voiceRef}
         sessionID={sessionID}
         serverId={serverId}
+        sessionExists={!isDraft}
         hasPendingApproval={hasPendingPermissionForSession}
         sendTurn={sendVoiceTurn}
         interrupt={interruptTurn}

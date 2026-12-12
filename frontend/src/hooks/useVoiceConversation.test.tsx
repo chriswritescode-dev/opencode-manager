@@ -329,6 +329,21 @@ describe('useVoiceConversation', () => {
     expect(result.current.hasHeldReading).toBe(false)
   })
 
+  it('skips voice instruction sync until the session exists', async () => {
+    const { result } = renderHook((props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators), {
+      initialProps: createProps({ sessionID: 'new-session:local', sessionExists: false }),
+    })
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+
+    act(() => result.current.exit())
+
+    expect(harness.listSessionInstructionKeys).not.toHaveBeenCalled()
+    expect(harness.putSessionInstruction).not.toHaveBeenCalled()
+    expect(harness.removeSessionInstruction).not.toHaveBeenCalled()
+  })
+
   it('removes the session instruction on exit', async () => {
     const { result } = renderHook((props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators), {
       initialProps: createProps(),

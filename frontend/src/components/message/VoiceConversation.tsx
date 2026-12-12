@@ -15,6 +15,7 @@ export type VoiceConversationFactory = (input: UseVoiceConversationInput) => Voi
 export interface VoiceConversationProps {
   sessionID: string
   serverId?: string
+  sessionExists?: boolean
   hasPendingApproval: boolean
   sendTurn: UseVoiceConversationInput['sendTurn']
   interrupt: UseVoiceConversationInput['interrupt']
@@ -29,6 +30,7 @@ export const VoiceConversation = forwardRef<VoiceConversationHandle, VoiceConver
   function VoiceConversation({
     sessionID,
     serverId,
+    sessionExists = true,
     hasPendingApproval,
     sendTurn,
     interrupt,
@@ -44,6 +46,7 @@ export const VoiceConversation = forwardRef<VoiceConversationHandle, VoiceConver
     const controller = voiceConversation({
       sessionID,
       serverId,
+      sessionExists,
       messages,
       pending,
       status,
