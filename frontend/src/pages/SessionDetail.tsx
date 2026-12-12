@@ -5,7 +5,7 @@ import { repoQueryOptions } from "@/lib/repoQuery";
 import { MessageThread } from "@/components/message/MessageThread";
 import { PromptInput, type PromptInputHandle } from "@/components/message/PromptInput";
 import { FloatingTTSButton } from '@/components/message/FloatingTTSButton'
-import { X, CornerUpLeft, GitBranch, ArrowDown, Server } from "lucide-react";
+import { X, CornerUpLeft, GitBranch, ArrowDown, Server, Images } from "lucide-react";
 import { Header } from "@/components/ui/header";
 import { Badge } from "@/components/ui/badge";
 import { getServerProjectPath, getSessionListPath, getSessionPath } from '@/lib/navigation'
@@ -75,6 +75,8 @@ import { SessionSendErrorBanner } from "@/components/session/SessionSendErrorBan
 import { ReconnectingBanner } from "@/components/session/ReconnectingBanner";
 import { SessionDetailsSheet } from "@/components/session/SessionDetailsSheet";
 import { SessionWorkspaceTools } from "@/components/session/details/SessionWorkspaceTools";
+import { SessionMediaSheet } from "@/components/session/media/SessionMediaSheet";
+import { applyRevertBoundary } from "@/lib/sessionRevert";
 import { MultiRunSheet } from "@/components/repo/MultiRunSheet";
 import { RemoteMultiRun } from "@/components/repo/RemoteMultiRunButton";
 import { RepoSecretsDialog } from "@/components/secrets/RepoSecretsDialog";
@@ -98,16 +100,6 @@ const OLDER_HISTORY_SCROLL_THRESHOLD_PX = 200
 
 const PENDING_ACTION_SYNC_INTERVAL_MS = 30000
 const PROMPT_OVERLAY_CLEARANCE_PX = 16
-
-function applyRevertBoundary(
-  messages: SessionMessageInfo[],
-  revertMessageID: string | undefined,
-): SessionMessageInfo[] {
-  if (!revertMessageID) return messages
-  const revertIndex = messages.findIndex((message) => message.id === revertMessageID)
-  if (revertIndex < 0) return messages
-  return messages.slice(0, revertIndex)
-}
 
 async function fetchCompleteSessionHistory(sessionID: string, serverId?: string): Promise<SessionMessageInfo[]> {
   const pagesNewestFirst: SessionMessageInfo[][] = []
@@ -155,7 +147,7 @@ export function SessionDetail() {
   const [previewOpen, setPreviewOpen] = useDialogParam('preview');
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions');
   const [walkthroughOpen, setWalkthroughOpen] = useDialogParam('walkthrough');
-  const [, setMediaOpen] = useDialogParam('media');
+  const [mediaOpen, setMediaOpen] = useDialogParam('media');
   const [multiRunsOpen, setMultiRunsOpen] = useDialogParam('multiRuns');
   const [secretsOpen, setSecretsOpen] = useDialogParam('secrets');
   const [serverSchedulesOpen, setServerSchedulesOpen] = useDialogParam('serverSchedules');
@@ -1155,10 +1147,37 @@ export function SessionDetail() {
         sessionId={sessionId}
         actions={sessionActions}
         isChild={Boolean(session?.parentID)}
+        mediaSlot={
+          <button
+            type="button"
+            onClick={() => {
+              setSessionDetailsOpen(false);
+              setMediaOpen(true);
+            }}
+            className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Images aria-hidden="true" className="size-4" />
+            <span className="flex flex-col">
+              <span>Media</span>
+              <span className="text-xs text-muted-foreground">Files and Links</span>
+            </span>
+          </button>
+        }
         toolsSlot={<SessionWorkspaceTools onClose={() => setSessionDetailsOpen(false)} />}
         onOpenModelPicker={handleOpenModelDialog}
         onDeleted={() => navigate('/')}
       />
+
+      {isMobile && sessionId && mediaOpen && (
+        <SessionMediaSheet
+          open
+          onClose={() => setMediaOpen(false)}
+          sessionId={sessionId}
+          directory={sessionDirectory ?? ''}
+          revertMessageID={revertMessageID}
+          onOpenPath={isRemoteServer ? undefined : handleFileClick}
+        />
+      )}
 
       {sideQuestion && sessionId && (
         <SideQuestionDialog
