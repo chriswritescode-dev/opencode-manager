@@ -74,6 +74,7 @@ describe('internal sandbox routes', () => {
       projectMounts: [repoDirectory],
       cpus: ENV.SANDBOX.CPUS,
       memoryMib: parseMemoryMib(ENV.SANDBOX.MEMORY) ?? 0,
+      secrets: [],
     }
   }
 

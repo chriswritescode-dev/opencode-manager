@@ -1,6 +1,8 @@
 import type { Database } from 'bun:sqlite'
 import path from 'path'
-import { lstat, realpath } from 'fs/promises'
+import { createHash } from 'crypto'
+import { lstat, mkdtemp, realpath, rm, writeFile } from 'fs/promises'
+import { tmpdir } from 'os'
 import {
   ENV,
   getOpenCodeAgentTmpPath,
@@ -32,13 +34,17 @@ import {
   buildSandboxCreateArgs,
   buildSandboxInspectArgs,
   buildSandboxListArgs,
+  buildSandboxModifySecretArgs,
   buildSandboxPingArgs,
   buildSandboxProvisionArgs,
   buildSandboxPullArgs,
   buildSandboxRemoveArgs,
+  buildSandboxSecretConf,
+  buildSandboxSecretEnv,
   buildSandboxStartArgs,
   buildSandboxStopArgs,
   buildSandboxStopManagedArgs,
+  buildSandboxTrustCaArgs,
   buildSandboxVerifyProvisionArgs,
   buildSandboxVolumeRemoveArgs,
   resolveExpectedSandboxNetworkPolicy,
@@ -49,8 +55,12 @@ import {
   sandboxExecutablePath,
   sandboxNetworkPolicyMismatch,
   sandboxProjectRoots,
+  sandboxSecretEnvName,
+  sandboxSecretPlaceholder,
+  sandboxSecretsMismatch,
   sandboxVmMountRoots,
   sessionSandboxName,
+  type SandboxSecretSpec,
   type SandboxVmSpec,
 } from './command'
 
@@ -102,6 +112,8 @@ type VmState = {
   inFlightProvision: Promise<void> | null
   backgroundProvisionRetry: Promise<void> | null
   provisionRetryGeneration: number
+  secretSetKey: string | null
+  secretFingerprints: Map<string, string>
 }
 
 const vmStates = new Map<string, VmState>()
@@ -123,9 +135,40 @@ function vmState(name: string): VmState {
     inFlightProvision: null,
     backgroundProvisionRetry: null,
     provisionRetryGeneration: 0,
+    secretSetKey: null,
+    secretFingerprints: new Map(),
   }
   vmStates.set(name, created)
   return created
+}
+
+function sandboxSecretFingerprint(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function sandboxSecretSetKey(spec: SandboxVmSpec): string {
+  return JSON.stringify(
+    [...spec.secrets]
+      .sort((left, right) => left.envVar.localeCompare(right.envVar))
+      .map((secret) => ({
+        envVar: secret.envVar,
+        placeholder: secret.placeholder,
+        allowedHosts: [...secret.allowedHosts].sort(),
+      })),
+  )
+}
+
+function recordSandboxSecretState(spec: SandboxVmSpec): void {
+  const state = vmState(spec.name)
+  state.secretSetKey = sandboxSecretSetKey(spec)
+  state.secretFingerprints = new Map(
+    spec.secrets.map((secret) => [secret.envVar, sandboxSecretFingerprint(secret.value)]),
+  )
+}
+
+function resetSandboxSecretState(state: VmState): void {
+  state.secretSetKey = null
+  state.secretFingerprints.clear()
 }
 
 export function resetSandboxRuntimeState(): void {
@@ -135,6 +178,7 @@ export function resetSandboxRuntimeState(): void {
     state.inFlightProvision = null
     state.inFlightBoot = null
     state.inFlightRemoval = null
+    resetSandboxSecretState(state)
   }
   vmStates.clear()
   shutdownRequested = false
@@ -187,11 +231,15 @@ function ensureSessionSandbox(spec: SandboxVmSpec, maxRunningVms: number): Promi
     if (inFlightRemoval !== null) {
       await inFlightRemoval.catch(() => undefined)
     }
-    if (state.lastKnownRunningAt !== null && Date.now() - state.lastKnownRunningAt < SANDBOX_LS_CACHE_MS) {
-      return
+    if (
+      state.lastKnownRunningAt === null ||
+      Date.now() - state.lastKnownRunningAt >= SANDBOX_LS_CACHE_MS ||
+      state.secretSetKey !== sandboxSecretSetKey(spec)
+    ) {
+      await validateSandboxVmMountRoots(spec)
+      await bootSessionSandbox(spec, maxRunningVms)
     }
-    await validateSandboxVmMountRoots(spec)
-    await bootSessionSandbox(spec, maxRunningVms)
+    await syncSandboxSecretValues(spec, maxRunningVms)
   })().finally(() => {
     state.inFlightBoot = null
   })
@@ -220,8 +268,9 @@ async function bootSessionSandbox(spec: SandboxVmSpec, maxRunningVms: number): P
           await removeSessionSandboxVm(spec.name)
           await createSessionSandbox(spec, maxRunningVms)
         } else {
-          await withStartAdmission(spec.name, maxRunningVms, () => startSessionSandbox(spec.name))
+          await withStartAdmission(spec.name, maxRunningVms, () => startSessionSandbox(spec))
           await provisionSandboxExecUser(spec.name)
+          await trustSandboxCa(spec)
           const runningAttestation = await attestSessionSandbox(spec, true)
           if (!runningAttestation.trusted) {
             logger.warn(
@@ -229,14 +278,18 @@ async function bootSessionSandbox(spec: SandboxVmSpec, maxRunningVms: number): P
             )
             await removeSessionSandboxVm(spec.name)
             await createSessionSandbox(spec, maxRunningVms)
+          } else {
+            recordSandboxSecretState(spec)
           }
         }
       }
     }
 
     state.lastKnownRunningAt = Date.now()
+    state.secretSetKey = sandboxSecretSetKey(spec)
   } catch (error) {
     state.lastKnownRunningAt = null
+    resetSandboxSecretState(state)
     throw error
   }
 }
@@ -253,8 +306,9 @@ async function bootSessionSandboxFromListing(spec: SandboxVmSpec, maxRunningVms:
       await removeSessionSandboxVm(spec.name)
       await createSessionSandbox(spec, maxRunningVms)
     } else if (!entry.running) {
-      await withStartAdmission(spec.name, maxRunningVms, () => startSessionSandbox(spec.name))
+      await withStartAdmission(spec.name, maxRunningVms, () => startSessionSandbox(spec))
       await provisionSandboxExecUser(spec.name)
+      await trustSandboxCa(spec)
       const runningAttestation = await attestSessionSandbox(spec, true)
       if (!runningAttestation.trusted) {
         logger.warn(
@@ -262,6 +316,8 @@ async function bootSessionSandboxFromListing(spec: SandboxVmSpec, maxRunningVms:
         )
         await removeSessionSandboxVm(spec.name)
         await createSessionSandbox(spec, maxRunningVms)
+      } else {
+        recordSandboxSecretState(spec)
       }
     }
   }
@@ -614,15 +670,9 @@ async function attestSandboxConfig(spec: SandboxVmSpec, config: JsonValue | unde
     return { trusted: false, reason: policyMismatch }
   }
 
-  const secretsConfig = network.secrets
-  if (secretsConfig !== undefined && secretsConfig !== null) {
-    const secretsRecord = parseJsonObject(secretsConfig)
-    if (secretsRecord === null || !Array.isArray(secretsRecord.secrets)) {
-      return { trusted: false, reason: 'sandbox configuration network.secrets is malformed' }
-    }
-    if (secretsRecord.secrets.length > 0) {
-      return { trusted: false, reason: 'sandbox configuration network.secrets must be empty' }
-    }
+  const secretsMismatch = sandboxSecretsMismatch(network.secrets, spec)
+  if (secretsMismatch !== null) {
+    return { trusted: false, reason: secretsMismatch }
   }
 
   const emptyMismatch = emptyArrayMismatch(inspectedSpec.patches, 'patches')
@@ -751,6 +801,22 @@ async function provisionSandboxExecUser(name: string): Promise<void> {
   scheduleBackgroundProvisionRetry(name)
 }
 
+async function trustSandboxCa(spec: SandboxVmSpec): Promise<void> {
+  if (spec.secrets.length === 0) return
+  try {
+    const result = await executeCommand([sandboxExecutablePath(), ...buildSandboxTrustCaArgs(spec.name)], {
+      ignoreExitCode: true,
+      silent: true,
+      timeout: SANDBOX_LS_TIMEOUT_MS,
+    })
+    if (result.exitCode !== 0) {
+      logger.warn(`Sandbox CA trust setup failed for ${spec.name}: exit ${result.exitCode}: ${result.stderr || result.stdout}`)
+    }
+  } catch (error) {
+    logger.warn(`Sandbox CA trust setup failed for ${spec.name}: ${getErrorMessage(error)}`)
+  }
+}
+
 async function provisionSandboxExecUserPasswd(name: string): Promise<void> {
   const provisionArgs = buildSandboxProvisionArgs(name)
   if (provisionArgs.length === 0) {
@@ -844,14 +910,32 @@ function scheduleBackgroundProvisionRetry(name: string): void {
 async function createSessionSandbox(spec: SandboxVmSpec, maxRunningVms: number): Promise<void> {
   await withStartAdmission(spec.name, maxRunningVms, () => runSandboxCreate(spec))
   await provisionSandboxExecUser(spec.name)
+  await trustSandboxCa(spec)
   const attestation = await attestSessionSandbox(spec, true)
   if (!attestation.trusted) {
     throw new Error(`newly created sandbox ${spec.name} failed attestation: ${attestation.reason}`)
   }
+  recordSandboxSecretState(spec)
 }
 
 async function runSandboxCreate(spec: SandboxVmSpec): Promise<void> {
-  const first = await executeSandboxCreate(buildSandboxCreateArgs(spec))
+  if (spec.secrets.length === 0) {
+    await runSandboxCreateAttempts(spec)
+    return
+  }
+  const secretDir = await mkdtemp(path.join(tmpdir(), 'ocm-msb-secrets-'))
+  try {
+    const secretConfPath = path.join(secretDir, 'secrets.json')
+    await writeFile(secretConfPath, buildSandboxSecretConf(spec), { mode: 0o600 })
+    await runSandboxCreateAttempts(spec, secretConfPath)
+  } finally {
+    await rm(secretDir, { recursive: true, force: true })
+  }
+}
+
+async function runSandboxCreateAttempts(spec: SandboxVmSpec, secretConfPath?: string): Promise<void> {
+  const env = buildSandboxSecretEnv(spec)
+  const first = await executeSandboxCreate(buildSandboxCreateArgs(spec, { secretConfPath }), env)
   if (first.exitCode === 0) return
   if (!SANDBOX_CREATE_EXISTS_PATTERN.test(`${first.stdout}\n${first.stderr}`)) {
     throw new Error(`Command failed with code ${first.exitCode}: ${first.stderr || first.stdout}`)
@@ -859,20 +943,25 @@ async function runSandboxCreate(spec: SandboxVmSpec): Promise<void> {
   logger.warn(
     `Sandbox ${spec.name} already exists as an orphaned msb sandbox; recreating it with --replace: ${first.stderr || first.stdout}`,
   )
-  const replaced = await executeSandboxCreate(buildSandboxCreateArgs(spec, { replace: true }))
+  const replaced = await executeSandboxCreate(buildSandboxCreateArgs(spec, { replace: true, secretConfPath }), env)
   if (replaced.exitCode !== 0) {
     throw new Error(`Command failed with code ${replaced.exitCode}: ${replaced.stderr || replaced.stdout}`)
   }
 }
 
-async function executeSandboxCreate(args: string[]): Promise<ExecuteCommandResult> {
+async function executeSandboxCreate(
+  args: string[],
+  env: Record<string, string>,
+): Promise<ExecuteCommandResult> {
   return await executeCommand([sandboxExecutablePath(), ...args], {
+    env,
     ignoreExitCode: true,
     timeout: ENV.SANDBOX.START_TIMEOUT_MS,
   })
 }
 
 async function removeSessionSandboxVm(name: string): Promise<void> {
+  resetSandboxSecretState(vmState(name))
   await runSandboxRemoval(buildSandboxRemoveArgs(name), SANDBOX_REMOVAL_MISSING_PATTERN, 'msb rm')
 }
 
@@ -948,8 +1037,9 @@ function findSessionSandboxEntry(entries: JsonValue[], name: string): { running:
   return null
 }
 
-async function startSessionSandbox(name: string): Promise<void> {
-  const result = await executeCommand([sandboxExecutablePath(), ...buildSandboxStartArgs(name)], {
+async function startSessionSandbox(spec: SandboxVmSpec): Promise<void> {
+  const result = await executeCommand([sandboxExecutablePath(), ...buildSandboxStartArgs(spec.name)], {
+    env: buildSandboxSecretEnv(spec),
     ignoreExitCode: true,
     timeout: ENV.SANDBOX.START_TIMEOUT_MS,
   })
@@ -957,11 +1047,37 @@ async function startSessionSandbox(name: string): Promise<void> {
     return
   }
 
-  const entry = findSessionSandboxEntry(await listSandboxes(), name)
+  const entry = findSessionSandboxEntry(await listSandboxes(), spec.name)
   if (entry?.running) {
     return
   }
   throw new Error(`msb start failed with code ${result.exitCode}: ${result.stderr || result.stdout}`)
+}
+
+async function syncSandboxSecretValues(spec: SandboxVmSpec, maxRunningVms: number): Promise<void> {
+  const state = vmState(spec.name)
+  for (const secret of spec.secrets) {
+    const fingerprint = sandboxSecretFingerprint(secret.value)
+    if (state.secretFingerprints.get(secret.envVar) === fingerprint) continue
+    const result = await executeCommand(
+      [sandboxExecutablePath(), ...buildSandboxModifySecretArgs(spec.name, secret)],
+      {
+        env: buildSandboxSecretEnv(spec),
+        ignoreExitCode: true,
+        timeout: ENV.SANDBOX.START_TIMEOUT_MS,
+      },
+    )
+    if (result.exitCode === 0) {
+      state.secretFingerprints.set(secret.envVar, fingerprint)
+      continue
+    }
+    logger.warn(
+      `Sandbox secret ${secret.envVar} update for ${spec.name} was refused with code ${result.exitCode}: ${result.stderr || result.stdout}; recreating the sandbox`,
+    )
+    await removeSessionSandboxVm(spec.name)
+    await createSessionSandbox(spec, maxRunningVms)
+    return
+  }
 }
 
 async function withStartAdmission<T>(name: string, maxRunningVms: number, run: () => Promise<T>): Promise<T> {
@@ -1131,17 +1247,32 @@ export class SandboxRuntimeService {
         reason: `working directory ${directory} is outside this session's sandbox (mounted: ${projectMounts.join(', ')})`,
       }
     }
-    const spec: SandboxVmSpec = {
-      name: sessionSandboxName(target.rootSessionId),
-      rootSessionId: target.rootSessionId,
-      projectMounts,
-      cpus: target.resources.cpus,
-      memoryMib: target.resources.memoryMib,
-    }
-    const state = vmState(spec.name)
+    const name = sessionSandboxName(target.rootSessionId)
+    const state = vmState(name)
     state.lastUsedAt = Date.now()
     try {
-      await ensureSessionSandbox(spec, sandboxMaxRunningVms(this.db))
+      const sessionHiddenSecrets = this.repoEnvService
+        ? (await this.repoEnvService.resolveForDirectory(target.locationDirectory)).hiddenSecrets
+        : []
+      const secrets: SandboxSecretSpec[] = sessionHiddenSecrets
+        .filter((binding) => binding.allowedHosts.length > 0)
+        .map((binding) => ({
+          name: binding.name,
+          envVar: sandboxSecretEnvName(binding.name),
+          placeholder: sandboxSecretPlaceholder(name, binding.name),
+          allowedHosts: binding.allowedHosts,
+          value: binding.value,
+        }))
+      const spec: SandboxVmSpec = {
+        name,
+        rootSessionId: target.rootSessionId,
+        projectMounts,
+        cpus: target.resources.cpus,
+        memoryMib: target.resources.memoryMib,
+        secrets,
+      }
+      const maxRunningVms = sandboxMaxRunningVms(this.db)
+      await ensureSessionSandbox(spec, maxRunningVms)
       ensureIdleSweepStarted(this.db)
       state.lastUsedAt = Date.now()
       const env = {
@@ -1150,7 +1281,21 @@ export class SandboxRuntimeService {
       }
       let mask: string[] = []
       if (this.repoEnvService) {
-        const repoEnv = await this.repoEnvService.resolveForDirectory(directory)
+        const secretsByName = new Map(secrets.map((secret) => [secret.name, secret]))
+        const repoEnv = await this.repoEnvService.resolveForDirectory(directory, {
+          kind: 'placeholder',
+          placeholderFor: (secretName, binding) => {
+            const secret = secretsByName.get(secretName)
+            if (!secret || secret.value !== binding.value) return ''
+            const specHosts = new Set(secret.allowedHosts)
+            const bindingHosts = new Set(binding.allowedHosts)
+            if (specHosts.size !== bindingHosts.size) return ''
+            for (const host of specHosts) {
+              if (!bindingHosts.has(host)) return ''
+            }
+            return secret.placeholder
+          },
+        })
         Object.assign(env, repoEnv.env)
         mask = repoEnv.maskValues
       }
