@@ -460,8 +460,9 @@ const patchCachedSessionSelection = (
   );
 };
 
-export const useSyncSessionSelection = (directory?: string) => {
-  const serverId = useOpenCodeServerId();
+export const useSyncSessionSelection = (directory?: string, serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
   const queryClient = useQueryClient();
 
   return useCallback(
@@ -494,10 +495,11 @@ export const useSyncSessionSelection = (directory?: string) => {
   );
 };
 
-export const useSendPrompt = (directory?: string) => {
-  const serverId = useOpenCodeServerId();
+export const useSendPrompt = (directory?: string, serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
   const queryClient = useQueryClient();
-  const syncSelection = useSyncSessionSelection(directory);
+  const syncSelection = useSyncSessionSelection(directory, serverIdOverride);
 
   return useMutation({
     mutationFn: async ({

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef, memo, useCallback, type KeyboardEvent, type ReactNode } from 'react'
 import { z } from 'zod'
-import { useSendPrompt, useInterruptSession, useSendShell, useAgents, useSkills } from '@/hooks/useOpenCode'
+import { useCreateSession, useSendPrompt, useInterruptSession, useSendShell, useAgents, useSkills } from '@/hooks/useOpenCode'
 import { useCommands } from '@/hooks/useCommands'
 import { useCommandHandler } from '@/hooks/useCommandHandler'
 import { useFileSearch } from '@/hooks/useFileSearch'
@@ -40,7 +40,7 @@ import { findModelInfo, isGoalOpen, isSameModelSelection } from '@opencode-manag
 import { useProviders } from '@/hooks/useProviders'
 
 
-import type { CommandInfo } from '@opencode-manager/shared/opencode'
+import type { CommandInfo, SessionInfo } from '@opencode-manager/shared/opencode'
 import type { FileAttachmentInfo, ImageAttachment } from '@/api/types'
 import { isBuiltinCommand, type CommandActions, type PageCommandActions } from '@/lib/builtinCommands'
 
@@ -75,6 +75,7 @@ const ACCEPTED_FILE_TYPES = [...ACCEPTED_IMAGE_TYPES, "application/pdf"]
 const COMMAND_TRIGGER_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/
 const FILE_FALLBACK_MATCH_TIER = 4
 const KEYBAR_HIDE_DELAY_MS = 250
+const DRAFT_TRIGGER_HINT = 'Available after the first message'
 
 type KeybarKey = 'command' | 'mention' | 'bash'
 type ComposerMode = 'command' | 'mention' | 'bash'
@@ -120,6 +121,12 @@ export interface PromptInputHandle {
   cycleFavoriteModel: () => void
 }
 
+export interface NewSessionDraftInput {
+  directory: string
+  serverId: string
+  onCreated: (session: SessionInfo) => void
+}
+
 interface PromptInputProps {
   directory?: string
   goalDirectory: string | undefined
@@ -133,6 +140,8 @@ interface PromptInputProps {
   onPromptChange?: (hasContent: boolean) => void
   voiceConversation?: VoiceConversationFactory
   trailingAction?: ReactNode
+  newSession?: NewSessionDraftInput
+  onFocusChange?: (focused: boolean) => void
 }
 
 export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(function PromptInput({ 
@@ -147,8 +156,12 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   commandActions,
   onPromptChange,
   voiceConversation,
-  trailingAction
+  trailingAction,
+  newSession,
+  onFocusChange
 }, ref) {
+  const isDraft = newSession !== undefined
+  const sessionLookupID = isDraft ? undefined : sessionID
   const [restoredDraft] = useState(() => useComposerDraftStore.getState().getDraft(sessionID))
   const [prompt, setPrompt] = useState(restoredDraft.prompt)
   const [isBashMode, setIsBashMode] = useState(restoredDraft.isBashMode)
@@ -165,11 +178,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0)
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
   const [localMode, setLocalMode] = useState<string | null>(null)
-  const [isPromptFocused, setIsPromptFocused] = useState(false)
+  const [isPromptFocused, setIsPromptFocused] = useState(isDraft)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const voiceRef = useRef<VoiceConversationHandle>(null)
   const promptBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingCommandSubmitRef = useRef(false)
+  const draftHintShownRef = useRef(false)
+  const draftSessionRef = useRef<Promise<SessionInfo> | null>(null)
+  const notifiedDraftSessionRef = useRef<string | null>(null)
   const handleSubmitRef = useRef<() => void>(() => {})
   const promptRef = useRef(prompt)
   const attachedFilesRef = useRef(attachedFiles)
@@ -247,17 +263,18 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     fileInputRef.current?.click()
   }, [])
 
-  const sessionAgent = useSessionAgent(sessionID, directory)
+  const sessionAgent = useSessionAgent(sessionLookupID, directory)
   const hasBackgroundActivity = useHasBackgroundActivity(sessionID)
   const serverId = useOpenCodeServerId()
   const currentMode = localMode ?? sessionAgent.agent
   const setStoredAgent = useSessionAgentStore((s) => s.setAgent)
-  const sendPrompt = useSendPrompt(directory)
+  const sendPrompt = useSendPrompt(directory, newSession?.serverId)
+  const createDraftSession = useCreateSession(newSession?.directory, undefined, newSession?.serverId)
   const sendShell = useSendShell(directory)
   const goalCommand = useSessionGoalCommand(directory)
   const isPromptSubmitPending = sendPrompt.isPending || sendShell.isPending || goalCommand.isPending
   const interruptSession = useInterruptSession()
-  const { data: goalRead } = useSessionGoal(sessionID, goalDirectory)
+  const { data: goalRead } = useSessionGoal(sessionLookupID ?? '', isDraft ? undefined : goalDirectory)
   const { searchCommands, findCommand, recentNames } = useCommands({ directory })
   const recordCommand = useRecentCommandsStore((state) => state.recordCommand)
   const isExactCommandPrompt = (value: string) => {
@@ -369,6 +386,20 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const addUserBashCommand = useUserBash((s) => s.addUserBashCommand)
 
+  const showDraftHint = useCallback(() => {
+    if (draftHintShownRef.current) return
+    draftHintShownRef.current = true
+    showToast.info(DRAFT_TRIGGER_HINT)
+  }, [])
+
+  const notifyDraftCreated = useCallback((session: SessionInfo | null) => {
+    if (!newSession || !session) return
+    if (notifiedDraftSessionRef.current === session.id) return
+    notifiedDraftSessionRef.current = session.id
+    clearDraft(sessionID)
+    newSession.onCreated(session)
+  }, [clearDraft, newSession, sessionID])
+
   const startArmedGoal = async (parsed: ParsedPromptInput): Promise<boolean> => {
     try {
       await goalCommand.mutateAsync({
@@ -426,26 +457,30 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     if (isPromptSubmitPending) return
 
+    const draftSession = isDraft ? await ensureDraftSession() : null
+    const targetSessionID = draftSession?.id ?? sessionID
+
     if (isBashMode) {
       const command = prompt.startsWith('!') ? prompt.slice(1) : prompt
       addUserBashCommand(command)
       const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
       void runAfterSend(
-        sendShell.mutateAsync({ sessionID, command }),
+        sendShell.mutateAsync({ sessionID: targetSessionID, command }),
         () => {
           clearDraftIfUnchanged(sessionID, submitted, { keepAttachments: true })
           if (promptRef.current !== submitted.prompt) return
           setPrompt('')
           setIsBashMode(false)
+          notifyDraftCreated(draftSession)
         },
       )
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
       return
     }
 
     
 
-    const commandPrompt = parseCommandPrompt(prompt)
+    const commandPrompt = isDraft ? null : parseCommandPrompt(prompt)
     if (commandPrompt) {
       const command = findCommand(commandPrompt.name)
       
@@ -476,10 +511,10 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     const parsed = parsePromptToInput(prompt, attachedFiles, agentNames, skillIds, imageAttachments)
     const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
 
-    if (isGoalArmed) {
+    if (isGoalArmed && !isDraft) {
       const goalStarted = await startArmedGoal(parsed)
       if (!goalStarted) return
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
       completeSubmittedDraft(submitted)
       return
     }
@@ -492,7 +527,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     void runAfterSend(
       sendPrompt.mutateAsync({
-        sessionID,
+        sessionID: targetSessionID,
         text: parsed.text,
         files: parsed.files,
         agents: parsed.agents,
@@ -503,6 +538,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       () => {
         pendingConfirmClearRef.current = null
         completeSubmittedDraft(submitted)
+        notifyDraftCreated(draftSession)
       },
       () => {
         pendingConfirmClearRef.current = null
@@ -511,7 +547,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     onScrollToBottom()
 
-    setStoredAgent(sessionID, currentMode)
+    setStoredAgent(targetSessionID, currentMode)
   }
 
   handleSubmitRef.current = handleSubmit
@@ -859,6 +895,11 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value
     
+    if (isDraft && value.startsWith('!') && !isBashMode) {
+      showDraftHint()
+      return
+    }
+
     if (value === '!' && prompt === '') {
       setIsBashMode(true)
       setPrompt(value)
@@ -908,7 +949,11 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     const commandMatch = value.slice(0, cursorPosition).match(COMMAND_TRIGGER_PATTERN)
     
-    if (commandMatch) {
+    if (commandMatch && isDraft) {
+      showDraftHint()
+      setShowSuggestions(false)
+      setSuggestionQuery('')
+    } else if (commandMatch) {
       setSuggestionQuery(commandMatch[2])
       setShowSuggestions(true)
       setSelectedCommandIndex(0)
@@ -965,6 +1010,10 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const isBashKeyEnabled = isBashMode || (prompt === '' && imageAttachments.length === 0)
 
   const handleKeybarKey = (key: KeybarKey) => {
+    if (isDraft && key !== 'mention') {
+      showDraftHint()
+      return
+    }
     if (key === 'bash') {
       if (isBashKeyEnabled) toggleBashMode()
       return
@@ -990,11 +1039,15 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const handlePromptFocus = () => {
     clearPromptBlurTimer()
     setIsPromptFocused(true)
+    onFocusChange?.(true)
   }
 
   const handlePromptBlur = () => {
     clearPromptBlurTimer()
-    promptBlurTimerRef.current = setTimeout(() => setIsPromptFocused(false), KEYBAR_HIDE_DELAY_MS)
+    promptBlurTimerRef.current = setTimeout(() => {
+      setIsPromptFocused(false)
+      onFocusChange?.(false)
+    }, KEYBAR_HIDE_DELAY_MS)
   }
 
   const { data: providersData } = useProviders(directory)
@@ -1007,6 +1060,23 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   )
 
   const { model, modelString, modelRef, favoriteModels, setModel, setActiveAgent, isModelReady } = useModelSelection(directory, modelSelectionSession)
+
+  const ensureDraftSession = useCallback(async (): Promise<SessionInfo | null> => {
+    if (!newSession) return null
+    if (!draftSessionRef.current) {
+      const creation = createDraftSession.mutateAsync({
+        directory: newSession.directory,
+        agent: currentMode,
+        model: modelString ?? undefined,
+      })
+      draftSessionRef.current = creation
+      void creation.catch(() => {
+        if (draftSessionRef.current === creation) draftSessionRef.current = null
+        draftHintShownRef.current = false
+      })
+    }
+    return draftSessionRef.current
+  }, [createDraftSession, currentMode, modelString, newSession])
 
   useEffect(() => {
     setActiveAgent({
@@ -1111,7 +1181,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     ? 'bash'
     : isMentionListOpen
       ? 'mention'
-      : isCommandListOpen || isExactCommandPrompt(prompt)
+      : !isDraft && (isCommandListOpen || isExactCommandPrompt(prompt))
         ? 'command'
         : null
   const composerModeStyle = composerMode ? COMPOSER_MODE_STYLES[composerMode] : null
@@ -1119,28 +1189,33 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const showStopButton = isSessionActive
   const goalUnsupported = goalRead?.supported === false
   const hasOpenGoal = goalRead?.supported === true && isGoalOpen(goalRead.goal)
-  const goalButtonLabel = goalUnsupported
-    ? "This server's OpenCode has no goals"
-    : hasOpenGoal
-      ? 'A goal is already active for this session'
-      : isGoalArmed
-        ? 'Goal mode armed: the next message becomes the objective'
-        : 'Goal mode: the next message becomes the objective'
-  const isGoalModeDisabled = goalUnsupported || hasOpenGoal || isBashMode || goalCommand.isPending
+  const goalButtonLabel = isDraft
+    ? DRAFT_TRIGGER_HINT
+    : goalUnsupported
+      ? "This server's OpenCode has no goals"
+      : hasOpenGoal
+        ? 'A goal is already active for this session'
+        : isGoalArmed
+          ? 'Goal mode armed: the next message becomes the objective'
+          : 'Goal mode: the next message becomes the objective'
+  const isGoalModeDisabled = isDraft || goalUnsupported || hasOpenGoal || isBashMode || goalCommand.isPending
   const toggleGoalArmed = () => setIsGoalArmed((value) => !value)
 
   const sendVoiceTurn = useCallback(
     async (text: string, options: { busy: boolean }): Promise<void> => {
+      const draftSession = await ensureDraftSession()
+      const targetSessionID = draftSession?.id ?? sessionID
       await sendPrompt.mutateAsync({
-        sessionID,
+        sessionID: targetSessionID,
         text,
         model: modelRef ?? undefined,
         agent: currentMode,
         delivery: options.busy ? 'queue' : undefined,
       })
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
+      notifyDraftCreated(draftSession)
     },
-    [currentMode, modelRef, sendPrompt, sessionID, setStoredAgent],
+    [currentMode, ensureDraftSession, modelRef, notifyDraftCreated, sendPrompt, sessionID, setStoredAgent],
   )
 
   const handleVoiceEditInTextBox = useCallback((text: string) => {
@@ -1191,13 +1266,15 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
           : key.id === 'mention'
             ? showMentionSuggestions
             : isBashMode
-        const isDisabled = key.id === 'bash' ? !isBashKeyEnabled : isBashMode
+        const isDraftLocked = isDraft && key.id !== 'mention'
+        const isDisabled = isDraftLocked ? false : key.id === 'bash' ? !isBashKeyEnabled : isBashMode
         return (
           <button
             key={key.id}
             type="button"
             aria-pressed={isActive}
             aria-label={`${key.label} ${key.symbol}`}
+            title={isDraftLocked ? DRAFT_TRIGGER_HINT : undefined}
             disabled={isDisabled}
             onMouseDown={(e) => e.preventDefault()}
             onTouchStart={keybarTouch.onTouchStart}
@@ -1272,7 +1349,8 @@ return (
       <div data-testid="composer-input-row" className="relative flex items-end gap-1.5 md:gap-2">
         <ComposerActivityBar sessionID={sessionID} />
         <SessionConfigMenu
-          sessionID={sessionID}
+          sessionID={sessionLookupID ?? ''}
+          hasSession={!isDraft}
           directory={directory}
           currentAgent={currentMode}
           isBashMode={isBashMode}

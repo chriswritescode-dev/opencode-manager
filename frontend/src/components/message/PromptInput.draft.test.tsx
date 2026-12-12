@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { promptTextarea, renderPromptInput } from '@/test/promptInput'
+import { makeSession } from '@/test/fixtures/api'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
 const commandFixtures = [
@@ -162,5 +163,78 @@ describe('PromptInput per-session composer draft', () => {
     await attachImage(container)
 
     expect(screen.getByRole('button', { name: 'Remove pic.png' })).toBeInTheDocument()
+  })
+})
+
+describe('PromptInput new-session draft', () => {
+  const draftSessionID = 'new-session:local'
+  const draftSession = { directory: '/test', serverId: 'local', onCreated: () => {} }
+
+  it('does not create a session before the first send', async () => {
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: draftSession,
+    })
+
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
+  })
+
+  it('creates the session once for two rapid submits and sends both to it', async () => {
+    const onCreated = vi.fn()
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: { ...draftSession, onCreated },
+      createSession: () => ({
+        json: { data: makeSession({ id: 'ses_new', location: { directory: '/test' } }) },
+      }),
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
+    const send = screen.getByTitle('Send')
+    fireEvent.click(send)
+    fireEvent.click(send)
+
+    await waitFor(() =>
+      expect(fetchFake.findRequests('POST', '/api/opencode/api/session/ses_new/prompt')).toHaveLength(2),
+    )
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(1)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' }))
+  })
+
+  it('starts expanded and keeps command and shell triggers unavailable', async () => {
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      mobile: true,
+      newSession: draftSession,
+      commands: commandFixtures,
+    })
+
+    expect(screen.getByTestId('composer-keys-row')).toBeInTheDocument()
+
+    fireEvent.change(promptTextarea(), { target: { value: '/al', selectionStart: 3 } })
+
+    await screen.findByText('Available after the first message')
+    expect(screen.queryByTestId('prompt-suggestions')).not.toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
+
+    fireEvent.change(promptTextarea(), { target: { value: '' } })
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(promptTextarea()).not.toHaveValue('!')
+  })
+
+  it('reports composer focus changes', async () => {
+    const onFocusChange = vi.fn()
+    await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: draftSession,
+      onFocusChange,
+    })
+
+    fireEvent.focus(promptTextarea())
+    expect(onFocusChange).toHaveBeenLastCalledWith(true)
+
+    fireEvent.blur(promptTextarea())
+    await waitFor(() => expect(onFocusChange).toHaveBeenLastCalledWith(false))
   })
 })

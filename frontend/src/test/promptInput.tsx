@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import type { AgentInfo, CommandInfo, ModelRef, SessionGoalRead, SessionInboxInfo, SessionMessageInfo, SkillInfo } from '@opencode-manager/shared/opencode'
 import { DEFAULT_STT_CONFIG, type SessionPermissionModeState, type SessionSandboxState } from '@opencode-manager/shared/schemas'
 import type { UserPreferences } from '@/api/types/settings'
-import { PromptInput, type PromptInputHandle } from '@/components/message/PromptInput'
+import { PromptInput, type NewSessionDraftInput, type PromptInputHandle } from '@/components/message/PromptInput'
 import type { VoiceConversationFactory } from '@/components/message/VoiceConversation'
 import type { PageCommandActions } from '@/lib/builtinCommands'
 import { SessionTranscriptContext } from '@/contexts/session-transcript-context'
@@ -48,6 +48,9 @@ export interface PromptInputFixture {
   voiceConversation?: VoiceConversationFactory
   sendPrompt?: () => FetchRouteResult | Promise<FetchRouteResult>
   sendShell?: () => FetchRouteResult | Promise<FetchRouteResult>
+  createSession?: () => FetchRouteResult | Promise<FetchRouteResult>
+  newSession?: NewSessionDraftInput
+  onFocusChange?: (focused: boolean) => void
   runCommand?: () => FetchRouteResult | Promise<FetchRouteResult>
   onPromptChange?: (hasContent: boolean) => void
   onSuggestionsOpenChange?: (open: boolean) => void
@@ -155,6 +158,8 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
           onVoiceConversationActiveChange={active.onVoiceConversationActiveChange}
           voiceConversation={active.voiceConversation}
           trailingAction={active.trailingAction}
+          newSession={active.newSession}
+          onFocusChange={active.onFocusChange}
           ref={active.promptRef}
         />
       </SessionTranscriptContext.Provider>
@@ -181,6 +186,13 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     { method: 'GET', path: '/api/settings', respond: () => ({ json: settings }) },
     { method: 'GET', path: '/api/repos', respond: () => ({ json: [] }) },
     { method: 'GET', path: '/api/opencode-servers', respond: () => ({ json: [] }) },
+    {
+      method: 'POST',
+      path: '/api/opencode/api/session',
+      respond: () => active.createSession?.() ?? {
+        json: { data: makeSession({ id: 'ses_draft', location: { directory: active.directory ?? '/test' } }) },
+      },
+    },
     { method: 'GET', path: '/api/opencode/api/session/active', respond: () => ({ json: { data: {} } }) },
     { method: 'GET', path: '/api/opencode/api/permission/request', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/form', respond: () => ({ json: { data: [] } }) },

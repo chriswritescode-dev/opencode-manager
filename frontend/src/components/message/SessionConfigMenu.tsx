@@ -28,6 +28,7 @@ import { SessionSandboxResourcesDialog } from './SessionSandboxResourcesDialog'
 
 interface SessionConfigMenuProps {
   sessionID: string
+  hasSession?: boolean
   directory?: string
   currentAgent: string
   isBashMode: boolean
@@ -187,6 +188,7 @@ function ConfigSection({ label, children }: ConfigSectionProps) {
 
 export const SessionConfigMenu = memo(function SessionConfigMenu({
   sessionID,
+  hasSession = true,
   directory,
   currentAgent,
   isBashMode,
@@ -209,11 +211,11 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
     directory,
     modelSelectionSession,
   )
-  const { data: session } = useSession(sessionID, directory)
-  const contextUsage = useContextUsage(sessionID, directory, session?.revert?.messageID)
+  const { data: session } = useSession(sessionID || undefined, directory)
+  const contextUsage = useContextUsage(sessionID || undefined, directory, session?.revert?.messageID)
   const isLocalServer = isLocalOpenCodeServer(useOpenCodeServerId())
-  const permission = usePermissionModeToggle(sessionID, directory ?? '', { enabled: directory !== undefined })
-  const sandbox = useSandboxToggle(sessionID, { enabled: isLocalServer })
+  const permission = usePermissionModeToggle(sessionID, directory ?? '', { enabled: hasSession && directory !== undefined })
+  const sandbox = useSandboxToggle(sessionID, { enabled: hasSession && isLocalServer })
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<SessionMenuView>('main')
   const [resourcesOpen, setResourcesOpen] = useState(false)

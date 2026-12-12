@@ -9,6 +9,7 @@ import { RepoDetail } from './pages/RepoDetail'
 import { LinkedServerRedirect } from './pages/LinkedServerRedirect'
 import { RemoteProject } from './pages/RemoteProject'
 import { SessionDetail } from './pages/SessionDetail'
+import { NewSessionDraft } from './components/session/NewSessionDraft'
 import { Schedules } from './pages/Schedules'
 import { GlobalSchedules } from './pages/GlobalSchedules'
 import { Login } from './pages/Login'
@@ -132,6 +133,11 @@ function PhoneCatchUpOverlay() {
   return <CatchUpOverlay />
 }
 
+export function HomeRoute() {
+  const isMobile = useMobile()
+  return isMobile ? <NewSessionDraft /> : <Repos />
+}
+
 function ServerScope({ children }: { children: ReactNode }) {
   const { serverId } = useParams<{ serverId: string }>()
 
@@ -230,6 +236,11 @@ const router = createBrowserRouter([
         children: [
           {
             path: '/',
+            element: <HomeRoute />,
+            loader: protectedLoader,
+          },
+          {
+            path: '/repos',
             element: <Repos />,
             loader: protectedLoader,
           },
