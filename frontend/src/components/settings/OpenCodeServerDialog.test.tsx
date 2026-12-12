@@ -64,7 +64,7 @@ describe('OpenCodeServerDialog', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('abc.def.opentunnel.xyz')
     expect(screen.getByLabelText('URL')).toHaveValue('https://abc.def.opentunnel.xyz')
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
-    expect(screen.getByText(/sign this Manager in for 30 days/)).toBeInTheDocument()
+    expect(screen.getByText(/keep this Manager signed in automatically/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Add server' }))
 
@@ -74,6 +74,52 @@ describe('OpenCodeServerDialog', () => {
       baseUrl: 'https://abc.def.opentunnel.xyz',
       password: '',
       pairing: { connectCode: 'AbC_12-x' },
+    })
+  })
+
+  it('shows the pairing section when editing an existing server', () => {
+    renderDialog({ server: savedServer })
+
+    expect(screen.getByText('Re-pair from QR code')).toBeInTheDocument()
+    expect(screen.getByLabelText('Pairing link')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan QR' })).toBeInTheDocument()
+  })
+
+  it('re-pairs an existing server, preserves its name, and submits multi-URL pairing', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderDialog({ server: savedServer })
+    const payload = JSON.stringify({
+      code: 'AbC_12-x',
+      urls: ['https://relay.one.example:8443/prefix', 'https://relay.two.example'],
+    })
+
+    await user.clear(screen.getByLabelText('URL'))
+    await user.type(screen.getByLabelText('URL'), 'https://relocated.example.com')
+    expect(screen.getByText(originChangeWarning)).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText('Pairing link'))
+    await user.paste(payload)
+    await user.click(screen.getByRole('button', { name: 'Use link' }))
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Office')
+    expect(screen.getByLabelText('URL')).toHaveValue('https://relay.one.example:8443/prefix')
+    expect(screen.queryByText(originChangeWarning)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      name: 'Office',
+      baseUrl: 'https://relay.one.example:8443/prefix',
+      username: 'opencode',
+      password: '',
+      clearPassword: false,
+      pairing: {
+        connectCode: 'AbC_12-x',
+        candidateUrls: ['https://relay.one.example:8443/prefix', 'https://relay.two.example'],
+      },
     })
   })
 

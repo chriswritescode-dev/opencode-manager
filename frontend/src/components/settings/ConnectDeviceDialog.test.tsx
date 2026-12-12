@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { DevicePairingLinksResponse } from '@opencode-manager/shared/schemas'
 import { ConnectDeviceDialog } from './ConnectDeviceDialog'
 import { renderWithProviders } from '@/test/render'
+import { installClipboard } from '@/test/browserFakes'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 
 const BASE_LINKS: DevicePairingLinksResponse = {
@@ -17,10 +18,12 @@ const BASE_LINKS: DevicePairingLinksResponse = {
 
 interface PairingLinkServerOptions {
   respond?: (call: number) => FetchRouteResult | Promise<FetchRouteResult>
+  status?: (call: number) => FetchRouteResult | Promise<FetchRouteResult>
 }
 
 function renderDialog(options: PairingLinkServerOptions = {}) {
   let calls = 0
+  let statusCalls = 0
   const linkRoute: FetchRoute = {
     method: 'POST',
     path: '/api/device-pairing/links',
@@ -29,13 +32,21 @@ function renderDialog(options: PairingLinkServerOptions = {}) {
       return options.respond ? options.respond(calls) : { json: BASE_LINKS }
     },
   }
+  const statusRoute: FetchRoute = {
+    method: 'GET',
+    path: '/api/device-pairing/status/:id',
+    respond: async () => {
+      statusCalls += 1
+      return options.status ? options.status(statusCalls) : { json: { active: true } }
+    },
+  }
   const result = renderWithProviders(<ConnectDeviceDialog open onOpenChange={vi.fn()} />, {
     auth: false,
     theme: false,
     tts: false,
-    fetchRoutes: [linkRoute],
+    fetchRoutes: [linkRoute, statusRoute],
   })
-  return { ...result, linkRequests: () => calls }
+  return { ...result, linkRequests: () => calls, statusRequests: () => statusCalls }
 }
 
 describe('ConnectDeviceDialog', () => {
@@ -132,11 +143,11 @@ describe('ConnectDeviceDialog', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    expect(screen.getByText('Expires in 3:00')).toBeInTheDocument()
+    expect(screen.getByText('Expires in 5:00')).toBeInTheDocument()
     expect(linkRequests()).toBe(1)
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(180_000)
+      await vi.advanceTimersByTimeAsync(300_000)
     })
 
     expect(linkRequests()).toBe(2)
@@ -158,7 +169,7 @@ describe('ConnectDeviceDialog', () => {
       await vi.advanceTimersByTimeAsync(5_000)
     })
 
-    expect(screen.getByText('Expires in 2:55')).toBeInTheDocument()
+    expect(screen.getByText('Expires in 4:55')).toBeInTheDocument()
   })
 
   it('stops the countdown while the links are loading and after a failure', async () => {
@@ -201,5 +212,51 @@ describe('ConnectDeviceDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByAltText('Mobile app pairing QR code')).toBeInTheDocument()
+  })
+
+  it('copies the browser sign-in link', async () => {
+    const user = userEvent.setup()
+    const clipboard = installClipboard()
+    renderDialog()
+
+    await screen.findByAltText('Mobile app pairing QR code')
+    await user.click(screen.getByRole('tab', { name: 'Browser / PWA' }))
+    await user.click(await screen.findByRole('button', { name: 'Copy link' }))
+
+    expect(clipboard.writeText).toHaveBeenCalledWith(BASE_LINKS.browserLink)
+  })
+
+  it('detects a completed pairing and lets the user generate a new code', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+
+    const { queryClient, linkRequests, statusRequests } = renderDialog({
+      respond: () => ({ json: { ...BASE_LINKS, statusId: 'status-1' } }),
+      status: () => ({ json: { active: false } }),
+    })
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByAltText('Mobile app pairing QR code')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+
+    expect(screen.getByText('Device paired')).toBeInTheDocument()
+    expect(statusRequests()).toBe(1)
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['paired-devices'] })
+    expect(screen.queryByAltText('Mobile app pairing QR code')).not.toBeInTheDocument()
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Connect another device' }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(linkRequests()).toBe(2)
+    expect(screen.getByAltText('Mobile app pairing QR code')).toBeInTheDocument()
   })
 })

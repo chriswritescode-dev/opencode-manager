@@ -102,7 +102,7 @@ export function createAuth(
       }),
     ],
     session: {
-      expiresIn: 60 * 60 * 24 * 7,
+      expiresIn: 60 * 60 * 24 * 400,
       updateAge: 60 * 60 * 24,
     },
     user: {

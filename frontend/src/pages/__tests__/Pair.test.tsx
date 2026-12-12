@@ -97,4 +97,16 @@ describe('Pair', () => {
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
     })
   })
+
+  it('shows the invalid message for an invalid connect redirect', async () => {
+    window.history.replaceState(null, '', '/pair?error=invalid')
+
+    const { fetchFake } = renderPair({ auth: 'anonymous' })
+
+    expect(await screen.findByText(PAIRING_CODE_INVALID_MESSAGE)).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/auth/device-pairing/redeem')).toHaveLength(0)
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+    })
+  })
 })

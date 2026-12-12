@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAppLinkPolicy, resolveDevicePairingAvailability } from '../../src/services/device-pairing-links'
+import {
+  buildDevicePairingLinks,
+  resolveAppLinkPolicy,
+  resolveDevicePairingAvailability,
+} from '../../src/services/device-pairing-links'
 
 const TRUSTED_ORIGINS = [
   'https://m.example.com',
@@ -74,6 +78,30 @@ describe('resolveDevicePairingAvailability', () => {
       message:
         'This address (ocm://link) is not in AUTH_TRUSTED_ORIGINS. Add it and restart the Manager to pair a device.',
     })
+  })
+})
+
+describe('buildDevicePairingLinks', () => {
+  const baseInput = {
+    origin: new URL('https://m.example.com'),
+    name: 'm.example.com',
+    code: 'pairing-code-0123456789abcdef',
+    expiresAt: new Date('2026-10-22T12:00:00.000Z'),
+    headers: [],
+    headersUnreadable: false,
+    policy: { blockedReason: null, warnings: [] },
+  }
+
+  it('includes the status id when provided', () => {
+    const links = buildDevicePairingLinks({ ...baseInput, statusId: 'status-id-0123456789abcdef' })
+
+    expect(links.statusId).toBe('status-id-0123456789abcdef')
+  })
+
+  it('omits the status id when not provided', () => {
+    const links = buildDevicePairingLinks(baseInput)
+
+    expect(links).not.toHaveProperty('statusId')
   })
 })
 

@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { showToast } from '@/lib/toast'
-import { readPairingCodeFromHash } from '@opencode-manager/shared/schemas'
+import {
+  DevicePairingCodeSchema,
+  PAIRING_CODE_INVALID_MESSAGE,
+  readPairingCodeFromHash,
+} from '@opencode-manager/shared/schemas'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { readFailureMessage } from '@/components/jsonValue'
 import { Button } from '@/components/ui/button'
@@ -12,13 +16,39 @@ import { getSession } from '@/lib/auth-client'
 
 type PairState = 'redeeming' | 'missing' | 'error'
 
+const CONNECT_PATH_PREFIX = '/auth/connect/'
+
+function readPairingCode(pathname: string, hash: string): string | null {
+  const fromHash = readPairingCodeFromHash(hash)
+  if (fromHash !== null) return fromHash
+  if (!pathname.startsWith(CONNECT_PATH_PREFIX)) return null
+  const encoded = pathname.slice(CONNECT_PATH_PREFIX.length)
+  if (encoded.length === 0 || encoded.includes('/')) return null
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
+  const parsed = DevicePairingCodeSchema.safeParse(decoded)
+  return parsed.success ? parsed.data : null
+}
+
 export function Pair() {
   const navigate = useNavigate()
   const theme = useTheme()
   const { signInWithPairingCode } = useAuth()
-  const [code] = useState(() => readPairingCodeFromHash(window.location.hash))
-  const [state, setState] = useState<PairState>('redeeming')
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [code] = useState(() => readPairingCode(window.location.pathname, window.location.hash))
+  const [initialErrorMessage] = useState(() => {
+    if (code !== null) return null
+    return new URLSearchParams(window.location.search).get('error') === 'invalid'
+      ? PAIRING_CODE_INVALID_MESSAGE
+      : null
+  })
+  const [state, setState] = useState<PairState>(
+    initialErrorMessage !== null ? 'error' : 'redeeming',
+  )
+  const [errorMessage, setErrorMessage] = useState<string | null>(initialErrorMessage)
   const startedRef = useRef(false)
 
   useEffect(() => {
@@ -36,7 +66,12 @@ export function Pair() {
 
     const run = async () => {
       if (!code) {
-        setState('missing')
+        if (initialErrorMessage !== null) {
+          setErrorMessage(initialErrorMessage)
+          setState('error')
+        } else {
+          setState('missing')
+        }
         return
       }
 
@@ -58,7 +93,7 @@ export function Pair() {
       setErrorMessage(readFailureMessage(cause) || 'Sign-in failed')
       setState('error')
     })
-  }, [code, navigate, signInWithPairingCode])
+  }, [code, initialErrorMessage, navigate, signInWithPairingCode])
 
   return (
     <div className="h-full overflow-y-auto bg-gradient-to-br from-background via-background to-background p-4">

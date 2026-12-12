@@ -179,8 +179,13 @@ export function OpenCodeServerDialog({
     setLinkError(null)
     setTestResult(null)
     setTestError(null)
-    form.setValue('name', link.name, { shouldValidate: true })
+    if (!isEditing || form.getValues('name').trim().length === 0) {
+      form.setValue('name', link.name, { shouldValidate: true })
+    }
     form.setValue('baseUrl', link.baseUrl, { shouldValidate: true })
+    form.setValue('username', OPENCODE_SERVER_USERNAME, { shouldValidate: true })
+    form.setValue('password', '')
+    setClearPassword(false)
   }
 
   const clearPairing = () => {
@@ -234,68 +239,65 @@ export function OpenCodeServerDialog({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           <Form {...form}>
             <div className="space-y-4">
-              {!isEditing && (
-                <section className="space-y-3 rounded-lg border border-border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-medium">Pair from QR code</p>
-                      <p className="text-xs text-muted-foreground">
-                        Run <code>opencode pair --remote</code> on the server (or <code>opencode pair</code> on the same
-                        network), then scan its QR code or paste the link.
-                      </p>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setIsScannerOpen(true)}>
-                      <ScanLine className="mr-2 h-4 w-4" />
-                      Scan QR
-                    </Button>
+              <section className="space-y-3 rounded-lg border border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">{isEditing ? 'Re-pair from QR code' : 'Pair from QR code'}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Run <code>opencode pair --remote</code> on the server (or <code>opencode pair</code> on the same
+                      network), then scan its QR code or paste the link.
+                    </p>
                   </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setIsScannerOpen(true)}>
+                    <ScanLine className="mr-2 h-4 w-4" />
+                    Scan QR
+                  </Button>
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="pairing-link">Pairing link</Label>
-                    <Textarea
-                      id="pairing-link"
-                      value={linkInput}
-                      onChange={(event) => {
-                        setLinkInput(event.target.value)
-                        setLinkError(null)
-                      }}
-                      placeholder="https://…/auth/connect/…"
-                      rows={2}
-                      className="font-mono"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => applyPairingLink(linkInput)}
-                        disabled={!linkInput.trim()}
-                      >
-                        Use link
-                      </Button>
-                      {pairingLink && (
-                        <>
-                          <Badge variant="secondary">Pairing with {pairingLink.name}</Badge>
-                          <Button type="button" variant="ghost" size="sm" onClick={clearPairing}>
-                            Clear
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                    {linkError && (
-                      <p role="alert" className="text-sm text-destructive">
-                        {linkError}
-                      </p>
-                    )}
+                <div className="space-y-2">
+                  <Label htmlFor="pairing-link">Pairing link</Label>
+                  <Textarea
+                    id="pairing-link"
+                    value={linkInput}
+                    onChange={(event) => {
+                      setLinkInput(event.target.value)
+                      setLinkError(null)
+                    }}
+                    placeholder="https://…/auth/connect/…"
+                    rows={2}
+                    className="font-mono"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => applyPairingLink(linkInput)}
+                      disabled={!linkInput.trim()}
+                    >
+                      Use link
+                    </Button>
                     {pairingLink && (
-                      <p className="text-xs text-muted-foreground">
-                        OpenCode pairing links sign this Manager in for 30 days. The Manager renews them automatically
-                        while the server stays reachable.
-                      </p>
+                      <>
+                        <Badge variant="secondary">Pairing with {pairingLink.name}</Badge>
+                        <Button type="button" variant="ghost" size="sm" onClick={clearPairing}>
+                          Clear
+                        </Button>
+                      </>
                     )}
                   </div>
-                </section>
-              )}
+                  {linkError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {linkError}
+                    </p>
+                  )}
+                  {pairingLink && (
+                    <p className="text-xs text-muted-foreground">
+                      OpenCode pairing links keep this Manager signed in automatically while the server stays reachable.
+                    </p>
+                  )}
+                </div>
+              </section>
 
               <FormField
                 control={form.control}
@@ -336,67 +338,69 @@ export function OpenCodeServerDialog({
                 </div>
               )}
 
-              <FormField
-                control={form.control}
-                name="username"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Username</FormLabel>
-                    <FormControl>
-                      <Input {...field} autoComplete="username" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
               {!pairingLink && (
-                <div className="space-y-3">
+                <>
                   <FormField
                     control={form.control}
-                    name="password"
+                    name="username"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Password</FormLabel>
+                        <FormLabel>Username</FormLabel>
                         <FormControl>
-                          <Input
-                            {...field}
-                            type="password"
-                            autoComplete="new-password"
-                            disabled={clearPassword}
-                            placeholder={isEditing ? 'Leave blank to keep the current password' : 'Server password'}
-                          />
+                          <Input {...field} autoComplete="username" />
                         </FormControl>
-                        <FormDescription>
-                          {isEditing
-                            ? 'Leave blank to keep the current password.'
-                            : 'Password used to authenticate with the remote server.'}
-                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
 
-                  {needsCredentialsForOriginChange && (
-                    <div role="status" className="flex items-start gap-2 rounded-md border border-warning/40 p-2 text-sm text-warning">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                      <span>Changing the server address requires re-entering the password or pairing again.</span>
-                    </div>
-                  )}
+                  <div className="space-y-3">
+                    <FormField
+                      control={form.control}
+                      name="password"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Password</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type="password"
+                              autoComplete="new-password"
+                              disabled={clearPassword}
+                              placeholder={isEditing ? 'Leave blank to keep the current password' : 'Server password'}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {isEditing
+                              ? 'Leave blank to keep the current password.'
+                              : 'Password used to authenticate with the remote server.'}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
 
-                  {isEditing && server?.hasPassword && (
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="clear-password"
-                        checked={clearPassword}
-                        onCheckedChange={(checked) => setClearPassword(checked === true)}
-                      />
-                      <Label htmlFor="clear-password" className="font-normal">
-                        Clear stored password
-                      </Label>
-                    </div>
-                  )}
-                </div>
+                    {needsCredentialsForOriginChange && (
+                      <div role="status" className="flex items-start gap-2 rounded-md border border-warning/40 p-2 text-sm text-warning">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>Changing the server address requires re-entering the password or pairing again.</span>
+                      </div>
+                    )}
+
+                    {isEditing && server?.hasPassword && (
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="clear-password"
+                          checked={clearPassword}
+                          onCheckedChange={(checked) => setClearPassword(checked === true)}
+                        />
+                        <Label htmlFor="clear-password" className="font-normal">
+                          Clear stored password
+                        </Label>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
 
               <FormField

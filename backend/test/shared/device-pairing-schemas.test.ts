@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   AppLinkBlockedReasonSchema,
   DevicePairingAvailabilitySchema,
+  DevicePairingLinksResponseSchema,
+  DevicePairingStatusResponseSchema,
   REMOTE_ACCESS_HEADERS_MAX_ENCODED_LENGTH,
   REMOTE_ACCESS_HEADER_VALUE_MAX_LENGTH,
   RedeemDevicePairingCodeResponseSchema,
@@ -222,35 +224,134 @@ describe('RedeemDevicePairingCodeResponseSchema', () => {
 })
 
 describe('buildManagerBrowserPairingLink', () => {
-  it('builds a browser pairing link with the code in the fragment', () => {
+  it('builds a connect link with the code in the path', () => {
     expect(buildManagerBrowserPairingLink('https://m.example.com', CODE)).toBe(
-      `https://m.example.com/pair#c=${CODE}`,
+      `https://m.example.com/auth/connect/${CODE}`,
     )
   })
 
   it('trims trailing slashes and whitespace from the origin', () => {
     expect(buildManagerBrowserPairingLink(' https://m.example.com/ ', CODE)).toBe(
-      `https://m.example.com/pair#c=${CODE}`,
+      `https://m.example.com/auth/connect/${CODE}`,
+    )
+  })
+
+  it('encodes the code so it stays a single path segment', () => {
+    const code = `${'a'.repeat(20)}/${'b'.repeat(20)}`
+
+    expect(buildManagerBrowserPairingLink('https://m.example.com', code)).toBe(
+      `https://m.example.com/auth/connect/${encodeURIComponent(code)}`,
     )
   })
 })
 
 describe('parseManagerBrowserPairingLink', () => {
-  it('parses a browser pairing link built by the shared builder', () => {
+  it('parses a connect link built by the shared builder', () => {
     expect(parseManagerBrowserPairingLink(buildManagerBrowserPairingLink('https://m.example.com', CODE))).toEqual({
       origin: 'https://m.example.com',
       code: CODE,
     })
   })
 
+  it('parses a connect link and keeps the origin port', () => {
+    expect(parseManagerBrowserPairingLink(`http://192.168.1.20:5003/auth/connect/${CODE}`)).toEqual({
+      origin: 'http://192.168.1.20:5003',
+      code: CODE,
+    })
+  })
+
+  it('decodes an encoded code from a connect link', () => {
+    const code = `${'a'.repeat(20)}/${'b'.repeat(20)}`
+
+    expect(parseManagerBrowserPairingLink(`https://m.example.com/auth/connect/${encodeURIComponent(code)}`)).toEqual({
+      origin: 'https://m.example.com',
+      code,
+    })
+  })
+
+  it('trims surrounding whitespace', () => {
+    expect(parseManagerBrowserPairingLink(`  https://m.example.com/auth/connect/${CODE}\n`)).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it('parses a legacy hash pairing link', () => {
+    expect(parseManagerBrowserPairingLink(`https://m.example.com/pair#c=${CODE}`)).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it('parses an OpenCode-style JSON payload and uses the first origin', () => {
+    const payload = JSON.stringify({
+      code: CODE,
+      urls: ['https://m.example.com', 'http://192.168.1.20:5003'],
+    })
+
+    expect(parseManagerBrowserPairingLink(payload)).toEqual({ origin: 'https://m.example.com', code: CODE })
+  })
+
+  it('rejects an OpenCode-style JSON payload whose first URL is not a clean origin', () => {
+    const payload = JSON.stringify({ code: CODE, urls: ['https://m.example.com/prefix'] })
+
+    expect(parseManagerBrowserPairingLink(payload)).toBeNull()
+  })
+
   it.each([
     ['a wrong path', `https://m.example.com/other#c=${CODE}`],
     ['a missing code', 'https://m.example.com/pair'],
     ['an empty code', 'https://m.example.com/pair#c='],
+    ['a short connect code', 'https://m.example.com/auth/connect/short'],
+    ['a connect link with an extra segment', `https://m.example.com/auth/connect/${CODE}/extra`],
+    ['a connect link with a query', `https://m.example.com/auth/connect/${CODE}?x=1`],
+    ['a connect link with a hash', `https://m.example.com/auth/connect/${CODE}#frag`],
+    ['a connect link with credentials', `https://user:pass@m.example.com/auth/connect/${CODE}`],
     ['a non-http scheme', `ocm://link?v=2&kind=manager#c=${CODE}`],
+    ['a JSON payload with a short code', JSON.stringify({ code: 'short', urls: ['https://m.example.com'] })],
+    ['a JSON payload with no urls', JSON.stringify({ code: CODE, urls: [] })],
+    ['a JSON payload with a non-http origin', JSON.stringify({ code: CODE, urls: ['ftp://m.example.com'] })],
+    ['malformed JSON', '{"code":'],
     ['garbage text', 'not a pairing link'],
   ])('returns null for %s', (_label, text) => {
     expect(parseManagerBrowserPairingLink(text)).toBeNull()
+  })
+})
+
+describe('DevicePairingStatusResponseSchema', () => {
+  it('accepts an active status', () => {
+    expect(DevicePairingStatusResponseSchema.parse({ active: true })).toEqual({ active: true })
+  })
+
+  it('rejects a status without a boolean active flag', () => {
+    expect(DevicePairingStatusResponseSchema.safeParse({ active: 'yes' }).success).toBe(false)
+    expect(DevicePairingStatusResponseSchema.safeParse({}).success).toBe(false)
+  })
+})
+
+describe('DevicePairingLinksResponseSchema', () => {
+  const response = {
+    appLink: null,
+    appLinkBlockedReason: null,
+    browserLink: `https://m.example.com/auth/connect/${CODE}`,
+    expiresAt: '2026-01-01T00:00:00.000Z',
+    headerNames: [],
+    warnings: [],
+  }
+
+  it('accepts a response without a status id', () => {
+    expect(DevicePairingLinksResponseSchema.parse(response)).toEqual(response)
+  })
+
+  it('accepts a response with a status id', () => {
+    expect(DevicePairingLinksResponseSchema.parse({ ...response, statusId: 'abc123' })).toEqual({
+      ...response,
+      statusId: 'abc123',
+    })
+  })
+
+  it('rejects an empty status id', () => {
+    expect(DevicePairingLinksResponseSchema.safeParse({ ...response, statusId: '' }).success).toBe(false)
   })
 })
 

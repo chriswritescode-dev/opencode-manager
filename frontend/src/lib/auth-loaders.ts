@@ -36,7 +36,15 @@ async function fetchAuthConfig(): Promise<AuthConfig> {
     isFirstUser: false,
     adminConfigured: false,
   }
-  const response = await fetch('/api/auth-info/config')
+  const origin = 'window' in globalThis && window.location?.origin
+    ? `?origin=${encodeURIComponent(window.location.origin)}`
+    : ''
+  let response: Response
+  try {
+    response = await fetch(`/api/auth-info/config${origin}`)
+  } catch {
+    return defaultConfig
+  }
   if (!response.ok) {
     return defaultConfig
   }

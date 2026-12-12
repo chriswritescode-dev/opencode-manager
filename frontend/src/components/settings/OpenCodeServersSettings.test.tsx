@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { OpenCodeServer, OpenCodeServerTestResult } from '@opencode-manager/shared/schemas'
 import { OpenCodeServersSettings } from './OpenCodeServersSettings'
@@ -29,6 +29,7 @@ const fetchRoutes: FetchRoute[] = [
   { method: 'GET', path: '/api/opencode-servers/status', respond: () => ({ json: { statuses: [] } }) },
   { method: 'POST', path: '/api/opencode-servers/test', respond: () => ({ json: testResult }) },
   { method: 'POST', path: '/api/opencode-servers/:id/test', respond: () => ({ json: testResult }) },
+  { method: 'PATCH', path: '/api/opencode-servers/:id', respond: () => ({ json: { server: savedServer } }) },
 ]
 
 async function openEditDialog() {
@@ -81,6 +82,26 @@ describe('OpenCodeServersSettings', () => {
     expect(fetchFake.lastRequest('POST', '/api/opencode-servers/test')?.body).toEqual({
       baseUrl: 'https://office.example.com',
       username: 'opencode',
+    })
+  })
+
+  it('re-pairs an edited server with a pairing link and no password', async () => {
+    const { user, fetchFake } = await openEditDialog()
+
+    await user.type(screen.getByLabelText('Pairing link'), 'https://abc.def.opentunnel.xyz/auth/connect/AbC_12-x')
+    await user.click(screen.getByRole('button', { name: 'Use link' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => {
+      const body = fetchFake.lastRequest('PATCH', '/api/opencode-servers/:id')?.body
+      expect(body).toEqual({
+        name: 'Office',
+        baseUrl: 'https://abc.def.opentunnel.xyz',
+        username: 'opencode',
+        enabled: true,
+        pairing: { connectCode: 'AbC_12-x' },
+      })
+      expect(body).not.toHaveProperty('password')
     })
   })
 })

@@ -3,6 +3,7 @@ import {
   OPENCODE_SERVER_LINK_VERSION,
   buildManagerAppLink,
   parseManagerAppLink,
+  parseManagerSignInLink,
   parseOpenCodeConnectLink,
   type ManagerAppLink,
 } from '@opencode-manager/shared/schemas'
@@ -87,6 +88,7 @@ describe('parseOpenCodeConnectLink', () => {
     expect(parseOpenCodeConnectLink('https://abc.def.opentunnel.xyz/auth/connect/AbC_12-x')).toEqual({
       name: 'abc.def.opentunnel.xyz',
       baseUrl: 'https://abc.def.opentunnel.xyz',
+      urls: ['https://abc.def.opentunnel.xyz'],
       pairing: { connectCode: 'AbC_12-x' },
     })
   })
@@ -95,7 +97,23 @@ describe('parseOpenCodeConnectLink', () => {
     expect(parseOpenCodeConnectLink('http://192.168.1.2:49374/auth/connect/abc')).toEqual({
       name: '192.168.1.2',
       baseUrl: 'http://192.168.1.2:49374',
+      urls: ['http://192.168.1.2:49374'],
       pairing: { connectCode: 'abc' },
+    })
+  })
+
+  it('reads a connect link with a subpath base URL', () => {
+    expect(parseOpenCodeConnectLink('https://abc.def.opentunnel.xyz/prefix/auth/connect/abc')).toEqual({
+      name: 'abc.def.opentunnel.xyz',
+      baseUrl: 'https://abc.def.opentunnel.xyz/prefix',
+      urls: ['https://abc.def.opentunnel.xyz/prefix'],
+      pairing: { connectCode: 'abc' },
+    })
+  })
+
+  it('trims trailing slashes from the subpath base URL', () => {
+    expect(parseOpenCodeConnectLink('https://abc.def.opentunnel.xyz/prefix//auth/connect/abc')).toMatchObject({
+      baseUrl: 'https://abc.def.opentunnel.xyz/prefix',
     })
   })
 
@@ -116,7 +134,11 @@ describe('parseOpenCodeConnectLink', () => {
     expect(parseOpenCodeConnectLink(payload)).toEqual({
       name: 'Kitchen',
       baseUrl: 'https://abc.def.opentunnel.xyz',
-      pairing: { connectCode: 'AbC_12-x' },
+      urls: ['https://abc.def.opentunnel.xyz', 'http://192.168.1.2:49374'],
+      pairing: {
+        connectCode: 'AbC_12-x',
+        candidateUrls: ['https://abc.def.opentunnel.xyz', 'http://192.168.1.2:49374'],
+      },
     })
   })
 
@@ -126,6 +148,54 @@ describe('parseOpenCodeConnectLink', () => {
     expect(parseOpenCodeConnectLink(payload)).toEqual({
       name: '192.168.1.2',
       baseUrl: 'http://192.168.1.2:49374',
+      urls: ['http://192.168.1.2:49374'],
+      pairing: { connectCode: 'abc' },
+    })
+  })
+
+  it('normalizes trailing slashes and keeps subpaths in the QR payload URLs', () => {
+    const payload = JSON.stringify({
+      code: 'abc',
+      urls: ['https://host.example.com/prefix/', 'https://other.example.com/'],
+    })
+
+    expect(parseOpenCodeConnectLink(payload)).toEqual({
+      name: 'host.example.com',
+      baseUrl: 'https://host.example.com/prefix',
+      urls: ['https://host.example.com/prefix', 'https://other.example.com'],
+      pairing: {
+        connectCode: 'abc',
+        candidateUrls: ['https://host.example.com/prefix', 'https://other.example.com'],
+      },
+    })
+  })
+
+  it('deduplicates candidate URLs preserving order', () => {
+    const payload = JSON.stringify({
+      code: 'abc',
+      urls: ['https://a.example.com/', 'https://b.example.com', 'https://a.example.com'],
+    })
+
+    expect(parseOpenCodeConnectLink(payload)).toEqual({
+      name: 'a.example.com',
+      baseUrl: 'https://a.example.com',
+      urls: ['https://a.example.com', 'https://b.example.com'],
+      pairing: {
+        connectCode: 'abc',
+        candidateUrls: ['https://a.example.com', 'https://b.example.com'],
+      },
+    })
+  })
+
+  it('drops the candidate list when deduplication leaves one URL', () => {
+    const payload = JSON.stringify({
+      code: 'abc',
+      urls: ['https://host.example.com/', 'https://host.example.com'],
+    })
+
+    expect(parseOpenCodeConnectLink(payload)).toMatchObject({
+      baseUrl: 'https://host.example.com',
+      urls: ['https://host.example.com'],
       pairing: { connectCode: 'abc' },
     })
   })
@@ -143,11 +213,17 @@ describe('parseOpenCodeConnectLink', () => {
   it.each([
     ['no urls', JSON.stringify({ code: 'abc', urls: [] })],
     ['a non-string url', JSON.stringify({ code: 'abc', urls: [42] })],
-    ['a url with a path', JSON.stringify({ code: 'abc', urls: ['https://host.example.com/path'] })],
     ['a url with a query', JSON.stringify({ code: 'abc', urls: ['https://host.example.com?x=1'] })],
     ['a url with credentials', JSON.stringify({ code: 'abc', urls: ['https://user:pass@host.example.com'] })],
     ['a non-http url', JSON.stringify({ code: 'abc', urls: ['ftp://host.example.com'] })],
     ['an invalid code', JSON.stringify({ code: 'a.b', urls: ['https://host.example.com'] })],
+    [
+      'more than sixteen urls',
+      JSON.stringify({
+        code: 'abc',
+        urls: Array.from({ length: 17 }, (_, index) => `https://host-${index}.example.com`),
+      }),
+    ],
     ['malformed json', '{"code":'],
   ])('returns null for a QR payload with %s', (_label, text) => {
     expect(parseOpenCodeConnectLink(text)).toBeNull()
@@ -165,5 +241,51 @@ describe('parseOpenCodeConnectLink', () => {
     ['garbage text', 'not a link'],
   ])('returns null for %s', (_label, text) => {
     expect(parseOpenCodeConnectLink(text)).toBeNull()
+  })
+})
+
+describe('parseManagerSignInLink', () => {
+  it('parses a manager connect link', () => {
+    expect(parseManagerSignInLink(`https://m.example.com/auth/connect/${CODE}`)).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it('parses a legacy browser hash link', () => {
+    expect(parseManagerSignInLink(`https://m.example.com/pair#c=${CODE}`)).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it('parses an OpenCode-style JSON payload', () => {
+    const payload = JSON.stringify({ code: CODE, urls: ['https://m.example.com'] })
+
+    expect(parseManagerSignInLink(payload)).toEqual({ origin: 'https://m.example.com', code: CODE })
+  })
+
+  it('parses an ocm manager app link', () => {
+    expect(parseManagerSignInLink(buildManagerAppLink(MANAGER_LINK))).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it('reduces an ocm link base URL to its origin', () => {
+    const link = { ...MANAGER_LINK, baseUrl: 'https://m.example.com/prefix' }
+
+    expect(parseManagerSignInLink(buildManagerAppLink(link))).toEqual({
+      origin: 'https://m.example.com',
+      code: CODE,
+    })
+  })
+
+  it.each([
+    ['garbage text', 'not a link'],
+    ['a connect link with a short code', 'https://m.example.com/auth/connect/short'],
+    ['an unknown ocm kind', `ocm://link?v=2&kind=other&name=Home&url=https%3A%2F%2Fm.example.com&code=${CODE}`],
+  ])('returns null for %s', (_label, text) => {
+    expect(parseManagerSignInLink(text)).toBeNull()
   })
 })

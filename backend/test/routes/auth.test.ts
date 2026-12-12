@@ -460,6 +460,90 @@ describe('createAuthInfoRoutes /config', () => {
 
     expect(body.isFirstUser).toBe(false)
   }, 30000)
+
+  it('includes passkey when the requested origin matches the passkey config', async () => {
+    env.PASSKEY_RP_ID = 'example.com'
+    env.PASSKEY_ORIGIN = 'https://manager.example.com'
+
+    const res = await app.fetch(
+      new Request('http://localhost/config?origin=https%3A%2F%2Fmanager.example.com'),
+    )
+    const body = await readJson(res, AuthConfigSchema)
+
+    expect(body.enabledProviders).toContain('passkey')
+  })
+
+  it('includes passkey when the origin header matches the passkey config', async () => {
+    env.PASSKEY_RP_ID = 'example.com'
+    env.PASSKEY_ORIGIN = 'https://manager.example.com'
+
+    const res = await app.fetch(
+      new Request('http://localhost/config', { headers: { origin: 'https://manager.example.com' } }),
+    )
+    const body = await readJson(res, AuthConfigSchema)
+
+    expect(body.enabledProviders).toContain('passkey')
+  })
+
+  it('omits passkey when the origin does not match the passkey config', async () => {
+    env.PASSKEY_RP_ID = 'example.com'
+    env.PASSKEY_ORIGIN = 'https://manager.example.com'
+
+    const res = await app.fetch(
+      new Request('http://localhost/config?origin=https%3A%2F%2Fevil.example.org'),
+    )
+    const body = await readJson(res, AuthConfigSchema)
+
+    expect(body.enabledProviders).not.toContain('passkey')
+  })
+
+  it('omits passkey when the host matches the rp id but not the configured origin', async () => {
+    env.PASSKEY_RP_ID = 'example.com'
+    env.PASSKEY_ORIGIN = 'https://manager.example.com'
+
+    const res = await app.fetch(
+      new Request('http://localhost/config?origin=https%3A%2F%2Fapp.example.com'),
+    )
+    const body = await readJson(res, AuthConfigSchema)
+
+    expect(body.enabledProviders).not.toContain('passkey')
+  })
+
+  it('omits passkey when the request hostname does not match the rp id', async () => {
+    env.PASSKEY_RP_ID = 'example.com'
+
+    const res = await app.fetch(new Request('http://localhost/config'))
+    const body = await readJson(res, AuthConfigSchema)
+
+    expect(body.enabledProviders).not.toContain('passkey')
+  })
+})
+
+describe('session lifetime', () => {
+  let db: ReturnType<typeof createTestDatabase>
+  let auth: AuthInstance
+
+  beforeEach(() => {
+    db = createTestDatabase()
+    auth = createAuth(db, createAuthEnv())
+  })
+
+  afterEach(async () => {
+    await (await auth.$context).checkSchema?.()
+    db.close()
+  })
+
+  it('issues sessions that expire in 400 days', async () => {
+    await auth.api.signUpEmail({ body: { email: 'user@example.com', password: 'user-password', name: 'User' } })
+    const cookies = await createUserSession(auth, 'user@example.com', 'user-password')
+    const session = await auth.api.getSession({ headers: cookies })
+    if (!session) throw new Error('expected a signed-in session')
+
+    const lifetimeMs = new Date(session.session.expiresAt).getTime() - Date.now()
+    const expectedMs = 60 * 60 * 24 * 400 * 1000
+    expect(lifetimeMs).toBeGreaterThan(expectedMs - 60_000)
+    expect(lifetimeMs).toBeLessThanOrEqual(expectedMs + 60_000)
+  }, 30000)
 })
 
 describe('createAuthInfoRoutes /me', () => {

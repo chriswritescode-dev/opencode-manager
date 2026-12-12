@@ -12,7 +12,7 @@ import { createRepoTerminalSocketRoutes } from './routes/repo-terminal-socket'
 import { createIPCServer, type IPCServer } from './ipc/ipcServer'
 import { GitAuthService } from './services/git-auth'
 import { createSettingsRoutes } from './routes/settings'
-import { createDevicePairingRoutes } from './routes/device-pairing'
+import { createDeviceConnectRoutes, createDevicePairingRoutes } from './routes/device-pairing'
 import { createHealthRoutes } from './routes/health'
 import { createTTSRoutes, cleanupExpiredCache } from './routes/tts'
 import { createSTTRoutes } from './routes/stt'
@@ -327,6 +327,15 @@ export function createBackendApp(dependencies: BackendAppDependencies = {}): Bac
   const previewAvailability = createPreviewAvailability(false)
 
   app.route('/api/auth', createAuthRoutes(auth))
+  app.route('/auth/connect', createDeviceConnectRoutes({
+    getSession: (headers) => auth.api.getSession({ headers }),
+    redeemPairingCode: ({ code, deviceName, headers }) =>
+      auth.api.redeemDevicePairingCode({
+        headers,
+        body: deviceName ? { code, deviceName } : { code },
+        asResponse: true,
+      }),
+  }))
   app.route('/api/auth-info', createAuthInfoRoutes(auth))
   app.route('/api/health', createHealthRoutes(database, openCodeSupervisor))
 
@@ -342,6 +351,8 @@ export function createBackendApp(dependencies: BackendAppDependencies = {}): Bac
   protectedApi.route('/settings', createSettingsRoutes(database, gitAuthService, openCodeClient, openCodeSupervisor))
   protectedApi.route('/device-pairing', createDevicePairingRoutes({
     mintPairingCode: (headers) => auth.api.createDevicePairingCode({ headers }),
+    getPairingCodeStatus: (headers, id) =>
+      auth.api.getDevicePairingCodeStatus({ headers, body: { id } }),
     remoteAccessHeaders: new RemoteAccessHeadersService(database),
     readAllowPrivateNetworkHttp: () =>
       settingsService.getSettings('default').preferences.devicePairing?.allowPrivateNetworkHttp === true,

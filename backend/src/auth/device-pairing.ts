@@ -38,8 +38,16 @@ function toPairedDevice(session: SessionRecord, currentSessionId: string): Paire
   }
 }
 
+function hashPairingCode(code: string): string {
+  return createHash('sha256').update(code).digest('base64url')
+}
+
+function pairingIdentifierFromHash(hash: string): string {
+  return `${PAIRING_IDENTIFIER_PREFIX}${hash}`
+}
+
 function pairingIdentifier(code: string): string {
-  return `${PAIRING_IDENTIFIER_PREFIX}${createHash('sha256').update(code).digest('base64url')}`
+  return pairingIdentifierFromHash(hashPairingCode(code))
 }
 
 function invalidPairingCodeError(): APIError {
@@ -69,6 +77,7 @@ export function devicePairing(options: DevicePairingOptions = {}) {
         { method: 'POST', use: [sessionMiddleware], requireHeaders: true },
         async (ctx) => {
           const code = randomBytes(32).toString('base64url')
+          const hash = hashPairingCode(code)
           const expiresAt = new Date(Date.now() + DEVICE_PAIRING_CODE_TTL_SECONDS * 1000)
 
           await ctx.context.adapter.deleteMany({
@@ -79,12 +88,34 @@ export function devicePairing(options: DevicePairingOptions = {}) {
             ],
           })
           await ctx.context.internalAdapter.createVerificationValue({
-            identifier: pairingIdentifier(code),
+            identifier: pairingIdentifierFromHash(hash),
             value: ctx.context.session.user.id,
             expiresAt,
           })
 
-          return ctx.json({ code, expiresAt })
+          return ctx.json({ code, expiresAt, id: hash })
+        },
+      ),
+      getDevicePairingCodeStatus: createAuthEndpoint.serverOnly(
+        {
+          method: 'POST',
+          body: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/) }),
+          use: [sessionMiddleware],
+          requireHeaders: true,
+        },
+        async (ctx) => {
+          const record = await ctx.context.adapter.findOne<{ value: string; expiresAt: Date | string }>({
+            model: 'verification',
+            where: [{ field: 'identifier', value: pairingIdentifierFromHash(ctx.body.id) }],
+          })
+
+          return ctx.json({
+            active: Boolean(
+              record &&
+                record.value === ctx.context.session.user.id &&
+                new Date(record.expiresAt).getTime() > Date.now(),
+            ),
+          })
         },
       ),
       redeemDevicePairingCode: createAuthEndpoint(

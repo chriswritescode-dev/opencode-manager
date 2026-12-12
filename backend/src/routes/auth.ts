@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import type { Database } from 'bun:sqlite'
 import { isAdminConfigured, type AuthEnv, type AuthInstance, type Session } from '../auth'
 import { applyClientIpHeaders, resolveSocketIp } from '../auth/client-ip'
 import { ENV } from '@opencode-manager/shared/config/env'
+import { parseHttpUrl } from '@opencode-manager/shared/utils'
 import { logger } from '../utils/logger'
 import { deletePushSubscriptionsForSessions } from '../db/push-subscriptions'
 
@@ -76,6 +78,27 @@ export async function syncAdminFromEnv(auth: AuthInstance, db: Database, env: Au
   }
 }
 
+function hostMatchesPasskeyRpId(hostname: string, rpId: string): boolean {
+  const host = hostname.toLowerCase()
+  const rp = rpId.toLowerCase()
+  return host === rp || host.endsWith(`.${rp}`)
+}
+
+function isPasskeyEnabledForRequest(c: Context, env: AuthEnv): boolean {
+  const requestedOrigin = c.req.query('origin') || c.req.header('origin')
+  if (requestedOrigin) {
+    const url = parseHttpUrl(requestedOrigin)
+    const configuredOrigin = parseHttpUrl(env.PASSKEY_ORIGIN)?.origin
+    return (
+      url !== null &&
+      hostMatchesPasskeyRpId(url.hostname, env.PASSKEY_RP_ID) &&
+      configuredOrigin !== undefined &&
+      url.origin === configuredOrigin
+    )
+  }
+  return hostMatchesPasskeyRpId(new URL(c.req.url).hostname, env.PASSKEY_RP_ID)
+}
+
 export function createAuthInfoRoutes(auth: AuthInfoProvider, env: AuthEnv = ENV.AUTH) {
   const app = new Hono()
 
@@ -92,7 +115,9 @@ export function createAuthInfoRoutes(auth: AuthInfoProvider, env: AuthEnv = ENV.
       enabledProviders.push('discord')
     }
 
-    enabledProviders.push('passkey')
+    if (isPasskeyEnabledForRequest(c, env)) {
+      enabledProviders.push('passkey')
+    }
 
     const userCount = await (await auth.$context).adapter.count({ model: 'user' })
     const adminConfigured = isAdminConfigured(env)
