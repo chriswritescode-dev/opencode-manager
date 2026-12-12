@@ -126,7 +126,10 @@ export function SideDrawerHeader({ title, onClose, meta, actions }: SideDrawerHe
         <X className="w-5 h-5" />
       </button>
       {actions ? (
-        <div className="order-3 flex shrink-0 basis-full items-center justify-end gap-1 sm:order-2 sm:basis-auto sm:justify-start">
+        <div
+          data-slot="side-drawer-actions"
+          className="order-3 flex shrink-0 basis-full items-center justify-end gap-1 sm:order-2 sm:basis-auto sm:justify-start"
+        >
           {actions}
         </div>
       ) : null}

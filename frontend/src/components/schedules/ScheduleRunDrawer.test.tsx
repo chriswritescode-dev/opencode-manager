@@ -73,6 +73,7 @@ describe('ScheduleRunDrawer', () => {
     renderDrawer({ onPrev })
 
     const nav = screen.getByRole('group', { name: 'Run navigation' })
+    expect(document.querySelector('[data-slot="side-drawer-actions"]')).toBeInTheDocument()
     const previous = within(nav).getByRole('button', { name: 'Previous run' })
     const next = within(nav).getByRole('button', { name: 'Next run' })
 
@@ -100,8 +101,7 @@ describe('ScheduleRunDrawer', () => {
     expect(screen.queryByRole('group', { name: 'Run navigation' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /next unread/i })).not.toBeInTheDocument()
 
-    const header = screen.getByRole('heading', { name: 'Daily report' }).parentElement?.parentElement
-    expect(header?.children).toHaveLength(2)
+    expect(document.querySelector('[data-slot="side-drawer-actions"]')).toBeNull()
   })
 
   it('renders no next unread button when the count is zero', () => {

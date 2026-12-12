@@ -138,7 +138,10 @@ function CatchUpReportCard({ run, isMarkingRead, onMarkRead, onOpen }: CatchUpRe
           </span>
         </button>
       </div>
-      <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-background/60 px-3 py-2.5">
+      <div
+        className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-background/60 px-3 py-2.5"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
         {failed && errorText ? (
           <>
             <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-destructive">{errorText}</pre>

@@ -361,7 +361,11 @@ export function useScheduleRunDetail(run: { repoId: number | null; serverId?: st
       return (await getRepoScheduleRun(run.repoId, run.jobId, run.id)).run
     },
     enabled: run !== null && (run.repoId !== null || Boolean(run.serverId)),
-    refetchInterval: (query) => (run !== null && (query.state.data?.status ?? run.status) === 'running' ? 5000 : false),
+    refetchInterval: (query) => {
+      if (run === null) return false
+      const status = query.state.data?.status ?? run.status
+      return status !== 'completed' && status !== 'failed' && status !== 'cancelled' ? 5000 : false
+    },
   })
 }
 

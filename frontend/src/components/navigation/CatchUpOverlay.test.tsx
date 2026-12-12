@@ -320,6 +320,19 @@ describe('CatchUpOverlay', () => {
     expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/11/viewed')).toHaveLength(0)
   })
 
+  it('does not mark a report viewed when dragging inside the scrollable preview', async () => {
+    const { fetchFake } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+      runDetail: { responseText: '## Summary\n\nAll checks passed.' },
+    })
+
+    const preview = await screen.findByText('All checks passed.')
+    dragCard(preview, 120)
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/11/viewed')).toHaveLength(0)
+  })
+
   it('renders the error text for a failed run', async () => {
     renderCatchUp({
       seed: {
