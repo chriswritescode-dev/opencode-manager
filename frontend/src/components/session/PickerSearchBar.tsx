@@ -41,7 +41,7 @@ export function PickerSearchBar({
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
-          className="h-9 pl-9"
+          className="h-9 pl-9 text-[16px] md:text-sm"
           autoComplete="off"
           name={name}
         />

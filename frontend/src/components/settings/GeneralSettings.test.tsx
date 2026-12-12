@@ -1,12 +1,20 @@
 import { beforeAll, describe, it, expect } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation } from 'react-router-dom'
 import { GeneralSettings } from './GeneralSettings'
+import { readNewSessionDefault } from '@/components/session/newSessionDefault'
+import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { renderWithProviders } from '@/test/render'
 import { createSettingsServer } from '@/test/fixtures/settingsServer'
 import { installPointerCapture } from '@/test/browserFakes'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 import type { VersionInfo } from '@/api/settings'
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <p data-testid="location">{pathname}</p>
+}
 
 const VERSION: VersionInfo = {
   currentVersion: 'v1.2.3',
@@ -141,5 +149,49 @@ describe('GeneralSettings', () => {
     await user.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
 
     expect(await screen.findByText('Saving...')).toBeInTheDocument()
+  })
+
+  it('persists the new-session start preference', async () => {
+    const user = userEvent.setup()
+    await renderGeneral()
+
+    expect(screen.getByRole('radio', { name: 'Most recent project' })).toBeChecked()
+
+    await user.click(screen.getByRole('radio', { name: 'Default project' }))
+
+    expect(readNewSessionDefault()).toBe('default-directory')
+  })
+
+  it('links to all schedules on the local server', async () => {
+    const user = userEvent.setup()
+    const settings = createSettingsServer({})
+    renderWithProviders(
+      <>
+        <GeneralSettings />
+        <LocationProbe />
+      </>,
+      {
+        auth: false,
+        theme: false,
+        tts: false,
+        fetchRoutes: [
+          ...settings.routes,
+          { method: 'GET', path: '/api/health/version', respond: () => ({ json: VERSION }) },
+          ...modelRoutes,
+        ],
+      },
+    )
+    await screen.findByRole('heading', { name: 'General Preferences' })
+
+    await user.click(screen.getByRole('button', { name: /All schedules/ }))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/schedules')
+  })
+
+  it('hides the all schedules link on a linked server', async () => {
+    useSidebarServerStore.setState({ serverId: 'srv_remote' })
+    await renderGeneral()
+
+    expect(screen.queryByRole('button', { name: /All schedules/ })).not.toBeInTheDocument()
   })
 })

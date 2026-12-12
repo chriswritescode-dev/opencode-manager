@@ -14,8 +14,10 @@ import { OpenCodeServerProvider } from '@/contexts/OpenCodeServerContext'
 import { buildRepoByDirectory } from '@/components/navigation/sidebar-session-tree'
 import { getSessionPath } from '@/lib/navigation'
 import { getRepoDisplayName } from '@/lib/utils'
-import { DRAFT_PROJECT_LIMIT, rankRecentProjects, type DraftProject } from './draftProjects'
+import { DRAFT_PROJECT_LIMIT, rankRecentProjects, resolveDraftProject, type DraftProject } from './draftProjects'
 import { DraftProjectStack } from './DraftProjectStack'
+import { ProjectPickerSheet } from './ProjectPickerSheet'
+import { readPreferredDirectory } from './newSessionDefault'
 import type { PageCommandActions } from '@/lib/builtinCommands'
 
 const DRAFT_SESSION_PREFIX = 'new-session:'
@@ -58,7 +60,8 @@ export function NewSessionDraft() {
   const { projects: remoteProjects, activityById } = useRemoteProjectsByActivity(serverId, {
     enabled: !isLocal,
   })
-  const [selection, setSelection] = useState<{ serverId: string; key: string } | null>(null)
+  const [selection, setSelection] = useState<{ serverId: string; project: DraftProject } | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [composerFocused, setComposerFocused] = useState(false)
   const [promptHasContent, setPromptHasContent] = useState(false)
 
@@ -78,8 +81,37 @@ export function NewSessionDraft() {
     }))
   }, [activityById, isLocal, remoteProjects, repoByDirectory, sessions])
 
-  const selectedKey = selection?.serverId === serverId ? selection.key : null
-  const selected = projects.find((project) => project.key === selectedKey) ?? projects[0] ?? null
+  const allProjects = useMemo<DraftProject[]>(() => {
+    if (isLocal) {
+      return repos.map((repo) => ({
+        key: String(repo.id),
+        name: getRepoDisplayName(repo),
+        directory: repo.fullPath,
+        updatedAt: repo.lastAccessedAt ?? repo.clonedAt,
+      }))
+    }
+    return remoteProjects.map((project) => ({
+      key: project.id,
+      name: remoteProjectName(project),
+      directory: project.canonical,
+      updatedAt: activityById.get(project.id) ?? project.time.updated,
+    }))
+  }, [activityById, isLocal, remoteProjects, repos])
+
+  const preferredDirectory = readPreferredDirectory(serverId)
+  const preferredProject = useMemo(
+    () =>
+      preferredDirectory
+        ? allProjects.find((project) => project.directory === preferredDirectory) ?? null
+        : null,
+    [allProjects, preferredDirectory],
+  )
+  const selectionForServer = selection?.serverId === serverId ? selection.project : null
+  const selected = resolveDraftProject(projects, preferredProject, selectionForServer)
+  const stackProjects = useMemo(() => {
+    if (!selected || projects.some((project) => project.key === selected.key)) return projects
+    return [selected, ...projects]
+  }, [projects, selected])
 
   const handleCreated = useCallback(
     (session: SessionInfo) => {
@@ -90,6 +122,17 @@ export function NewSessionDraft() {
   )
 
   const scrollToBottom = useCallback(() => {}, [])
+
+  const handleSelectProject = useCallback(
+    (key: string) => {
+      const project =
+        stackProjects.find((candidate) => candidate.key === key) ??
+        allProjects.find((candidate) => candidate.key === key)
+      if (!project) return
+      setSelection({ serverId, project })
+    },
+    [allProjects, serverId, stackProjects],
+  )
 
   const newSession = useMemo(
     () =>
@@ -112,35 +155,41 @@ export function NewSessionDraft() {
       </Header>
       <div className="min-h-0 flex-1" />
       <div className="px-2 pb-safe">
+        <DraftProjectStack
+          projects={stackProjects}
+          selectedKey={selected?.key ?? null}
+          collapsed={composerFocused || promptHasContent}
+          onSelect={handleSelectProject}
+          onOpenPicker={() => setPickerOpen(true)}
+        />
         {selected && newSession ? (
-          <>
-            <DraftProjectStack
-              projects={projects}
-              selectedKey={selected.key}
-              collapsed={composerFocused || promptHasContent}
-              onSelect={(key) => setSelection({ serverId, key })}
+          <OpenCodeServerProvider serverId={serverId}>
+            <PromptInput
+              sessionID={draftSessionKey(serverId)}
+              directory={selected.directory}
+              goalDirectory={selected.directory}
+              isSessionActive={false}
+              isStreamingResponse={false}
+              onScrollToBottom={scrollToBottom}
+              commandActions={DRAFT_COMMAND_ACTIONS}
+              onPromptChange={setPromptHasContent}
+              onFocusChange={setComposerFocused}
+              newSession={newSession}
             />
-            <OpenCodeServerProvider serverId={serverId}>
-              <PromptInput
-                sessionID={draftSessionKey(serverId)}
-                directory={selected.directory}
-                goalDirectory={selected.directory}
-                isSessionActive={false}
-                isStreamingResponse={false}
-                onScrollToBottom={scrollToBottom}
-                commandActions={DRAFT_COMMAND_ACTIONS}
-                onPromptChange={setPromptHasContent}
-                onFocusChange={setComposerFocused}
-                newSession={newSession}
-              />
-            </OpenCodeServerProvider>
-          </>
+          </OpenCodeServerProvider>
         ) : (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
             Open a project to start a session
           </p>
         )}
       </div>
+      <ProjectPickerSheet
+        isOpen={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        serverId={serverId}
+        selectedDirectory={selected?.directory ?? null}
+        onSelect={(project) => setSelection({ serverId, project })}
+      />
     </div>
   )
 }

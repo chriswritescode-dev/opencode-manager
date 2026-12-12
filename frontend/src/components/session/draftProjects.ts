@@ -15,6 +15,14 @@ export interface ResolvedDraftProject {
   directory: string
 }
 
+export function resolveDraftProject(
+  recentProjects: readonly DraftProject[],
+  preferred: DraftProject | null,
+  selected: DraftProject | null,
+): DraftProject | null {
+  return selected ?? preferred ?? recentProjects[0] ?? null
+}
+
 export function rankRecentProjects(
   sessions: readonly SessionInfo[],
   resolveProject: (session: SessionInfo) => ResolvedDraftProject | null | undefined,

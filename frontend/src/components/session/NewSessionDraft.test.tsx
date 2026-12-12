@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { DraftProjectStack } from './DraftProjectStack'
+import { writeDefaultProject, writeNewSessionDefault } from './newSessionDefault'
 import type { DraftProject } from './draftProjects'
 import { renderWithProviders } from '@/test/render'
 import { installNavigationRequest, installWindowSize } from '@/test/browserFakes'
-import { makeHealthResponse } from '@/test/fixtures/api'
+import { makeHealthResponse, makeRepo, makeSession } from '@/test/fixtures/api'
 import type { FetchRoute } from '@/test/fetchFake'
 
 const projects: DraftProject[] = [
@@ -27,11 +28,47 @@ const homeRoutes: FetchRoute[] = [
   { method: 'POST', path: '/api/repos/git-status-batch', respond: () => ({ json: {} }) },
 ]
 
+const draftProjectRoutes: FetchRoute[] = [
+  {
+    method: 'GET',
+    path: '/api/repos',
+    respond: () => ({
+      json: [
+        makeRepo({ id: 1, name: 'Alpha', fullPath: '/work/alpha', lastAccessedAt: 50 }),
+        makeRepo({ id: 2, name: 'Beta', fullPath: '/work/beta', lastAccessedAt: 100 }),
+      ],
+    }),
+  },
+  {
+    method: 'GET',
+    path: '/api/opencode/api/session',
+    respond: () => ({
+      json: {
+        data: [
+          makeSession({
+            id: 'ses_beta',
+            location: { directory: '/work/beta' },
+            time: { created: 1, updated: 100 },
+          }),
+        ],
+        cursor: {},
+      },
+    }),
+  },
+  ...homeRoutes,
+]
+
 describe('DraftProjectStack', () => {
   it('lists recent projects and reports the chosen one', () => {
     const onSelect = vi.fn()
     renderWithProviders(
-      <DraftProjectStack projects={projects} selectedKey="1" collapsed={false} onSelect={onSelect} />,
+      <DraftProjectStack
+        projects={projects}
+        selectedKey="1"
+        collapsed={false}
+        onSelect={onSelect}
+        onOpenPicker={() => {}}
+      />,
       { auth: false },
     )
 
@@ -43,9 +80,49 @@ describe('DraftProjectStack', () => {
     expect(onSelect).toHaveBeenCalledWith('2')
   })
 
+  it('opens the project picker from the All Projects row', () => {
+    const onOpenPicker = vi.fn()
+    renderWithProviders(
+      <DraftProjectStack
+        projects={projects}
+        selectedKey="1"
+        collapsed={false}
+        onSelect={() => {}}
+        onOpenPicker={onOpenPicker}
+      />,
+      { auth: false },
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /All Projects/ }))
+    expect(onOpenPicker).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers Choose Folder when no project is known', () => {
+    const onOpenPicker = vi.fn()
+    renderWithProviders(
+      <DraftProjectStack
+        projects={[]}
+        selectedKey={null}
+        collapsed={false}
+        onSelect={() => {}}
+        onOpenPicker={onOpenPicker}
+      />,
+      { auth: false },
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Choose Folder/ }))
+    expect(onOpenPicker).toHaveBeenCalledTimes(1)
+  })
+
   it('collapses to a single chip for the selected project', () => {
     renderWithProviders(
-      <DraftProjectStack projects={projects} selectedKey="2" collapsed onSelect={() => {}} />,
+      <DraftProjectStack
+        projects={projects}
+        selectedKey="2"
+        collapsed
+        onSelect={() => {}}
+        onOpenPicker={() => {}}
+      />,
       { auth: false },
     )
 
@@ -82,5 +159,47 @@ describe('HomeRoute', () => {
 
     expect(await screen.findByAltText('OpenCode Manager')).toBeInTheDocument()
     expect(screen.queryByTestId('new-session-draft')).not.toBeInTheDocument()
+  }, 20000)
+
+  it('switches the draft project from the project sheet', async () => {
+    installNavigationRequest()
+    installWindowSize(500)
+    const { HomeRoute } = await import('@/App')
+    renderWithProviders(<HomeRoute />, {
+      route: '/',
+      events: true,
+      tts: true,
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      fetchRoutes: draftProjectRoutes,
+      fetchFallback: () => ({ json: { data: [] } }),
+    })
+
+    expect(await screen.findByTestId('new-session-draft')).toBeInTheDocument()
+    expect(await screen.findByText('Beta', { selector: 'p' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /All Projects/ }))
+    fireEvent.click(await screen.findByRole('option', { name: /Alpha/ }))
+
+    await waitFor(() => expect(screen.getByText('Alpha', { selector: 'p' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }, 20000)
+
+  it('preselects the stored default project', async () => {
+    installNavigationRequest()
+    installWindowSize(500)
+    writeNewSessionDefault('default-directory')
+    writeDefaultProject(LOCAL_OPENCODE_SERVER_ID, '/work/alpha')
+    const { HomeRoute } = await import('@/App')
+    renderWithProviders(<HomeRoute />, {
+      route: '/',
+      events: true,
+      tts: true,
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      fetchRoutes: draftProjectRoutes,
+      fetchFallback: () => ({ json: { data: [] } }),
+    })
+
+    expect(await screen.findByTestId('new-session-draft')).toBeInTheDocument()
+    expect(await screen.findByText('Alpha', { selector: 'p' })).toBeInTheDocument()
   }, 20000)
 })
