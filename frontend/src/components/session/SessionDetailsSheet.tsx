@@ -1,10 +1,16 @@
 import { useState, type ReactNode } from 'react'
-import { Server } from 'lucide-react'
+import { Server, Trash2 } from 'lucide-react'
 import { BottomSheet, BottomSheetContent, BottomSheetHeader } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useMobile } from '@/hooks/useMobile'
 import { cn } from '@/lib/utils'
+import { DeleteSessionDialog } from './DeleteSessionDialog'
+import type { SessionActions } from './sessionActions'
+import { SessionSheetHero } from './details/SessionSheetHero'
+import { SessionActionGrid } from './details/SessionActionGrid'
+import { SessionDetailsCard } from './details/SessionDetailsCard'
+import { SessionSheetToggles } from './details/SessionSheetToggles'
 
 export interface SessionDetailsSheetProps {
   open: boolean
@@ -16,6 +22,13 @@ export interface SessionDetailsSheetProps {
   branch?: string | null
   directory?: string
   onRename: (title: string) => Promise<void>
+  sessionId?: string
+  actions?: SessionActions
+  isChild?: boolean
+  mediaSlot?: ReactNode
+  toolsSlot?: ReactNode
+  onOpenModelPicker?: () => void
+  onDeleted?: () => void
 }
 
 interface InfoRowProps {
@@ -49,52 +62,22 @@ export function SessionDetailsSheet({
   branch,
   directory,
   onRename,
+  sessionId,
+  actions,
+  isChild = false,
+  mediaSlot,
+  toolsSlot,
+  onOpenModelPicker,
+  onDeleted,
 }: SessionDetailsSheetProps) {
   const isMobile = useMobile()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
-  const [renameFailed, setRenameFailed] = useState(false)
-  const [lastOpen, setLastOpen] = useState(open)
-
-  if (open !== lastOpen) {
-    setLastOpen(open)
-    if (open) {
-      setEditing(false)
-      setRenameFailed(false)
-    }
-  }
-
-  const displayTitle = title?.trim() ? title : 'Untitled Session'
-  const trimmedDraft = draft.trim()
-  const canSave = trimmedDraft.length > 0 && !saving
-
-  const startEditing = () => {
-    setDraft(title ?? '')
-    setEditing(true)
-  }
-
-  const cancelEditing = () => {
-    setEditing(false)
-    setRenameFailed(false)
-  }
-
-  const save = async () => {
-    if (!canSave) return
-    setSaving(true)
-    setRenameFailed(false)
-    try {
-      await onRename(trimmedDraft)
-      setEditing(false)
-    } catch {
-      setRenameFailed(true)
-    } finally {
-      setSaving(false)
-    }
-  }
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const handleClose = () => {
     if (saving) return
+    setDeleteOpen(false)
     onOpenChange(false)
   }
 
@@ -106,67 +89,79 @@ export function SessionDetailsSheet({
     onOpenChange(true)
   }
 
-  const body = (
+  const handleOpenModelPicker = () => {
+    onOpenChange(false)
+    onOpenModelPicker?.()
+  }
+
+  const handleDelete = async () => {
+    if (!actions) return
+    setDeleting(true)
+    try {
+      await actions.lifecycle.remove()
+      setDeleteOpen(false)
+      onOpenChange(false)
+      onDeleted?.()
+    } catch {
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const hero = (
+    <SessionSheetHero
+      title={title}
+      project={project}
+      directory={directory}
+      branch={branch}
+      sessionId={sessionId}
+      saving={saving}
+      onSavingChange={setSaving}
+      onRename={onRename}
+      onAutoRename={actions?.autoRename}
+    />
+  )
+
+  const body = isMobile ? (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs text-muted-foreground">Title</span>
-        {editing ? (
-          <>
-            <input
-              type="text"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                save()
-              }}
-              disabled={saving}
-              aria-label="Session title"
-              placeholder="Session title"
-              autoFocus
-              className="w-full min-w-0 rounded border border-border bg-background px-3 py-2 text-sm font-semibold outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
-            />
-            {renameFailed && (
-              <span className="text-xs text-destructive">Rename failed</span>
-            )}
-            <div className="flex items-center gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={cancelEditing}
-                className="flex-1"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={save}
-                disabled={!canSave}
-                className="flex-1"
-              >
-                Save
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="select-text break-words text-sm">{displayTitle}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={startEditing}
-              className="mt-1 self-start"
-            >
-              Rename
-            </Button>
-          </>
-        )}
-      </div>
+      {hero}
+      {actions && <SessionActionGrid actions={actions} isChild={isChild} />}
+      {sessionId && (
+        <SessionDetailsCard
+          sessionId={sessionId}
+          directory={directory}
+          remote={remote}
+          isChild={isChild}
+          onOpenModelPicker={handleOpenModelPicker}
+        />
+      )}
+      {mediaSlot}
+      {toolsSlot}
+      <SessionSheetToggles />
+      {!isChild && actions && (
+        <div className="flex flex-col">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setDeleteOpen(true)}
+            className="min-h-11 justify-start text-destructive hover:text-destructive"
+          >
+            <Trash2 aria-hidden="true" />
+            Delete session
+          </Button>
+          <DeleteSessionDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            onConfirm={() => void handleDelete()}
+            onCancel={() => setDeleteOpen(false)}
+            isDeleting={deleting}
+          />
+        </div>
+      )}
+    </div>
+  ) : (
+    <div className="flex min-w-0 flex-col gap-4">
+      {hero}
       <InfoRow
         label="Server"
         value={remote ? serverName || 'Remote server' : 'Local'}

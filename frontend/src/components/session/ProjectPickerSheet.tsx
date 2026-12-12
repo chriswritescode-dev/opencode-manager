@@ -12,14 +12,10 @@ import { ProjectPickerContent } from '@/components/session/ProjectPickerContent'
 import { remoteProjectName, type OpenCodeProject } from '@/api/opencode'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
 import { useRemoteProjectsByActivity } from '@/hooks/useRemoteProjects'
-import { cn, getRepoDisplayName } from '@/lib/utils'
+import { cn, getRepoDisplayName, shortenHomePath } from '@/lib/utils'
 import type { Repo } from '@/api/types'
 import { writeDefaultProject } from './newSessionDefault'
 import type { DraftProject } from './draftProjects'
-
-function shortenHomePath(path: string): string {
-  return path.replace(/^\/(?:home|Users)\/[^/]+/, '~')
-}
 
 interface ProjectPickerSheetProps {
   isOpen: boolean

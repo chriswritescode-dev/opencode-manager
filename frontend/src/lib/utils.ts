@@ -40,6 +40,10 @@ export function shortenPath(path: string, maxSegments = 3): string {
   return `/.../${segments.slice(-maxSegments).join('/')}`
 }
 
+export function shortenHomePath(path: string): string {
+  return path.replace(/^\/(?:home|Users)\/[^/]+/, '~')
+}
+
 export function getDirectoryName(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? path
 }

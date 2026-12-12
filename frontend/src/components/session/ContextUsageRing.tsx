@@ -1,5 +1,5 @@
 import { memo, useId, type ReactNode } from 'react'
-import { contextRingTone, contextUsageAccessibleLabel } from '@/lib/contextUsage'
+import { contextRingTone, contextUsageAccessibleLabel, type ContextUsage } from '@/lib/contextUsage'
 import { useContextUsage } from '@/hooks/useContextUsage'
 import { cn } from '@/lib/utils'
 
@@ -7,7 +7,7 @@ export interface ContextUsageRingProps {
   sessionID: string
   directory?: string
   revertMessageID?: string
-  children: (descriptionId: string | undefined) => ReactNode
+  children: (descriptionId: string | undefined, usage: ContextUsage | null) => ReactNode
 }
 
 const RING_RADIUS = 20
@@ -61,7 +61,7 @@ export const ContextUsageRing = memo(function ContextUsageRing({
           {contextUsageAccessibleLabel(usage)}
         </span>
       )}
-      {children(usage ? descriptionId : undefined)}
+      {children(usage ? descriptionId : undefined, usage)}
     </span>
   )
 })

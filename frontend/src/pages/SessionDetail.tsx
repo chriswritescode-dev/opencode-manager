@@ -1144,6 +1144,11 @@ export function SessionDetail() {
         branch={headerBranch}
         directory={sessionDirectory}
         onRename={renameSession}
+        sessionId={sessionId}
+        actions={sessionActions}
+        isChild={Boolean(session?.parentID)}
+        onOpenModelPicker={handleOpenModelDialog}
+        onDeleted={() => navigate('/')}
       />
 
       {sideQuestion && sessionId && (
