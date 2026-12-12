@@ -1,0 +1,309 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import type { PermissionRequest } from '@opencode-manager/shared/opencode'
+import type { UnreadScheduleRun } from '@/api/schedules'
+import { installWindowSize } from '@/test/browserFakes'
+import { connectTestEventStream, renderWithProviders } from '@/test/render'
+import { LocationCatcher } from '@/test/test-components'
+import type { AppRoutesSeed } from '@/test/fixtures/appRoutes'
+import { appRoutes } from '@/test/fixtures/appRoutes'
+import { permissionAsked } from '@/test/fixtures/events'
+import { makeRepo, makeScheduleRunWithContext, makeSession } from '@/test/fixtures/api'
+import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
+import { CatchUpOverlay } from './CatchUpOverlay'
+import { InboxCatchUpRow } from './InboxCatchUpRow'
+
+const repo = makeRepo({ id: 1, name: 'Alpha', fullPath: '/repos/a', localPath: 'repos/a' })
+
+const session = makeSession({
+  id: 's-1',
+  title: 'Alpha newest session',
+  location: { directory: '/repos/a' },
+  time: { created: 1000, updated: 5000 },
+})
+
+const permission: PermissionRequest = {
+  id: 'perm-1',
+  sessionID: 's-1',
+  action: 'shell',
+  resources: ['npm test'],
+  metadata: {},
+}
+
+const unreadRun: UnreadScheduleRun = {
+  ...makeScheduleRunWithContext({ id: 11, jobName: 'Nightly audit' }),
+  preview: 'All checks passed',
+}
+
+interface RenderOptions {
+  seed?: AppRoutesSeed
+  withOverlay?: boolean
+  withInbox?: boolean
+  route?: string
+}
+
+function renderCatchUp({
+  seed = {},
+  withOverlay = true,
+  withInbox = false,
+  route = '/?mobileTab=catchup',
+}: RenderOptions = {}) {
+  installWindowSize(375)
+  const capturedSearch = { current: '' }
+  const capturedPathname = { current: '' }
+  const capturedNavigationType = { current: '' }
+  const user = userEvent.setup()
+
+  const result = renderWithProviders(
+    <>
+      <LocationCatcher
+        capturedSearch={capturedSearch}
+        capturedPathname={capturedPathname}
+        capturedNavigationType={capturedNavigationType}
+      />
+      {withOverlay && <CatchUpOverlay />}
+      {(!withOverlay || withInbox) && <InboxCatchUpRow />}
+    </>,
+    {
+      route,
+      events: true,
+      fetchRoutes: [
+        {
+          method: 'POST',
+          path: '/api/opencode/api/session/:sessionId/permission/:permissionId/reply',
+          respond: () => ({ status: 204 }),
+        },
+        {
+          method: 'POST',
+          path: '/api/schedules/all/runs/:runId/viewed',
+          respond: () => ({ json: { updated: true } }),
+        },
+        ...appRoutes({ repos: [repo], sessions: [session], ...seed }),
+      ],
+    },
+  )
+
+  return { ...result, user, capturedSearch, capturedPathname, capturedNavigationType }
+}
+
+function dragCard(card: Element, deltaX: number) {
+  fireEvent.pointerDown(card, { clientX: 50, clientY: 100, pointerId: 1, button: 0 })
+  fireEvent.pointerMove(card, { clientX: 50 + deltaX, clientY: 102, pointerId: 1 })
+  fireEvent.pointerUp(card, { clientX: 50 + deltaX, clientY: 102, pointerId: 1 })
+}
+
+function sessionCard(title: string): Element {
+  const card = screen.getByText(title).closest('[data-catchup-card="session"]')
+  if (!card) throw new Error(`No catch up card for ${title}`)
+  return card
+}
+
+function seedUnreadSession(activityAt = 5000) {
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: { [LOCAL_OPENCODE_SERVER_ID]: 1000 },
+    records: {},
+    live: {
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      unreadCount: 1,
+      needsInputCount: 0,
+      sessions: {
+        's-1': {
+          title: 'Alpha newest session',
+          path: '/repos/1/sessions/s-1',
+          activityAt,
+        },
+      },
+    },
+  })
+}
+
+describe('CatchUpOverlay', () => {
+  it('allows the current permission once from the top card', async () => {
+    const { eventStream, fetchFake, user } = renderCatchUp()
+
+    await connectTestEventStream(eventStream)
+    act(() => eventStream?.message(permissionAsked(permission, { directory: '/repos/a' })))
+
+    expect(await screen.findByText('Allow run command?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Allow Once' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('POST', '/api/opencode/api/session/s-1/permission/perm-1/reply')?.body,
+      ).toEqual({ decision: 'once' })
+    })
+  })
+
+  it('opens the permission session without queueing a history traversal', async () => {
+    const goSpy = vi.spyOn(window.history, 'go')
+    const { eventStream, user, capturedPathname, capturedSearch } = renderCatchUp()
+
+    await connectTestEventStream(eventStream)
+    act(() => eventStream?.message(permissionAsked(permission, { directory: '/repos/a' })))
+    expect(await screen.findByText('Allow run command?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open session' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/repos/1/sessions/s-1'))
+    expect(capturedSearch.current).toBe('')
+    expect(goSpy).not.toHaveBeenCalled()
+    goSpy.mockRestore()
+  })
+
+  it('marks a session read on a right swipe and restores unread with Undo', async () => {
+    seedUnreadSession()
+    const { user } = renderCatchUp()
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+    dragCard(sessionCard('Alpha newest session'), 120)
+
+    await waitFor(() => expect(screen.queryByText('Alpha newest session')).not.toBeInTheDocument())
+    const key = `${LOCAL_OPENCODE_SERVER_ID}:s-1`
+    expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThan(5000)
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+    expect(useSessionAttentionStore.getState().records[key]?.manualUnread).toBe(true)
+  })
+
+  it('keeps a session unread on a left swipe and restores it with Undo', async () => {
+    seedUnreadSession()
+    const { user } = renderCatchUp()
+
+    dragCard(sessionCard('Alpha newest session'), -120)
+
+    await waitFor(() => expect(screen.queryByText('Alpha newest session')).not.toBeInTheDocument())
+    expect(useSessionAttentionStore.getState().records[`${LOCAL_OPENCODE_SERVER_ID}:s-1`]).toBeUndefined()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+  })
+
+  it('opens an unread session with one replace navigation', async () => {
+    const goSpy = vi.spyOn(window.history, 'go')
+    seedUnreadSession()
+    const { user, capturedPathname, capturedSearch, capturedNavigationType } = renderCatchUp()
+
+    await user.click(await screen.findByRole('button', { name: /Alpha newest session/ }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/repos/1/sessions/s-1'))
+    expect(capturedSearch.current).toBe('')
+    expect(capturedNavigationType.current).toBe('REPLACE')
+    expect(goSpy).not.toHaveBeenCalled()
+    goSpy.mockRestore()
+  })
+
+  it('shows one card at a time with the waiting count when more are queued', async () => {
+    useSessionAttentionStore.setState({
+      version: 1,
+      baselines: { [LOCAL_OPENCODE_SERVER_ID]: 1000 },
+      records: {},
+      live: {
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        unreadCount: 2,
+        needsInputCount: 0,
+        sessions: {
+          's-1': {
+            title: 'Alpha newest session',
+            path: '/repos/1/sessions/s-1',
+            activityAt: 5000,
+          },
+          's-2': {
+            title: 'Second unread session',
+            path: '/repos/1/sessions/s-2',
+            activityAt: 4000,
+          },
+        },
+      },
+    })
+    renderCatchUp()
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+    expect(screen.queryByText('Second unread session')).not.toBeInTheDocument()
+    expect(screen.getByText('1 more waiting')).toBeInTheDocument()
+  })
+
+  it('shows the unread report as the top card and opens its run', async () => {
+    const { user, capturedPathname, capturedSearch } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Nightly audit/ }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/schedules'))
+    expect(capturedSearch.current).toBe('?scheduleTab=runs&runId=11')
+  })
+
+  it('opens a report from the drawer catch up row with one replace navigation', async () => {
+    const goSpy = vi.spyOn(window.history, 'go')
+    const { user, capturedPathname, capturedSearch, capturedNavigationType } = renderCatchUp({
+      route: '/?mobileTab=drawer',
+      withInbox: true,
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+    })
+
+    await user.click(await screen.findByRole('button', { name: /Catch Up/ }))
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/schedules'))
+    expect(capturedSearch.current).toBe('?scheduleTab=runs&runId=11')
+    expect(capturedNavigationType.current).toBe('REPLACE')
+    expect(goSpy).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Nightly audit')).not.toBeInTheDocument())
+    goSpy.mockRestore()
+  })
+
+  it('marks a report viewed on a right swipe', async () => {
+    const { fetchFake } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+
+    const card = screen.getByText('Nightly audit').closest('[data-catchup-card="report"]')
+    if (!card) throw new Error('No report card')
+    dragCard(card, 120)
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/11/viewed')).toBeDefined()
+    })
+  })
+})
+
+describe('InboxCatchUpRow', () => {
+  it('hides at zero and opens catch up when something is waiting', async () => {
+    const { user, capturedSearch } = renderCatchUp({ withOverlay: false })
+
+    expect(screen.queryByRole('button', { name: /Catch Up/ })).not.toBeInTheDocument()
+
+    act(() =>
+      useSessionAttentionStore.setState({
+        live: { serverId: LOCAL_OPENCODE_SERVER_ID, unreadCount: 2, needsInputCount: 0, sessions: {} },
+      }),
+    )
+
+    const row = await screen.findByRole('button', { name: /Catch Up/ })
+    expect(row).toHaveTextContent('2 waiting')
+
+    await user.click(row)
+    await waitFor(() => expect(capturedSearch.current).toBe('?mobileTab=catchup'))
+
+    act(() =>
+      useSessionAttentionStore.setState({
+        live: { serverId: LOCAL_OPENCODE_SERVER_ID, unreadCount: 0, needsInputCount: 0, sessions: {} },
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Catch Up/ })).not.toBeInTheDocument())
+  })
+})

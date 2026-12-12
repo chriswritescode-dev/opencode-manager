@@ -7,6 +7,7 @@ import { parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 import { DrawerArchivedList } from './DrawerArchivedList'
 import { DrawerSessionRow } from './DrawerSessionRow'
+import { InboxCatchUpRow } from './InboxCatchUpRow'
 import { useDrawerSessions, type DrawerSessionEntry } from './useDrawerSessions'
 import { initialServerSwitchState, type ServerSwitchState } from './serverSwitch'
 
@@ -192,6 +193,7 @@ export function DrawerSessionList({
       className="flex flex-col pb-4"
     >
       {!isSearching && notice !== null && <SwitchNotice notice={notice} onDismiss={onDismissNotice} />}
+      <InboxCatchUpRow isSearching={isSearching} />
       {isSwitching ? (
         <GhostRows />
       ) : isLoading ? (

@@ -22,6 +22,7 @@ import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
 import { MobileTabBar } from '@/components/navigation/MobileTabBar'
 import { MobileSheetHost } from '@/components/navigation/MobileSheetHost'
 import { MobileDrawerShell } from '@/components/navigation/MobileDrawerShell'
+import { CatchUpOverlay } from '@/components/navigation/CatchUpOverlay'
 import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
 import { NotFoundState } from '@/components/ui/not-found-state'
 import { DesktopSidebar } from '@/components/navigation/DesktopSidebar'
@@ -47,6 +48,7 @@ import { useOpenCodeServerActions } from '@/hooks/useOpenCodeServerActions'
 import { useGlobalShortcutActions } from '@/hooks/useGlobalShortcutActions'
 import { useSidebarServerRouteSync } from '@/hooks/useSidebarServerSelection'
 import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessionSync'
+import { useMobile } from '@/hooks/useMobile'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
 
@@ -125,6 +127,12 @@ function PushSubscriptionSessionSync() {
   return null
 }
 
+function PhoneCatchUpOverlay() {
+  const isMobile = useMobile()
+  if (!isMobile) return null
+  return <CatchUpOverlay />
+}
+
 function ServerScope({ children }: { children: ReactNode }) {
   const { serverId } = useParams<{ serverId: string }>()
 
@@ -182,6 +190,7 @@ export function AppShell() {
           </div>
           <MobileTabBar />
           <MobileSheetHost />
+          <PhoneCatchUpOverlay />
           <PermissionDialogWrapper />
           <SSHHostKeyDialogWrapper />
           <SettingsDialog />

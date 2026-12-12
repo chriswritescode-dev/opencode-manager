@@ -23,6 +23,7 @@ export interface SessionAttentionState {
 export interface SessionAttentionLiveSession {
   title: string
   path: string
+  activityAt?: number
 }
 
 export interface SessionAttentionLiveSummary {

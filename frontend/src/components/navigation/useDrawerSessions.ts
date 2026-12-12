@@ -206,7 +206,11 @@ export function useDrawerSessions(
       sessions: Object.fromEntries(
         rows.map((entry) => [
           entry.session.id,
-          { title: entry.session.title ?? 'Untitled Session', path: entry.path },
+          {
+            title: entry.session.title ?? 'Untitled Session',
+            path: entry.path,
+            activityAt: entry.activityAt,
+          },
         ]),
       ),
     })
