@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  contextRingTone,
   contextUsageAccessibleLabel,
   contextUsageTone,
   formatCompactTokens,
@@ -21,6 +22,21 @@ describe('contextUsageTone', () => {
 
   it('treats an unknown percentage as success', () => {
     expect(contextUsageTone(null)).toBe('success')
+  })
+})
+
+describe('contextRingTone', () => {
+  it('maps usage to the muted, warning and destructive ring tones', () => {
+    expect(contextRingTone(0)).toBe('text-muted-foreground')
+    expect(contextRingTone(79.9)).toBe('text-muted-foreground')
+    expect(contextRingTone(80)).toBe('text-warning')
+    expect(contextRingTone(94.9)).toBe('text-warning')
+    expect(contextRingTone(95)).toBe('text-destructive')
+    expect(contextRingTone(100)).toBe('text-destructive')
+  })
+
+  it('treats an unknown percentage as muted', () => {
+    expect(contextRingTone(null)).toBe('text-muted-foreground')
   })
 })
 

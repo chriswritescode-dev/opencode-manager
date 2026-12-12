@@ -14,6 +14,7 @@ import { FetchError } from '@/api/fetchWrapper'
 import { FileBrowserSheet } from "@/components/file-browser/FileBrowserSheet";
 import { NotFoundState } from "@/components/ui/not-found-state";
 import { useSession, useInterruptSession, useUpdateSession, useCreateSession } from "@/hooks/useOpenCode";
+import { useSessionLifecycleActions } from "@/hooks/useSessionLifecycleActions";
 import { useSessionTranscript } from "@/hooks/useSessionTranscript";
 import { useAutoOpenWalkthrough } from "@/hooks/useAutoOpenWalkthrough";
 import { useRepoActivity } from "@/hooks/useRepoActivity";
@@ -35,6 +36,7 @@ import { getAssistantText, getLatestPlayableAssistantMessage, useAutoPlayLastRes
 import { useEffect, useRef, useCallback, useMemo } from "react";
 import { MessageSkeleton } from "@/components/message/MessageSkeleton";
 import { exportSession, downloadMarkdown } from "@/lib/exportSession";
+import { saveFile } from "@/lib/download";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { getMessagesContentVersion } from "./sessionContentVersion";
 import { useSpeakVisibleMessages } from "@/hooks/useSpeakVisibleMessages";
@@ -78,6 +80,8 @@ import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
 import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
 import { MobileSessionHeader } from "@/components/session/MobileSessionHeader";
+import { SessionMoreMenu } from "@/components/session/SessionMoreMenu";
+import type { SessionActions } from "@/components/session/sessionActions";
 import { SideQuestionDialog } from "@/components/session/SideQuestionDialog";
 import { SessionMessagePickerDialog } from "@/components/session/SessionMessagePickerDialog";
 import { ChangesWalkthroughSheet, type WalkthroughSourceRequest } from "@/components/session/ChangesWalkthroughSheet";
@@ -146,6 +150,7 @@ export function SessionDetail() {
   const [previewOpen, setPreviewOpen] = useDialogParam('preview');
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions');
   const [walkthroughOpen, setWalkthroughOpen] = useDialogParam('walkthrough');
+  const [, setMediaOpen] = useDialogParam('media');
   const [requestedWalkthroughSource, setRequestedWalkthroughSource] = useState<WalkthroughSourceRequest | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>();
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -229,6 +234,7 @@ export function SessionDetail() {
     sessionId,
     sessionDirectory,
   );
+  const sessionLifecycle = useSessionLifecycleActions(session, serverId);
 
   const parentSessionPath = session?.parentID
     ? getSessionPath(repoId, session.parentID, { serverId })
@@ -651,6 +657,72 @@ export function SessionDetail() {
     }
   }, [buildSessionExport]);
 
+  const handleExportSessionJson = useCallback(async () => {
+    if (!session || !sessionId) {
+      showToast.error('No session data to export')
+      return
+    }
+    try {
+      const history = await fetchCompleteSessionHistory(sessionId, serverId)
+      const filename = `${session.id}.json`
+      const saved = await saveFile(
+        new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' }),
+        filename,
+      )
+      if (saved) showToast.success(`Exported to ${filename}`)
+    } catch {
+      showToast.error('Failed to export session')
+    }
+  }, [session, sessionId, serverId]);
+
+  const handleShareSession = useCallback(async () => {
+    const result = await buildSessionExport().catch(() => null)
+    if (!result) {
+      showToast.error('Failed to export session')
+      return
+    }
+    const file = new File([result.content], result.filename, { type: 'text/markdown' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] })
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          showToast.error('Failed to share session')
+        }
+      }
+      return
+    }
+    if (await downloadMarkdown(result.content, result.filename)) {
+      showToast.success(`Exported to ${result.filename}`)
+    }
+  }, [buildSessionExport]);
+
+  const sessionActions = useMemo<SessionActions>(() => ({
+    rename: () => setSessionDetailsOpen(true),
+    autoRename: () => handleRenameSession(''),
+    compact: () => {
+      void handleCompact()
+    },
+    fork: openForkPicker,
+    exportMarkdown: () => {
+      void handleExportSession()
+    },
+    exportJson: handleExportSessionJson,
+    share: handleShareSession,
+    openMedia: () => setMediaOpen(true),
+    openInfo: () => setSessionDetailsOpen(true),
+    lifecycle: sessionLifecycle,
+  }), [
+    sessionLifecycle,
+    handleRenameSession,
+    handleCompact,
+    openForkPicker,
+    handleExportSession,
+    handleExportSessionJson,
+    handleShareSession,
+    setMediaOpen,
+  ]);
+
   const handleAskSideQuestion = useCallback((question: string) => {
     setSideQuestion({ id: Date.now(), question });
   }, []);
@@ -908,6 +980,16 @@ export function SessionDetail() {
               serverId={serverId}
               onOpenDetails={() => setSessionDetailsOpen(true)}
               onBackToParent={handleParentSessionClick}
+              trailingAction={
+                <SessionMoreMenu
+                  actions={sessionActions}
+                  sessionID={sessionId}
+                  directory={sessionDirectory}
+                  revertMessageID={revertMessageID}
+                  isChild={Boolean(session?.parentID)}
+                  onDeleted={() => navigate('/')}
+                />
+              }
             />
             <ReconnectingBanner key={sessionId} connected={streamConnected} />
           </div>

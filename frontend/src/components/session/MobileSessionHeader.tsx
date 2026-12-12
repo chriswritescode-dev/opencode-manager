@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowUpToLine } from 'lucide-react'
@@ -19,6 +20,7 @@ export interface MobileSessionHeaderProps {
   serverId?: string
   onOpenDetails: () => void
   onBackToParent: () => void
+  trailingAction?: ReactNode
 }
 
 function useMainSessionId(parentID: string | undefined, serverId: string | undefined): string | null {
@@ -58,6 +60,7 @@ export function MobileSessionHeader({
   serverId,
   onOpenDetails,
   onBackToParent,
+  trailingAction,
 }: MobileSessionHeaderProps) {
   const notice = useBackgroundSessionNotice(sessionId)
   const mainSessionId = useMainSessionId(parentID, serverId)
@@ -102,6 +105,7 @@ export function MobileSessionHeader({
             <ArrowUpToLine aria-hidden="true" className="h-5 w-5" />
           </Link>
         )}
+        {trailingAction}
       </div>
     </header>
   )

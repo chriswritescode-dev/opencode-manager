@@ -24,6 +24,12 @@ export function contextUsageTone(percentage: number | null): ContextUsageTone {
   return 'destructive'
 }
 
+export function contextRingTone(percentage: number | null): string {
+  if (percentage === null || percentage < 80) return 'text-muted-foreground'
+  if (percentage < 95) return 'text-warning'
+  return 'text-destructive'
+}
+
 export function formatCompactTokens(tokens: number): string {
   if (tokens < 1000) return String(tokens)
   if (tokens < 1000000) {
