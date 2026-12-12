@@ -21,16 +21,18 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic } from 'lucide-react'
+import { X, Mic, ChevronDown } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-import { PromptSuggestions, type PromptSuggestion } from './PromptSuggestions'
+import { PromptSuggestions, type PromptSuggestion, type PromptSuggestionsPlacement } from './PromptSuggestions'
 import { ComposerActivityBar } from './ComposerActivityBar'
 import { SessionConfigMenu } from './SessionConfigMenu'
-import { AgentPickerList } from './AgentPickerList'
-import { capitalize } from './sessionMenuItems'
+import { AgentPickerList, SessionMenuItem } from './AgentPickerList'
+import { capitalize, handleMenuKeyDown, rowClassName } from './sessionMenuItems'
+import { resolveDelivery, type ComposerDelivery } from './composerDelivery'
+import { deleteMentionTokenBefore } from './mentionTokens'
 import { ComposerModelPanel } from './ComposerModelPanel'
 import { ComposerPlusMenu } from './ComposerPlusMenu'
 import { PastedTextCards } from './PastedTextCards'
@@ -83,6 +85,7 @@ const ACCEPTED_FILE_TYPES = [...ACCEPTED_IMAGE_TYPES, "application/pdf"]
 const COMMAND_TRIGGER_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/
 const FILE_FALLBACK_MATCH_TIER = 4
 const KEYBAR_HIDE_DELAY_MS = 250
+const DELIVERY_LONG_PRESS_MS = 500
 const DRAFT_TRIGGER_HINT = 'Available after the first message'
 
 type KeybarKey = 'command' | 'mention' | 'bash'
@@ -190,13 +193,16 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [localMode, setLocalMode] = useState<string | null>(null)
   const [isPromptFocused, setIsPromptFocused] = useState(isDraft)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [isDeliveryMenuOpen, setIsDeliveryMenuOpen] = useState(false)
   const voiceRef = useRef<VoiceConversationHandle>(null)
+  const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const deliveryLongPressFiredRef = useRef(false)
   const promptBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingCommandSubmitRef = useRef(false)
   const draftHintShownRef = useRef(false)
   const draftSessionRef = useRef<Promise<SessionInfo> | null>(null)
   const notifiedDraftSessionRef = useRef<string | null>(null)
-  const handleSubmitRef = useRef<() => void>(() => {})
+  const handleSubmitRef = useRef<(choice?: ComposerDelivery) => void>(() => {})
   const promptRef = useRef(prompt)
   const attachedFilesRef = useRef(attachedFiles)
   const imageAttachmentsRef = useRef(imageAttachments)
@@ -442,7 +448,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     return true
   }
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (choice?: ComposerDelivery) => {
     if (!isModelReady) return
     const composedPrompt = composePromptWithPastedTexts(prompt, pastedTexts)
     if (isGoalArmed && composedPrompt.trim().length === 0) {
@@ -472,7 +478,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
           skills: parsed.skills,
           model: modelRef ?? undefined,
           agent: currentMode,
-          delivery: 'queue',
+          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
         }),
         () => completeSubmittedDraft(submitted),
       )
@@ -588,6 +594,30 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const handleStop = () => {
     void interruptTurn()
+  }
+
+  const clearDeliveryLongPress = useCallback(() => {
+    if (deliveryLongPressTimerRef.current) clearTimeout(deliveryLongPressTimerRef.current)
+    deliveryLongPressTimerRef.current = null
+  }, [])
+
+  useEffect(() => clearDeliveryLongPress, [clearDeliveryLongPress])
+
+  const startDeliveryLongPress = () => {
+    deliveryLongPressFiredRef.current = false
+    clearDeliveryLongPress()
+    deliveryLongPressTimerRef.current = setTimeout(() => {
+      deliveryLongPressFiredRef.current = true
+      setIsDeliveryMenuOpen(true)
+    }, DELIVERY_LONG_PRESS_MS)
+  }
+
+  const handleDeliverySend = () => {
+    if (deliveryLongPressFiredRef.current) {
+      deliveryLongPressFiredRef.current = false
+      return
+    }
+    void handleSubmit()
   }
 
   const focusPromptAt = useCallback((cursorPosition: number) => {
@@ -849,6 +879,26 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
         setPrompt('')
       }
       return
+    }
+
+    if (isMobile && e.key === 'Backspace' && !showMentionSuggestions && !e.nativeEvent.isComposing && attachedFiles.size > 0) {
+      const target = e.currentTarget
+      if (target.selectionStart === target.selectionEnd) {
+        const deletion = deleteMentionTokenBefore(prompt, target.selectionStart, attachedFiles.keys())
+        const removedKey = deletion.removedKey
+        if (removedKey) {
+          e.preventDefault()
+          setPrompt(deletion.text)
+          setAttachedFiles((previous) => {
+            if (!previous.has(removedKey)) return previous
+            const next = new Map(previous)
+            next.delete(removedKey)
+            return next
+          })
+          focusPromptAt(deletion.caret)
+          return
+        }
+      }
     }
 
     const suggestionStep = isMobile ? -1 : 1
@@ -1224,7 +1274,6 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
         ? 'command'
         : null
   const composerModeStyle = composerMode ? COMPOSER_MODE_STYLES[composerMode] : null
-  const isTakeoverOpen = isMobile && isSuggestionListOpen
   const showStopButton = isSessionActive
   const goalUnsupported = goalRead?.supported === false
   const hasOpenGoal = goalRead?.supported === true && isGoalOpen(goalRead.goal)
@@ -1372,8 +1421,45 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       ? 'Background tasks running'
       : ''
 
+  const phoneSteering = isMobile && isStreamingResponse
+  const steerPressEnabled = phoneSteering && !hasPendingPermissionForSession
+  const showPhoneDelivery = steerPressEnabled && hasPromptContent
+  const showPhoneStop = showStopButton && !hasPromptContent
+  const submitActionLabel = hasPendingPermissionForSession ? 'View' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue' : 'Send'
+  const submitActionTitle = hasPendingPermissionForSession ? 'View pending permission' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue message' : 'Send'
+
+  const renderSuggestions = (placement: PromptSuggestionsPlacement) => (
+    <>
+      <PromptSuggestions
+        isOpen={showSuggestions}
+        items={commandSuggestions}
+        selectedIndex={selectedCommandIndex}
+        placement={placement}
+        onSelect={handleCommandSelect}
+        onSwipeRight={handleCommandSwipe}
+        onClose={() => {
+          setShowSuggestions(false)
+          setSuggestionQuery('')
+        }}
+      />
+
+      <PromptSuggestions
+        isOpen={showMentionSuggestions}
+        items={mentionSuggestions}
+        selectedIndex={selectedMentionIndex}
+        placement={placement}
+        onSelect={handleMentionSelect}
+        onClose={() => {
+          setShowMentionSuggestions(false)
+          setMentionQuery('')
+          setMentionRange(null)
+        }}
+      />
+    </>
+  )
+
 return (
-    <div className={`relative isolate rounded-t-xl md:rounded-xl p-2 pb-7 md:p-3 md:mb-3 w-full ${hasPendingPermissionForSession ? 'ring-1 ring-highlight/30' : composerModeStyle?.frame ?? ''} ${isTakeoverOpen ? 'z-[60]' : ''}`}>
+    <div className={`relative isolate rounded-t-xl md:rounded-xl p-2 pb-7 md:p-3 md:mb-3 w-full ${hasPendingPermissionForSession ? 'ring-1 ring-highlight/30' : composerModeStyle?.frame ?? ''}`}>
       <div role="status" aria-live="polite" className="sr-only">
         {sessionActivityAnnouncement}
       </div>
@@ -1424,6 +1510,11 @@ return (
                   currentVariant={currentVariant}
                   onSelectVariant={(variant) => (variant === undefined ? clearVariant() : setVariant(variant))}
                 />
+              </div>
+            )}
+            {isSuggestionListOpen && (
+              <div className="mb-2">
+                {renderSuggestions('inline-up')}
               </div>
             )}
             <div
@@ -1531,10 +1622,53 @@ return (
                     {renderVoiceMic()}
                   </div>
                 )}
+                {showPhoneDelivery && (
+                  <Popover open={isDeliveryMenuOpen} onOpenChange={setIsDeliveryMenuOpen}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Delivery options"
+                        title="Delivery options"
+                        style={{ gridArea: 'mic' }}
+                        className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent side="top" align="end" collisionPadding={8} className="w-48 p-1">
+                      <div role="menu" aria-label="Delivery" onKeyDown={handleMenuKeyDown}>
+                        <SessionMenuItem
+                          role="menuitem"
+                          onSelect={() => {
+                            setIsDeliveryMenuOpen(false)
+                            void handleSubmit('steer')
+                          }}
+                          className={rowClassName(true)}
+                        >
+                          Steer now
+                        </SessionMenuItem>
+                        <SessionMenuItem
+                          role="menuitem"
+                          onSelect={() => {
+                            setIsDeliveryMenuOpen(false)
+                            void handleSubmit('queue')
+                          }}
+                          className={rowClassName(true)}
+                        >
+                          Queue for later
+                        </SessionMenuItem>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
                 {(hasPendingPermissionForSession || hasPromptContent) && (
                   <button
                     data-submit-prompt
-                    onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : handleSubmit}
+                    onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : steerPressEnabled ? handleDeliverySend : () => handleSubmit()}
+                    onPointerDown={steerPressEnabled ? startDeliveryLongPress : undefined}
+                    onPointerUp={steerPressEnabled ? clearDeliveryLongPress : undefined}
+                    onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
+                    onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
                     style={{ gridArea: 'send' }}
                     className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
@@ -1542,12 +1676,12 @@ return (
                         ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
                         : 'bg-primary hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed text-primary-foreground border-border/30'
                     }`}
-                    title={hasPendingPermissionForSession ? 'View pending permission' : (isStreamingResponse ? 'Queue message' : 'Send')}
+                    title={submitActionTitle}
                   >
-                    <span className="whitespace-nowrap">{hasPendingPermissionForSession ? 'View' : (isStreamingResponse ? 'Queue' : 'Send')}</span>
+                    <span className="whitespace-nowrap">{submitActionLabel}</span>
                   </button>
                 )}
-                {showStopButton && (
+                {showPhoneStop && (
                   <button
                     onClick={handleStop}
                     style={{ gridArea: 'mic' }}
@@ -1649,7 +1783,7 @@ return (
         {(hasPendingPermissionForSession || hasPromptContent) && (
           <button
             data-submit-prompt
-            onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : handleSubmit}
+            onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : () => handleSubmit()}
             disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
             className={`px-4 md:px-5 h-9 md:h-auto md:py-2 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
               hasPendingPermissionForSession
@@ -1718,35 +1852,7 @@ return (
         )
       )}
 
-      {!isVoiceActive && (
-        <>
-      <PromptSuggestions
-        isOpen={showSuggestions}
-        items={commandSuggestions}
-        selectedIndex={selectedCommandIndex}
-        takeover={isMobile}
-        onSelect={handleCommandSelect}
-        onSwipeRight={handleCommandSwipe}
-        onClose={() => {
-          setShowSuggestions(false)
-          setSuggestionQuery('')
-        }}
-      />
-
-      <PromptSuggestions
-        isOpen={showMentionSuggestions}
-        items={mentionSuggestions}
-        selectedIndex={selectedMentionIndex}
-        takeover={isMobile}
-        onSelect={handleMentionSelect}
-        onClose={() => {
-          setShowMentionSuggestions(false)
-          setMentionQuery('')
-          setMentionRange(null)
-        }}
-      />
-        </>
-      )}
+      {!isVoiceActive && !isMobile && renderSuggestions('overlay')}
     </div>
   )
 }))

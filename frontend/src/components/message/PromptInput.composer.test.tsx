@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { connectTestEventStream } from '@/test/render'
-import { promptTextarea, renderPromptInput } from '@/test/promptInput'
+import { promptTextarea, makeAgent, renderPromptInput } from '@/test/promptInput'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 
 const submitButton = () => document.querySelector('[data-submit-prompt]')
@@ -384,6 +384,76 @@ describe('PromptInput composer layout', () => {
       if (!(send instanceof HTMLElement)) throw new Error('submit button is missing')
       expect(send).toHaveClass('h-9')
       expect(send).not.toHaveClass('min-h-[44px]')
+    })
+  })
+
+  describe('phone delivery', () => {
+    it('steers by default while a response streams', async () => {
+      const { fetchFake } = await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'follow-up' } })
+      expect(screen.getByRole('button', { name: 'Delivery options' })).toBeInTheDocument()
+      expect(screen.getByTitle('Send')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByTitle('Send'))
+
+      await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+        text: 'follow-up',
+        delivery: 'steer',
+      })
+    })
+
+    it('queues when Queue for later is chosen', async () => {
+      const { fetchFake } = await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'later' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Delivery options' }))
+
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Queue for later' }))
+
+      await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+        text: 'later',
+        delivery: 'queue',
+      })
+    })
+
+    it('opens the delivery menu on a long press', async () => {
+      await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'hold' } })
+      const send = screen.getByTitle('Send')
+      fireEvent.pointerDown(send)
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 550))
+      })
+      expect(await screen.findByRole('menuitem', { name: 'Queue for later' })).toBeInTheDocument()
+
+      fireEvent.pointerUp(send)
+    })
+
+    it('shows Stop only while the input is empty during a turn', async () => {
+      await renderPromptInput({ mobile: true, isSessionActive: true, isStreamingResponse: true })
+
+      await screen.findByPlaceholderText('Send a message...')
+      expect(screen.getByTitle('Stop')).toBeInTheDocument()
+
+      fireEvent.change(promptTextarea(), { target: { value: 'more' } })
+
+      expect(screen.queryByTitle('Stop')).toBeNull()
+    })
+
+    it('renders the inline suggestion list inside the capsule above the textarea', async () => {
+      await renderPromptInput({ mobile: true, agents: [makeAgent({ id: 'reviewer', description: 'Reviewer' })] })
+
+      fireEvent.change(promptTextarea(), { target: { value: '@', selectionStart: 1 } })
+
+      const list = await screen.findByTestId('prompt-suggestions')
+      expect(inputRow()).toContainElement(list)
+      expect(list).toHaveAttribute('data-placement', 'inline-up')
+      expect(list.compareDocumentPosition(promptTextarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
   })
 })

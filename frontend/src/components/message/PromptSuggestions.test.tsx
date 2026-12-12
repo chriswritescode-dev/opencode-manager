@@ -9,24 +9,26 @@ const items: PromptSuggestion<string>[] = [
 
 const renderList = (props: Partial<Parameters<typeof PromptSuggestions<string>>[0]> = {}) => {
   const handlers = { onSelect: vi.fn(), onSwipeRight: vi.fn(), onClose: vi.fn() }
-  render(<PromptSuggestions isOpen items={items} selectedIndex={0} takeover {...handlers} {...props} />)
+  render(<PromptSuggestions isOpen items={items} selectedIndex={0} placement="inline-up" {...handlers} {...props} />)
   return handlers
 }
 
 const rowButton = (label: string) => screen.getAllByRole('button').find((button) => button.textContent?.startsWith(label))!
 
 describe('PromptSuggestions', () => {
-  it('places the best match nearest the composer in takeover mode', () => {
+  it('places the best match nearest the composer in the inline list', () => {
     renderList()
 
     const rows = screen.getAllByRole('button').map((button) => button.textContent)
     expect(rows[rows.length - 1]).toContain('/review')
+    expect(screen.getByTestId('prompt-suggestions')).toHaveAttribute('data-placement', 'inline-up')
   })
 
-  it('keeps best-first order in the desktop popover', () => {
-    renderList({ takeover: false })
+  it('keeps best-first order in the desktop overlay', () => {
+    renderList({ placement: 'overlay' })
 
     expect(screen.getAllByRole('button')[0]).toHaveTextContent('/review')
+    expect(screen.getByTestId('prompt-suggestions')).toHaveAttribute('data-placement', 'overlay')
   })
 
   it('highlights matched characters', () => {
