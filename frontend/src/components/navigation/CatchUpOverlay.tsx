@@ -390,6 +390,7 @@ export function CatchUpOverlay() {
             permission={card.permission}
             repoDirectory={currentDirectory}
             onOpenSession={navigateToCurrent}
+            showAlwaysScope={false}
           />
           <div className="mt-3 flex gap-2">
             <Button
