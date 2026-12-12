@@ -9,6 +9,7 @@ import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { useUIState } from '@/stores/uiStateStore'
 import { useUserBash } from '@/stores/userBashStore'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 
 export function resetTestStores(): void {
   useComposerDraftStore.setState({ drafts: {}, incoming: {} })
@@ -39,4 +40,5 @@ export function resetTestStores(): void {
   useSidebarServerStore.setState({ serverId: LOCAL_OPENCODE_SERVER_ID })
   useUIState.setState({ isEditingMessage: false, isToolRailMounted: false })
   useUserBash.setState({ userBashCommands: new Map() })
+  useVoiceRequestStore.setState({ requested: false })
 }

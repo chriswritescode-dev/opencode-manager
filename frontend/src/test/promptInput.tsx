@@ -1,4 +1,5 @@
 import { useReducer } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { act, screen, waitFor } from '@testing-library/react'
 import { expect } from 'vitest'
 import type { ReactNode } from 'react'
@@ -16,6 +17,10 @@ import { createCommandActionsMock } from './test-utils'
 import { emptySessionTranscript } from '@/lib/session-projection'
 import type { FetchRoute, FetchRouteResult } from './fetchFake'
 import type { Ref } from 'react'
+
+export interface PromptInputNavigateRef {
+  current: ((to: string) => void) | null
+}
 
 export interface PromptInputFixture {
   sessionID?: string
@@ -46,6 +51,8 @@ export interface PromptInputFixture {
   promptRef?: Ref<PromptInputHandle>
   commandActions?: PageCommandActions
   voiceConversation?: VoiceConversationFactory
+  route?: string
+  navigateRef?: PromptInputNavigateRef
   sendPrompt?: () => FetchRouteResult | Promise<FetchRouteResult>
   sendShell?: () => FetchRouteResult | Promise<FetchRouteResult>
   createSession?: () => FetchRouteResult | Promise<FetchRouteResult>
@@ -130,7 +137,9 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
 
   function Harness(): ReactNode {
     const [, force] = useReducer((count: number) => count + 1, 0)
+    const navigate = useNavigate()
     harness.rerender = force
+    if (active.navigateRef) active.navigateRef.current = navigate
     const transcript = {
       ...emptySessionTranscript,
       messages: active.transcript?.messages ?? [],
@@ -326,6 +335,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     queryClient,
     fetchRoutes: routes,
     serverId: active.serverId,
+    initialEntries: active.route ? [active.route] : undefined,
   })
 
   const hasModels = (active.models ?? [DEFAULT_MODEL]).length > 0

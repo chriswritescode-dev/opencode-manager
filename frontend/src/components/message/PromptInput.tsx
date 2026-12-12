@@ -13,6 +13,7 @@ import { useUserBash } from '@/stores/userBashStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useComposerDraftStore, type ComposerDraft } from '@/stores/composerDraftStore'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { useRecentCommandsStore } from '@/stores/recentCommandsStore'
 import { useHasBackgroundActivity, useSessionStatusForSession } from '@/stores/sessionStatusStore'
 import { useTouchTapSelect } from '@/hooks/useTouchTapSelect'
@@ -209,6 +210,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const draftHintShownRef = useRef(false)
   const draftSessionRef = useRef<Promise<SessionInfo> | null>(null)
   const notifiedDraftSessionRef = useRef<string | null>(null)
+  const voiceHandoffRef = useRef(false)
   const handleSubmitRef = useRef<(choice?: ComposerDelivery) => void>(() => {})
   const promptRef = useRef(prompt)
   const attachedFilesRef = useRef(attachedFiles)
@@ -241,6 +243,9 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const clearDraftIfUnchanged = useComposerDraftStore((state) => state.clearDraftIfUnchanged)
   const incomingAttachments = useComposerDraftStore((state) => state.incoming[sessionID])
   const takeIncoming = useComposerDraftStore((state) => state.takeIncoming)
+  const voiceRequested = useVoiceRequestStore((state) => state.requested)
+  const requestVoice = useVoiceRequestStore((state) => state.request)
+  const consumeVoiceRequest = useVoiceRequestStore((state) => state.consume)
 
   useEffect(() => {
     if (!incomingAttachments || incomingAttachments.length === 0) return
@@ -248,6 +253,17 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (attachments.length === 0) return
     setImageAttachments((previous) => [...previous, ...attachments])
   }, [incomingAttachments, sessionID, takeIncoming])
+
+  useEffect(() => {
+    voiceHandoffRef.current = false
+  }, [sessionID])
+
+  useEffect(() => {
+    if (!voiceRequested) return
+    if (voiceHandoffRef.current) return
+    if (!consumeVoiceRequest()) return
+    voiceRef.current?.start()
+  }, [consumeVoiceRequest, sessionID, voiceRequested])
 
   useEffect(() => {
     if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0 && pastedTexts.length === 0) {
@@ -433,9 +449,13 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!newSession || !session) return
     if (notifiedDraftSessionRef.current === session.id) return
     notifiedDraftSessionRef.current = session.id
+    if (isVoiceActive) {
+      voiceHandoffRef.current = true
+      requestVoice()
+    }
     clearDraft(sessionID)
     newSession.onCreated(session)
-  }, [clearDraft, newSession, sessionID])
+  }, [clearDraft, isVoiceActive, newSession, requestVoice, sessionID])
 
   const startArmedGoal = async (parsed: ParsedPromptInput): Promise<boolean> => {
     try {
@@ -1566,9 +1586,10 @@ return (
         onViewApproval={handleViewApproval}
         onActiveChange={handleVoiceActiveChange}
         voiceConversation={voiceConversation}
+        presentation={isMobile ? 'orb' : 'bar'}
       />
 
-      {!isVoiceActive && (
+      {(!isVoiceActive || isMobile) && (
         isMobile ? (
           <>
           {pastedTexts.length > 0 && (
@@ -1713,7 +1734,7 @@ return (
                 style={{ gridArea: 'actions' }}
                 className={composerExpanded ? 'flex items-center justify-self-end gap-2' : 'contents'}
               >
-                {showVoiceMic && !hasPromptContent && !showStopButton && (
+                {showVoiceMic && !isVoiceActive && !hasPromptContent && !showStopButton && (
                   <div style={{ gridArea: 'mic' }} className="flex items-center">
                     {renderDictationMic()}
                   </div>

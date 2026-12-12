@@ -1,9 +1,12 @@
 import { useEffect, useReducer, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Settings, X } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Phone, Settings, X } from 'lucide-react'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
+import { useSttAvailability } from '@/hooks/useSTT'
+import { parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { DrawerSearchPill } from './DrawerSearchPill'
 import { DrawerServerSwitcher } from './DrawerServerSwitcher'
 import { DrawerSessionList } from './DrawerSessionList'
@@ -17,7 +20,10 @@ interface MobileSessionDrawerProps {
 
 export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSessionDrawerProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { open: openSettings } = useSettingsDialog()
+  const sttAvailability = useSttAvailability()
+  const requestVoice = useVoiceRequestStore((state) => state.request)
   const [selectedServerId, selectServer] = useSidebarServerSelection()
   const [switchState, dispatchSwitch] = useReducer(serverSwitchReducer, initialServerSwitchState)
   const [isSearching, setIsSearching] = useState(false)
@@ -51,6 +57,19 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
     setIsSearching(false)
     setSearchQuery('')
   }
+
+  const startCall = () => {
+    requestVoice()
+    const onSession = parseRepoRoute(location.pathname).sessionId !== null
+      || parseServerSessionRoute(location.pathname) !== null
+    if (onSession || location.pathname === '/') {
+      onClose()
+      return
+    }
+    navigate('/')
+  }
+
+  const canCall = sttAvailability.isEnabled && sttAvailability.isSupported
 
   return (
     <div
@@ -115,6 +134,17 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
           New Session
         </button>
         <div className="flex items-center rounded-full border border-border p-1">
+          {canCall && (
+            <button
+              type="button"
+              onClick={startCall}
+              aria-label="Call"
+              title="Start voice conversation"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Phone className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             onClick={openSettings}

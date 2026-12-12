@@ -9,10 +9,11 @@ import { useDictation } from './useDictation'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { createVoiceConversationControllerMock } from '@/test/test-utils'
-import { promptTextarea, renderPromptInput } from '@/test/promptInput'
-import { installAudio, installAudioRecorder, installObjectUrl, installSpeechRecognition } from '@/test/browserFakes'
-import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
+import { promptTextarea, renderPromptInput, type PromptInputNavigateRef } from '@/test/promptInput'
+import { installAudio, installAudioRecorder, installObjectUrl, installPointerCapture, installSpeechRecognition } from '@/test/browserFakes'
+import { makeSettingsResponse, makeUserPreferences, makeSession } from '@/test/fixtures/api'
 import { renderHookWithProviders } from '@/test/render'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
@@ -131,6 +132,130 @@ describe('PromptInput voice conversation', () => {
 
     expect(voice.input().messages).toHaveLength(1)
     expect(voice.input().status).toBe('busy')
+  })
+
+  describe('voice requests from the drawer', () => {
+    it('starts voice mode once for every request', async () => {
+      const voice = voiceHarness()
+      const controller = createVoiceConversationControllerMock()
+      voice.setController(controller)
+      await renderPromptInput({ mobile: true, voiceConversation: voice.factory })
+
+      expect(controller.start).not.toHaveBeenCalled()
+
+      act(() => {
+        useVoiceRequestStore.getState().request()
+      })
+      expect(controller.start).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        useVoiceRequestStore.getState().request()
+      })
+      expect(controller.start).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the phone composer visible with its microphone hidden while voice runs', async () => {
+      const voice = voiceHarness()
+      const { rerenderWith } = await renderPromptInput({ mobile: true, voiceConversation: voice.factory })
+
+      voice.setController({
+        isActive: true,
+        phase: 'listening',
+        label: 'Listening',
+        hint: 'Speak what you want the agent to do',
+      })
+      await rerenderWith()
+
+      expect(promptTextarea()).toBeInTheDocument()
+      expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Start dictation' })).toBeNull()
+      expect(screen.queryByText('Speak what you want the agent to do')).toBeNull()
+
+      voice.setController({})
+      await rerenderWith()
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Start dictation' })).toBeInTheDocument()
+    })
+
+    it('hands voice mode to the session created by the first draft turn', async () => {
+      const onCreated = vi.fn()
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening' })
+      const { fetchFake } = await renderPromptInput({
+        sessionID: 'new-session:local',
+        mobile: true,
+        newSession: { directory: '/test', serverId: 'local', onCreated },
+        createSession: () => ({
+          json: { data: makeSession({ id: 'ses_new', location: { directory: '/test' } }) },
+        }),
+        voiceConversation: voice.factory,
+      })
+
+      await act(async () => {
+        await voice.input().sendTurn('hello there', { busy: false })
+      })
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' })))
+      expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(1)
+      expect(useVoiceRequestStore.getState().requested).toBe(true)
+    })
+
+    it('renders no orb while the sessions drawer URL state is open', async () => {
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening' })
+      const navigateRef: PromptInputNavigateRef = { current: null }
+      await renderPromptInput({
+        mobile: true,
+        route: '/repos/1/sessions/ses_1?mobileTab=drawer',
+        voiceConversation: voice.factory,
+        navigateRef,
+      })
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
+
+      expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
+    })
+
+    it('restores the orb position and expanded card after the drawer closes', async () => {
+      installPointerCapture()
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening', orbLabel: 'Send now' })
+      const navigateRef: PromptInputNavigateRef = { current: null }
+      await renderPromptInput({
+        mobile: true,
+        route: '/repos/1/sessions/ses_1',
+        voiceConversation: voice.factory,
+        navigateRef,
+      })
+
+      const orb = screen.getByTestId('floating-voice-orb')
+      fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+      fireEvent.pointerDown(orb, { clientX: 240, clientY: 640, pointerId: 1 })
+      fireEvent.pointerMove(orb, { clientX: 300, clientY: 560, pointerId: 1 })
+      fireEvent.pointerUp(orb, { clientX: 300, clientY: 560, pointerId: 1 })
+
+      const left = orb.style.left
+      const top = orb.style.top
+      expect(left).not.toBe('')
+      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1?mobileTab=drawer'))
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
+
+      const restored = screen.getByTestId('floating-voice-orb')
+      expect(restored.style.left).toBe(left)
+      expect(restored.style.top).toBe(top)
+      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
+      expect(voice.input().sessionID).toBe('test-session')
+    })
   })
 
   describe('while a conversation is active', () => {

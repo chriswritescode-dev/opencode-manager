@@ -1,7 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
 import { useSessionTranscriptSnapshot } from '@/contexts/session-transcript-context'
+import { useMobileDrawer } from '@/hooks/useMobileDrawer'
 import { useVoiceConversation, type UseVoiceConversationInput, type VoiceConversationController } from '@/hooks/useVoiceConversation'
 import { useVoicePauseSetting } from '@/hooks/useVoicePauseSetting'
+import { FloatingVoiceOrb } from './FloatingVoiceOrb'
 import { VoiceConversationBar } from './VoiceConversationBar'
 
 export interface VoiceConversationHandle {
@@ -20,6 +22,7 @@ export interface VoiceConversationProps {
   onViewApproval: () => void
   onActiveChange: (active: boolean) => void
   voiceConversation?: VoiceConversationFactory
+  presentation?: 'bar' | 'orb'
 }
 
 export const VoiceConversation = forwardRef<VoiceConversationHandle, VoiceConversationProps>(
@@ -33,9 +36,11 @@ export const VoiceConversation = forwardRef<VoiceConversationHandle, VoiceConver
     onViewApproval,
     onActiveChange,
     voiceConversation = useVoiceConversation,
+    presentation = 'bar',
   }, ref) {
     const { messages, pending, status } = useSessionTranscriptSnapshot()
     const { pauseMs } = useVoicePauseSetting()
+    const { overlay } = useMobileDrawer()
     const controller = voiceConversation({
       sessionID,
       serverId,
@@ -56,11 +61,15 @@ export const VoiceConversation = forwardRef<VoiceConversationHandle, VoiceConver
     }, [onActiveChange, controller.isActive])
 
     return controller.isActive ? (
-      <VoiceConversationBar
-        controller={controller}
-        hasPendingApproval={hasPendingApproval}
-        onViewApproval={onViewApproval}
-      />
+      presentation === 'orb' ? (
+        <FloatingVoiceOrb controller={controller} overlayActive={overlay !== null} />
+      ) : (
+        <VoiceConversationBar
+          controller={controller}
+          hasPendingApproval={hasPendingApproval}
+          onViewApproval={onViewApproval}
+        />
+      )
     ) : null
   },
 )
