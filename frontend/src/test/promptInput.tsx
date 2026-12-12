@@ -320,6 +320,12 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
   const hasModels = (active.models ?? [DEFAULT_MODEL]).length > 0
   if (active.deferProviders) {
     await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/provider')).toBeDefined())
+  } else if (active.mobile) {
+    await screen.findByPlaceholderText('Send a message...')
+    await waitFor(() => {
+      expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/model')).toBeDefined()
+      expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/config')).toBeDefined()
+    })
   } else if (hasModels) {
     await screen.findByRole('button', {
       name: active.serverId ? /context|Claude Sonnet 4\.5|^Session config/ : /context|Claude Sonnet 4\.5/,

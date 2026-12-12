@@ -21,22 +21,27 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic } from 'lucide-react'
+import { Plus, X, Mic } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 import { PromptSuggestions, type PromptSuggestion } from './PromptSuggestions'
 import { ComposerActivityBar } from './ComposerActivityBar'
 import { SessionConfigMenu } from './SessionConfigMenu'
+import { AgentPickerList } from './AgentPickerList'
+import { capitalize } from './sessionMenuItems'
+import { ComposerModelPanel } from './ComposerModelPanel'
 import { VoiceConversation, type VoiceConversationFactory, type VoiceConversationHandle } from './VoiceConversation'
 import { useSessionGoal, useSessionGoalCommand } from '@/hooks/useSessionGoals'
 import { detectMentionTrigger, parsePromptToInput, getFilename, getDirectory, type MentionItem, type ParsedPromptInput } from '@/lib/promptParser'
 import { matchText, rankByMatch, type MatchRange } from '@/lib/fuzzyMatch'
-import { getNextPrimaryAgentId } from '@/lib/primaryAgents'
+import { getNextPrimaryAgentId, getPrimaryAgents } from '@/lib/primaryAgents'
+import { getAgentStyleVars } from '@/lib/agent-colors'
 import { getNextFavoriteModel } from '@/lib/favoriteModels'
 import { randomId } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
-import { findModelInfo, isGoalOpen, isSameModelSelection } from '@opencode-manager/shared/opencode'
+import { findModelInfo, formatOpenCodeModelRef, isGoalOpen, isSameModelSelection, parseOpenCodeModelRef } from '@opencode-manager/shared/opencode'
 import { useProviders } from '@/hooks/useProviders'
 
 
@@ -172,6 +177,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [imageAttachments, setImageAttachments] = useState(restoredDraft.imageAttachments)
   const [isDragging, setIsDragging] = useState(false)
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false)
+  const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false)
   const [showMentionSuggestions, setShowMentionSuggestions] = useState(false)
   const [mentionQuery, setMentionQuery] = useState('')
   const [mentionRange, setMentionRange] = useState<{ start: number, end: number } | null>(null)
@@ -1106,7 +1112,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [currentModel, model, providersData])
   const { setShowDialog, hasForSession: hasPermissionsForSession } = usePermissions()
   const hasPendingPermissionForSession = hasPermissionsForSession(sessionID)
-  const { hasVariants, cycleVariant } = useVariants(directory, modelSelectionSession)
+  const { hasVariants, availableVariants, currentVariant, setVariant, clearVariant, cycleVariant } = useVariants(directory, modelSelectionSession)
   const isCompacting = useSessionStatusForSession(sessionID).type === 'compact'
   const handleCompact = useCallback(() => commandActions.compact(''), [commandActions])
 
@@ -1246,6 +1252,21 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [setShowDialog])
 
   const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0
+  const hasComposerContent = hasPromptContent || attachedFiles.size > 0
+  const primaryAgents = useMemo(() => getPrimaryAgents(agents), [agents])
+  const composerAgent = primaryAgents.find((agent) => agent.id.toLowerCase() === currentMode.toLowerCase())
+    ?? agents.find((agent) => agent.id.toLowerCase() === currentMode.toLowerCase())
+  const composerAgentLabel = composerAgent ? capitalize(composerAgent.name) : currentMode
+  const composerAgentStyle = getAgentStyleVars(currentMode, composerAgent?.color)
+  const parsedModel = modelString ? parseOpenCodeModelRef(modelString) : undefined
+  const composerModelName = displayModelName || parsedModel?.id || modelString || 'Select model'
+  const composerModelRef = modelRef ? formatOpenCodeModelRef(modelRef) : undefined
+  const composerExpanded = isPromptFocused
+    || hasComposerContent
+    || hasPendingPermissionForSession
+    || isModelPickerOpen
+    || isAgentPickerOpen
+    || isDraft
   const showVoiceMic = sttAvailability.isEnabled && sttAvailability.isSupported && !hasPendingPermissionForSession
   const showMobileKeys = isMobile && isPromptFocused && !hasPendingPermissionForSession
 
@@ -1354,6 +1375,203 @@ return (
       />
 
       {!isVoiceActive && (
+        isMobile ? (
+          <>
+          <div
+            data-testid="composer-input-row"
+            data-composer-state={composerExpanded ? 'expanded' : 'collapsed'}
+            className="relative w-full rounded-2xl border border-border bg-card p-2"
+          >
+            {isModelPickerOpen && (
+              <div className="mb-2">
+                <ComposerModelPanel
+                  directory={directory}
+                  session={modelSelectionSession}
+                  active
+                  onSelect={() => {
+                    setIsModelPickerOpen(false)
+                    textareaRef.current?.focus()
+                  }}
+                  onBack={() => setIsModelPickerOpen(false)}
+                  availableVariants={availableVariants}
+                  currentVariant={currentVariant}
+                  onSelectVariant={(variant) => (variant === undefined ? clearVariant() : setVariant(variant))}
+                />
+              </div>
+            )}
+            <div
+              className="grid items-center gap-2"
+              style={{
+                gridTemplateAreas: composerExpanded
+                  ? '"input input input input" "plus agent model actions"'
+                  : '"plus input mic send"',
+                gridTemplateColumns: composerExpanded
+                  ? 'auto auto minmax(0,1fr) auto'
+                  : 'auto minmax(0,1fr) auto auto',
+              }}
+            >
+              <ComposerActivityBar sessionID={sessionID} />
+              <button
+                type="button"
+                aria-label="Attach image or PDF"
+                title="Attach image or PDF"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={openFilePicker}
+                style={{ gridArea: 'plus' }}
+                className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted text-foreground active:bg-accent"
+              >
+                <Plus className="h-5 w-5" />
+              </button>
+              <textarea
+                ref={textareaRef}
+                data-prompt-input
+                value={prompt}
+                onChange={handleInput}
+                onFocus={handlePromptFocus}
+                onBlur={handlePromptBlur}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={
+                  isBashMode
+                    ? "Enter bash command..."
+                    : "Send a message..."
+                }
+                style={{ gridArea: 'input' }}
+                className={`w-full min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                  isBashMode
+                    ? 'border-warning/50 bg-warning/5 focus:bg-warning/10'
+                    : isDragging ? 'border-info/50 border-dashed bg-info/5' : ''
+                }`}
+                rows={1}
+              />
+              {composerExpanded && primaryAgents.length > 1 && (
+                <Popover open={isAgentPickerOpen} onOpenChange={setIsAgentPickerOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Change agent: ${composerAgentLabel}`}
+                      title={`Change agent: ${composerAgentLabel}`}
+                      style={{ gridArea: 'agent' }}
+                      className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: composerAgentStyle['--agent-color'] }}
+                      />
+                      <span className="truncate">{composerAgentLabel}</span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="start" collisionPadding={8} className="w-64 max-w-[calc(100vw-1rem)] p-1">
+                    <AgentPickerList
+                      agents={primaryAgents}
+                      currentAgent={currentMode}
+                      onSelect={(agentId) => {
+                        handleAgentChange(agentId)
+                        setIsAgentPickerOpen(false)
+                        textareaRef.current?.focus()
+                      }}
+                      mobile
+                    />
+                  </PopoverContent>
+                </Popover>
+              )}
+              {composerExpanded && (
+                <button
+                  type="button"
+                  aria-label={`Change model: ${composerModelName}`}
+                  title={composerModelRef ?? composerModelName}
+                  onClick={() => setIsModelPickerOpen((open) => !open)}
+                  style={{ gridArea: 'model' }}
+                  className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                >
+                  <span className="truncate">{composerModelName}</span>
+                  {currentVariant ? (
+                    <span className="shrink-0 text-muted-foreground">· {currentVariant}</span>
+                  ) : null}
+                </button>
+              )}
+              <div
+                style={{ gridArea: 'actions' }}
+                className={composerExpanded ? 'flex items-center justify-self-end gap-2' : 'contents'}
+              >
+                {showVoiceMic && !hasPromptContent && !showStopButton && (
+                  <div style={{ gridArea: 'mic' }} className="flex items-center">
+                    {renderVoiceMic()}
+                  </div>
+                )}
+                {(hasPendingPermissionForSession || hasPromptContent) && (
+                  <button
+                    data-submit-prompt
+                    onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : handleSubmit}
+                    disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
+                    style={{ gridArea: 'send' }}
+                    className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
+                      hasPendingPermissionForSession
+                        ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
+                        : 'bg-primary hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed text-primary-foreground border-border/30'
+                    }`}
+                    title={hasPendingPermissionForSession ? 'View pending permission' : (isStreamingResponse ? 'Queue message' : 'Send')}
+                  >
+                    <span className="whitespace-nowrap">{hasPendingPermissionForSession ? 'View' : (isStreamingResponse ? 'Queue' : 'Send')}</span>
+                  </button>
+                )}
+                {showStopButton && (
+                  <button
+                    onClick={handleStop}
+                    style={{ gridArea: 'mic' }}
+                    className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center p-1.5 px-5 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
+                    title="Stop"
+                  >
+                    <SquareFill className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED_FILE_TYPES.join(',')}
+                className="hidden"
+                onChange={handleFileInputChange}
+              />
+            </div>
+
+            {imageAttachments.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2 px-2 py-2">
+                {imageAttachments.map((attachment) => (
+                  <div
+                    key={attachment.id}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted/80 border border-border text-xs text-muted-foreground"
+                  >
+                    <span className="max-w-[120px] truncate">{attachment.filename}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${attachment.filename}`}
+                      onClick={() => removeImageAttachment(attachment.id)}
+                      className="min-h-11 min-w-11 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {showMobileKeys && (
+            <div data-testid="composer-keys-row" className="mt-2 flex px-2">
+              {renderMobileKeys()}
+            </div>
+          )}
+          </>
+        ) : (
         <>
       <div data-testid="composer-input-row" className="relative flex items-end gap-1.5 md:gap-2">
         <ComposerActivityBar sessionID={sessionID} />
@@ -1473,6 +1691,7 @@ return (
         </div>
       )}
         </>
+        )
       )}
 
       {!isVoiceActive && (

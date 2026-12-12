@@ -1,11 +1,10 @@
-import { memo, useEffect, useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { Box, Check, ChevronLeft, ChevronRight, Cpu, Paperclip, Shield, ShieldCheck, SlidersHorizontal, Target } from 'lucide-react'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
+import { Box, ChevronLeft, ChevronRight, Cpu, Paperclip, Shield, ShieldCheck, SlidersHorizontal, Target } from 'lucide-react'
 import type { AgentInfo } from '@opencode-manager/shared/opencode'
 import { useAgents, useSession } from '@/hooks/useOpenCode'
 import { useContextUsage } from '@/hooks/useContextUsage'
 import { useVariants } from '@/hooks/useVariants'
 import type { ModelSelectionSession } from '@/hooks/useModelSelection'
-import { useMobile } from '@/hooks/useMobile'
 import { usePermissionModeToggle } from '@/hooks/usePermissionModeToggle'
 import { useSandboxToggle } from '@/hooks/useSandboxToggle'
 import { isLocalOpenCodeServer, useOpenCodeServerId } from '@/contexts/opencode-server-context'
@@ -20,11 +19,13 @@ import {
 } from '@/lib/contextUsage'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { BottomSheet, BottomSheetContent, BottomSheetHeader } from '@/components/ui/bottom-sheet'
 import { getIconToggleButtonClassName } from '@/components/ui/icon-toggle-button'
 import { ContextUsageMeter } from '@/components/session/ContextUsageMeter'
 import { ModelPicker } from '@/components/model/ModelPicker'
 import { SessionSandboxResourcesDialog } from './SessionSandboxResourcesDialog'
+import { AgentPickerList, SessionMenuItem } from './AgentPickerList'
+import { capitalize, handleMenuKeyDown, rowClassName } from './sessionMenuItems'
+import { VariantChips } from './VariantChips'
 
 interface SessionConfigMenuProps {
   sessionID: string
@@ -50,97 +51,13 @@ type SelectableAgent = Pick<AgentInfo, 'id' | 'name' | 'color' | 'description'>
 
 type SessionMenuView = 'main' | 'agent' | 'model'
 
-type SessionMenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox'
-
 const BACK_BUTTON_CLASS =
   'flex shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground/80 hover:bg-accent'
 
 const backButtonClassName = (mobile: boolean) => cn(BACK_BUTTON_CLASS, mobile ? 'h-11 w-11' : 'h-9 w-9')
 
-const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
-
 const findAgent = (agents: SelectableAgent[], agentId: string): SelectableAgent | undefined =>
   agents.find((agent) => agent.id.toLowerCase() === agentId.toLowerCase())
-
-const chipClassName = (mobile: boolean) =>
-  cn(
-    'inline-flex shrink-0 items-center justify-center rounded-md border text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-    mobile ? 'min-h-9 px-3' : 'h-7 px-2',
-  )
-
-const rowClassName = (mobile: boolean) =>
-  cn(
-    'flex w-full min-w-0 items-center gap-2 rounded-md pl-2 pr-2 text-left text-sm text-foreground outline-none transition-colors hover:bg-accent focus:bg-accent',
-    mobile ? 'min-h-11 py-2' : 'py-1.5',
-  )
-
-const menuItems = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(
-    (item) => !item.matches(':disabled') && item.getAttribute('aria-disabled') !== 'true',
-  )
-
-const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-  const items = menuItems(event.currentTarget)
-  if (items.length === 0) return
-  const currentIndex = items.findIndex((item) => item === document.activeElement)
-  const lastIndex = items.length - 1
-
-  let nextIndex: number | null = null
-  if (event.key === 'ArrowDown') {
-    nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length
-  } else if (event.key === 'ArrowUp') {
-    nextIndex = currentIndex < 0 ? lastIndex : (currentIndex + items.length - 1) % items.length
-  } else if (event.key === 'Home') {
-    nextIndex = 0
-  } else if (event.key === 'End') {
-    nextIndex = lastIndex
-  }
-
-  if (nextIndex === null) return
-  event.preventDefault()
-  items[nextIndex]?.focus()
-}
-
-interface SessionMenuItemProps {
-  role: SessionMenuItemRole
-  checked?: boolean
-  disabled?: boolean
-  onSelect: () => void
-  className?: string
-  style?: CSSProperties
-  title?: string
-  ariaLabel?: string
-  children: ReactNode
-}
-
-function SessionMenuItem({
-  role,
-  checked,
-  disabled,
-  onSelect,
-  className,
-  style,
-  title,
-  ariaLabel,
-  children,
-}: SessionMenuItemProps) {
-  return (
-    <button
-      type="button"
-      role={role}
-      aria-checked={role === 'menuitem' ? undefined : checked}
-      aria-label={ariaLabel}
-      title={title}
-      disabled={disabled}
-      aria-disabled={disabled ? 'true' : undefined}
-      onClick={onSelect}
-      style={style}
-      className={cn('min-w-0', className)}
-    >
-      {children}
-    </button>
-  )
-}
 
 function SwitchPill({ checked }: { checked: boolean }) {
   return (
@@ -205,7 +122,6 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
   onToggleGoal,
   onAttachFile,
 }: SessionConfigMenuProps) {
-  const isMobile = useMobile()
   const { data: agents = [] } = useAgents(directory)
   const { hasVariants, availableVariants, currentVariant, setVariant, clearVariant } = useVariants(
     directory,
@@ -309,38 +225,12 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
         key: 'variant',
         node: (
           <ConfigSection label="Variant">
-            <div className="flex flex-wrap gap-1 px-2">
-              <SessionMenuItem
-                role="menuitemradio"
-                checked={currentVariant === undefined}
-                onSelect={clearVariant}
-                className={cn(
-                  chipClassName(mobile),
-                  currentVariant === undefined
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border/60 text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-                )}
-              >
-                Default
-              </SessionMenuItem>
-              {availableVariants.map((variant) => (
-                <SessionMenuItem
-                  key={variant}
-                  role="menuitemradio"
-                  checked={currentVariant === variant}
-                  onSelect={() => setVariant(variant)}
-                  className={cn(
-                    chipClassName(mobile),
-                    'capitalize',
-                    currentVariant === variant
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border/60 text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-                  )}
-                >
-                  {variant}
-                </SessionMenuItem>
-              ))}
-            </div>
+            <VariantChips
+              availableVariants={availableVariants}
+              currentVariant={currentVariant}
+              onSelect={(variant) => (variant === undefined ? clearVariant() : setVariant(variant))}
+              mobile={mobile}
+            />
           </ConfigSection>
         ),
       })
@@ -518,37 +408,15 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
         </button>
         <h2 className="truncate text-sm font-semibold text-foreground">Agent</h2>
       </div>
-      <div role="menu" aria-label="Agent" onKeyDown={handleMenuKeyDown}>
-        {primaryAgents.map((agent) => {
-          const checked = agent.id.toLowerCase() === currentAgent.toLowerCase()
-          return (
-            <SessionMenuItem
-              key={agent.id}
-              role="menuitemradio"
-              checked={checked}
-              title={agent.description || undefined}
-              onSelect={() => {
-                onAgentChange(agent.id)
-                setView('main')
-              }}
-              className={rowClassName(mobile)}
-            >
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: getAgentStyleVars(agent.id, agent.color)['--agent-color'] }}
-              />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{capitalize(agent.name)}</span>
-                {agent.description ? (
-                  <span className="truncate text-xs leading-snug text-muted-foreground">{agent.description}</span>
-                ) : null}
-              </span>
-              {checked ? <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-highlight" /> : null}
-            </SessionMenuItem>
-          )
-        })}
-      </div>
+      <AgentPickerList
+        agents={primaryAgents}
+        currentAgent={currentAgent}
+        onSelect={(agentId) => {
+          onAgentChange(agentId)
+          setView('main')
+        }}
+        mobile={mobile}
+      />
     </div>
   )
 
@@ -566,39 +434,30 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
     ? <ContextUsageMeter percentage={contextUsage.usagePercentage} className="absolute inset-x-0 bottom-0" />
     : null
 
-  const gutterCardClassName = isMobile
-    ? undefined
-    : cn(
-        '@min-[86rem]/composer:absolute @min-[86rem]/composer:bottom-0 @min-[86rem]/composer:right-full @min-[86rem]/composer:mr-4',
-        '@min-[86rem]/composer:h-10 @min-[86rem]/composer:w-[min(22rem,calc((100cqw_-_56rem)/2_-_2.5rem))]',
-        '@min-[86rem]/composer:items-center @min-[86rem]/composer:justify-start',
-        '@min-[86rem]/composer:rounded-lg @min-[86rem]/composer:border-border @min-[86rem]/composer:bg-background/95',
-        '@min-[86rem]/composer:p-2.5 @min-[86rem]/composer:shadow-none',
-        '@min-[86rem]/composer:hover:scale-100 @min-[86rem]/composer:hover:bg-accent @min-[86rem]/composer:active:scale-100',
-      )
+  const gutterCardClassName = cn(
+    '@min-[86rem]/composer:absolute @min-[86rem]/composer:bottom-0 @min-[86rem]/composer:right-full @min-[86rem]/composer:mr-4',
+    '@min-[86rem]/composer:h-10 @min-[86rem]/composer:w-[min(22rem,calc((100cqw_-_56rem)/2_-_2.5rem))]',
+    '@min-[86rem]/composer:items-center @min-[86rem]/composer:justify-start',
+    '@min-[86rem]/composer:rounded-lg @min-[86rem]/composer:border-border @min-[86rem]/composer:bg-background/95',
+    '@min-[86rem]/composer:p-2.5 @min-[86rem]/composer:shadow-none',
+    '@min-[86rem]/composer:hover:scale-100 @min-[86rem]/composer:hover:bg-accent @min-[86rem]/composer:active:scale-100',
+  )
 
-  const renderTrigger = (onClick?: () => void) => (
+  const renderTrigger = () => (
     <button
       type="button"
       aria-label={configName}
       title={configName}
       data-active={isAnySessionToggleActive ? 'true' : undefined}
-      onClick={onClick}
       className={cn(
         getIconToggleButtonClassName(isAnySessionToggleActive),
-        'relative flex shrink-0 items-center justify-center overflow-hidden p-0',
-        isMobile ? 'size-11' : 'size-10',
+        'relative flex size-10 shrink-0 items-center justify-center overflow-hidden p-0',
         gutterCardClassName,
       )}
     >
-      <SlidersHorizontal
-        className={cn(isMobile ? 'h-5 w-5' : 'h-4 w-4', !isMobile && '@min-[86rem]/composer:hidden')}
-      />
+      <SlidersHorizontal className="h-4 w-4 @min-[86rem]/composer:hidden" />
       <span
-        className={cn(
-          'hidden w-full min-w-0 flex-row items-center gap-1.5 whitespace-nowrap text-left',
-          !isMobile && '@min-[86rem]/composer:flex',
-        )}
+        className="hidden w-full min-w-0 flex-row items-center gap-1.5 whitespace-nowrap text-left @min-[86rem]/composer:flex"
       >
         <span
           aria-hidden="true"
@@ -625,60 +484,30 @@ export const SessionConfigMenu = memo(function SessionConfigMenu({
 
   return (
     <>
-      {isMobile ? (
-        <>
-          {renderTrigger(() => {
-            setView('main')
-            setOpen(true)
-          })}
-          <BottomSheet
-            isOpen={open}
-            onClose={() => handleOpenChange(false)}
-            ariaLabel="Session config"
-            heightClass="h-[70dvh] max-h-[720px]"
-          >
-            <BottomSheetHeader title="Session config" />
-            <BottomSheetContent
-              className={view === 'model' ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 pb-safe' : undefined}
-            >
-              {view === 'main' ? (
-                <div role="menu" aria-label="Session config" onKeyDown={handleMenuKeyDown}>
-                  {renderMainView(true)}
-                </div>
-              ) : view === 'agent' ? (
-                renderAgentView(true)
-              ) : (
-                renderModelView()
-              )}
-            </BottomSheetContent>
-          </BottomSheet>
-        </>
-      ) : (
-        <Popover open={open} onOpenChange={handleOpenChange}>
-          <PopoverTrigger asChild>{renderTrigger()}</PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            collisionPadding={8}
-            avoidCollisions={false}
-            className="h-[min(70vh,560px,var(--radix-popover-content-available-height))] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden p-0"
-          >
-            {view === 'main' ? (
-              <div role="menu" aria-label="Session config" onKeyDown={handleMenuKeyDown} className="h-full overflow-y-auto p-1.5">
-                {renderMainView(false)}
-              </div>
-            ) : view === 'agent' ? (
-              <div className="h-full overflow-y-auto p-1.5">
-                {renderAgentView(false)}
-              </div>
-            ) : (
-              <div className="h-full overflow-hidden">
-                {renderModelView()}
-              </div>
-            )}
-          </PopoverContent>
-        </Popover>
-      )}
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <PopoverTrigger asChild>{renderTrigger()}</PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          collisionPadding={8}
+          avoidCollisions={false}
+          className="h-[min(70vh,560px,var(--radix-popover-content-available-height))] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden p-0"
+        >
+          {view === 'main' ? (
+            <div role="menu" aria-label="Session config" onKeyDown={handleMenuKeyDown} className="h-full overflow-y-auto p-1.5">
+              {renderMainView(false)}
+            </div>
+          ) : view === 'agent' ? (
+            <div className="h-full overflow-y-auto p-1.5">
+              {renderAgentView(false)}
+            </div>
+          ) : (
+            <div className="h-full overflow-hidden">
+              {renderModelView()}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
       {shouldShowSandboxResources(sandbox) ? (
         <SessionSandboxResourcesDialog
           sessionID={sessionID}
