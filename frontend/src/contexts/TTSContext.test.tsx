@@ -386,6 +386,22 @@ describe('TTSProvider playback isolation', () => {
   })
 })
 
+describe('TTSProvider chunk prefetch', () => {
+  it('requests the next chunk while the current chunk is still playing', async () => {
+    await renderProvider()
+
+    const audio = await startPlayback('A', textA)
+    const firstSrc = audio.src
+
+    expect(audio.paused).toBe(false)
+    expect(fetchState.fetched).toContain('Alpha one. Alpha two.')
+
+    await waitFor(() => expect(fetchState.fetched).toContain('Alpha three. Alpha four.'))
+    expect(audio.src).toBe(firstSrc)
+    expect(audio.paused).toBe(false)
+  })
+})
+
 describe('TTSProvider message completion', () => {
   it('reports completion once after the last chunk finishes', async () => {
     await renderProvider()

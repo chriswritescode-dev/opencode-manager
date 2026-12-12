@@ -84,6 +84,7 @@ import { RepoSecretsDialog } from "@/components/secrets/RepoSecretsDialog";
 import { ServerSchedulesDialog } from "@/components/schedules/ServerSchedulesDialog";
 import { BackgroundWorkBar } from "@/components/session/BackgroundWorkBar";
 import { ComposerPillRows } from "@/components/session/ComposerPillRows";
+import { TextToSpeechMiniBar } from "@/components/message/TextToSpeechMiniBar";
 import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
@@ -1110,6 +1111,7 @@ export function SessionDetail() {
                       onScrollToBottom={scrollToBottom}
                       onChildSessionClick={handleChildSessionClick}
                       multiRunTarget={multiRunTarget}
+                      ttsSlot={<TextToSpeechMiniBar />}
                     />
                   ) : (
                     <BackgroundWorkBar
