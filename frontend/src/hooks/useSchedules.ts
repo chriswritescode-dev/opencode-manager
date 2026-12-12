@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { CreateScheduleJobRequest, ScheduleRunWorktreesMode, UpdateScheduleJobRequest } from '@opencode-manager/shared/types'
+import type { CreateScheduleJobRequest, ScheduleRunStatus, ScheduleRunWorktreesMode, UpdateScheduleJobRequest } from '@opencode-manager/shared/types'
 import {
   cancelRepoScheduleRun,
   cancelServerScheduleRun,
@@ -348,7 +348,7 @@ export function useServerScheduleRun(serverId: string | undefined, jobId: number
   })
 }
 
-export function useScheduleRunDetail(run: { repoId: number | null; serverId?: string; jobId: number; id: number } | null) {
+export function useScheduleRunDetail(run: { repoId: number | null; serverId?: string; jobId: number; id: number; status?: ScheduleRunStatus } | null) {
   const serverId = run && run.repoId === null ? run.serverId : undefined
   return useQuery({
     queryKey: ['schedule-run-detail', run?.repoId ?? null, serverId ?? null, run?.jobId ?? null, run?.id ?? null],
@@ -361,7 +361,7 @@ export function useScheduleRunDetail(run: { repoId: number | null; serverId?: st
       return (await getRepoScheduleRun(run.repoId, run.jobId, run.id)).run
     },
     enabled: run !== null && (run.repoId !== null || Boolean(run.serverId)),
-    refetchInterval: run !== null ? 5000 : false,
+    refetchInterval: (query) => (run !== null && (query.state.data?.status ?? run.status) === 'running' ? 5000 : false),
   })
 }
 
