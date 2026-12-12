@@ -100,10 +100,11 @@ function AuthProbe({ captured }: { captured: { current: AuthValue | null } }) {
   }
 
   const triggerUnauthorized = async () => {
-    try {
-      await fetchWrapperVoid('/api/protected')
-    } catch {
-    }
+    await fetchWrapperVoid('/api/protected').catch(() => undefined)
+  }
+
+  const triggerRemoteUnauthorized = async () => {
+    await fetchWrapperVoid('/api/opencode/servers/srv_1/api/session').catch(() => undefined)
   }
 
   return (
@@ -113,6 +114,9 @@ function AuthProbe({ captured }: { captured: { current: AuthValue | null } }) {
       </button>
       <button type="button" onClick={triggerUnauthorized}>
         Trigger 401
+      </button>
+      <button type="button" onClick={triggerRemoteUnauthorized}>
+        Trigger remote 401
       </button>
       {error ? <p>{error}</p> : null}
     </>
@@ -434,6 +438,58 @@ describe('AuthProvider session restore', () => {
     session.user = null
 
     await user.click(screen.getByRole('button', { name: 'Trigger 401' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe('/login'))
+    expect(capturedSearch.current).toBe('?redirect=%2Fdashboard')
+    expect(fetchFake.findRequests('GET', '/api/auth/get-session').length).toBeGreaterThan(sessionRequests)
+    expect(captured.current?.isAuthenticated).toBe(false)
+  })
+
+  it('does not revalidate the manager session when a proxied OpenCode server returns 401', async () => {
+    const user = userEvent.setup()
+    const { captured, capturedPathname, fetchFake, session } = renderAuth('/dashboard', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/srv_1/api/session',
+          respond: () => ({ status: 401, json: { error: 'Unauthorized' } }),
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+    const sessionRequests = fetchFake.findRequests('GET', '/api/auth/get-session').length
+    session.user = null
+
+    await user.click(screen.getByRole('button', { name: 'Trigger remote 401' }))
+
+    expect(fetchFake.findRequests('GET', '/api/opencode/servers/srv_1/api/session')).toHaveLength(1)
+    expect(fetchFake.findRequests('GET', '/api/auth/get-session')).toHaveLength(sessionRequests)
+    expect(capturedPathname.current).toBe('/dashboard')
+    expect(captured.current?.isAuthenticated).toBe(true)
+  })
+
+  it('revalidates and redirects when a proxied OpenCode server 401 carries the manager auth marker', async () => {
+    const user = userEvent.setup()
+    const { captured, capturedPathname, capturedSearch, fetchFake, session } = renderAuth('/dashboard', {
+      initialSessionUser: STORED_USER,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/srv_1/api/session',
+          respond: () => ({
+            status: 401,
+            headers: { 'X-OCM-Auth-Required': '1' },
+            json: { error: 'Unauthorized' },
+          }),
+        },
+      ],
+    })
+    await waitFor(() => expect(captured.current?.isAuthenticated).toBe(true))
+    const sessionRequests = fetchFake.findRequests('GET', '/api/auth/get-session').length
+    session.user = null
+
+    await user.click(screen.getByRole('button', { name: 'Trigger remote 401' }))
 
     await waitFor(() => expect(capturedPathname.current).toBe('/login'))
     expect(capturedSearch.current).toBe('?redirect=%2Fdashboard')

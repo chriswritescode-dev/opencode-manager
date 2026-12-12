@@ -49,6 +49,7 @@ export function createAuthMiddleware(
     logger.debug(`Session result: ${session ? 'found' : 'not found'}`)
 
     if (!session) {
+      c.header('X-OCM-Auth-Required', '1')
       return c.json({ error: 'Unauthorized' }, 401)
     }
 

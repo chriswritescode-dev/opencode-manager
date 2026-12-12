@@ -165,8 +165,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setStoredUser(null)
     clearStoredAuthUser()
     try {
-      await signOut()
-    } catch {
+      await signOut().catch(() => undefined)
     } finally {
       window.location.href = '/login'
     }

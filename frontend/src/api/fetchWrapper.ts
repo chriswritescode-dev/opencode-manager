@@ -86,6 +86,7 @@ function notifyUnauthorized(): void {
     try {
       listener()
     } catch {
+      return
     }
   })
 }
@@ -121,10 +122,14 @@ async function fetchWithTimeout(
 
     if (timeoutId) clearTimeout(timeoutId)
 
+    const isRemoteServerProxy = urlObj.pathname.startsWith('/api/opencode/servers/')
+    const isManagerUnauthorized =
+      !isRemoteServerProxy || response.headers.get('x-ocm-auth-required') === '1'
     if (
       response.status === 401 &&
       !acceptedStatuses?.includes(401) &&
-      !urlObj.pathname.startsWith('/api/auth/')
+      !urlObj.pathname.startsWith('/api/auth/') &&
+      isManagerUnauthorized
     ) {
       notifyUnauthorized()
     }
