@@ -27,7 +27,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
 import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
-import { useAutoScroll } from "@/hooks/useAutoScroll";
+import { SHOW_SCROLL_BUTTON_THRESHOLD_PX, useAutoScroll } from "@/hooks/useAutoScroll";
 import { useMobile } from "@/hooks/useMobile";
 import { useMobileDrawer } from "@/hooks/useMobileDrawer";
 import { useToolPanelLayout } from "@/hooks/useToolPanelLayout";
@@ -358,12 +358,13 @@ export function SessionDetail() {
     setMessageContainer(element);
   }, []);
 
-  const { scrollToBottom, scrollByUser } = useAutoScroll({
+  const { scrollToBottom, scrollByUser, disengage } = useAutoScroll({
     container: messageContainer,
     messages,
     sessionId,
     contentVersion: messagesContentVersion,
-    isContentReady: !isTranscriptLoading,
+    layoutVersion: `${pendingPrompts.length}:${promptOverlayHeight}:${inputBottomOffset}`,
+    isContentReady: !isTranscriptLoading && Boolean(sessionDirectory),
     onScrollStateChange: setShowScrollButton
   });
 
@@ -583,8 +584,17 @@ export function SessionDetail() {
     const target = Array.from(
       container.querySelectorAll<HTMLElement>('[data-message-id]'),
     ).find((element) => element.dataset.messageId === messageID);
+    if (target) {
+      const targetScrollTop = container.scrollTop
+        + (target.getBoundingClientRect().top - container.getBoundingClientRect().top);
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      const projectedScrollTop = Math.max(0, Math.min(targetScrollTop, maxScrollTop));
+      if (maxScrollTop - projectedScrollTop > SHOW_SCROLL_BUTTON_THRESHOLD_PX) {
+        disengage();
+      }
+    }
     target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, []);
+  }, [disengage]);
 
   const handleCloseSession = useCallback(() => {
     if (isRemoteServer) {
