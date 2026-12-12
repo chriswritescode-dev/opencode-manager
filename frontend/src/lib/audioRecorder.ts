@@ -3,9 +3,24 @@ import { LIVE_VAD_POLL_MS, SpeechActivityDetector, audioBufferHasSpeech } from '
 
 export type AudioRecorderState = 'idle' | 'recording' | 'stopped' | 'error'
 
+export type AudioContinuationState = 'idle' | 'speaking'
+
 export interface AudioRecorderStartOptions {
   endpointing?: SttEndpointingOptions
   onEndOfSpeech?: (reason: SttEndOfSpeechReason) => void
+  holdContinuation?: boolean
+  onContinuationStateChange?: (state: AudioContinuationState) => void
+}
+
+interface RecordedSegment {
+  chunks: Blob[]
+  outputType: string
+  firstChunkType: string
+}
+
+interface SegmentRecord {
+  segment: RecordedSegment
+  finishHandler: (segment: RecordedSegment) => void
 }
 
 const DEFAULT_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
@@ -99,10 +114,7 @@ export class AudioRecorder {
   private state: AudioRecorderState = 'idle'
   private mediaStream: MediaStream | null = null
   private mediaRecorder: MediaRecorder | null = null
-  private chunks: Blob[] = []
-  private firstChunkType = ''
   private isAborted = false
-  private outputType = ''
 
   private onStateChange?: (state: AudioRecorderState) => void
   private onError?: (error: string) => void
@@ -119,6 +131,14 @@ export class AudioRecorder {
   private vadActive = false
   private vadCalibrated = false
   private vadHasSpoken = false
+  private vadDetector: SpeechActivityDetector | null = null
+
+  private holdContinuation = false
+  private continuationStateHandler?: (state: AudioContinuationState) => void
+  private continuationSpeaking = false
+  private inContinuation = false
+  private sessionToken = 0
+  private segmentRecords = new WeakMap<MediaRecorder, SegmentRecord>()
 
   static isSupported(): boolean {
     return (
@@ -164,13 +184,17 @@ export class AudioRecorder {
 
     try {
       this.isAborted = false
-      this.chunks = []
-      this.firstChunkType = ''
+      this.sessionToken += 1
       this.endpointingOptions = options?.endpointing
       this.endOfSpeechHandler = options?.onEndOfSpeech
+      this.holdContinuation = Boolean(options?.holdContinuation && options?.endpointing)
+      this.continuationStateHandler = options?.onContinuationStateChange
+      this.continuationSpeaking = false
+      this.inContinuation = false
       this.vadActive = false
       this.vadCalibrated = false
       this.vadHasSpoken = false
+      this.vadDetector = null
 
       if (options?.endpointing) {
         try {
@@ -187,40 +211,17 @@ export class AudioRecorder {
         }
       }
 
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
+      this.mediaStream = stream
 
       if (this.isAborted) {
         this.releaseResources()
         return
       }
 
-      const selectedMimeType = selectMimeType()
-      this.mediaRecorder = new MediaRecorder(
-        this.mediaStream,
-        selectedMimeType ? { mimeType: selectedMimeType } : undefined,
-      )
-
-      this.outputType = this.mediaRecorder.mimeType || selectedMimeType || ''
-
-      this.mediaRecorder.ondataavailable = (e: BlobEvent) => {
-        if (e.data.size > 0) {
-          if (this.chunks.length === 0 && e.data.type) {
-            this.firstChunkType = e.data.type
-          }
-          this.chunks.push(e.data)
-        }
-      }
-
-      this.mediaRecorder.onstop = () => {
-        this.finishRecording()
-      }
-
-      this.mediaRecorder.onerror = () => {
-        this.reset('error')
-        this.onError?.('MediaRecorder error')
-      }
-
-      this.mediaRecorder.start()
+      const recorder = this.createSegmentRecorder(stream, segment => this.finishRecording(segment))
+      this.mediaRecorder = recorder
+      recorder.start()
       this.setState('recording')
       this.startEndpointingMonitor()
     } catch (error) {
@@ -240,6 +241,52 @@ export class AudioRecorder {
 
       throw error
     }
+  }
+
+  private createSegmentRecorder(stream: MediaStream, onStopSegment: (segment: RecordedSegment) => void): MediaRecorder {
+    const selectedMimeType = selectMimeType()
+    const recorder = new MediaRecorder(
+      stream,
+      selectedMimeType ? { mimeType: selectedMimeType } : undefined,
+    )
+    const record: SegmentRecord = {
+      segment: {
+        chunks: [],
+        outputType: recorder.mimeType || selectedMimeType || '',
+        firstChunkType: '',
+      },
+      finishHandler: onStopSegment,
+    }
+
+    recorder.ondataavailable = (event: BlobEvent) => {
+      if (event.data.size > 0) {
+        if (record.segment.chunks.length === 0 && event.data.type) {
+          record.segment.firstChunkType = event.data.type
+        }
+        record.segment.chunks.push(event.data)
+      }
+    }
+
+    recorder.onstop = () => {
+      record.finishHandler({
+        chunks: record.segment.chunks,
+        outputType: record.segment.outputType,
+        firstChunkType: record.segment.firstChunkType,
+      })
+    }
+
+    recorder.onerror = () => {
+      this.reset('error')
+      this.onError?.('MediaRecorder error')
+    }
+
+    this.segmentRecords.set(recorder, record)
+    return recorder
+  }
+
+  private buildSegmentBlob(segment: RecordedSegment): Blob {
+    const type = segment.outputType || segment.firstChunkType || ''
+    return new Blob(segment.chunks, { type })
   }
 
   private startEndpointingMonitor(): void {
@@ -297,6 +344,7 @@ export class AudioRecorder {
       noSpeechTimeoutMs: endpointing.noSpeechTimeoutMs,
       pollIntervalMs: LIVE_VAD_POLL_MS,
     })
+    this.vadDetector = detector
     this.vadActive = true
 
     const floatSamples = new Float32Array(analyser.fftSize)
@@ -304,10 +352,12 @@ export class AudioRecorder {
 
     this.vadTimer = setInterval(() => {
       const now = Date.now()
+      const activeDetector = this.vadDetector
+      if (!activeDetector) return
 
       if (vadContext.state === 'suspended') {
         void vadContext.resume?.().catch(() => undefined)
-        if (detector.checkTimeout(now) === 'no-speech') {
+        if (activeDetector.checkTimeout(now) === 'no-speech') {
           this.stopEndpointingMonitor()
           onEndOfSpeech?.('no-speech')
           this.abortForNoSpeech()
@@ -316,11 +366,23 @@ export class AudioRecorder {
       }
 
       const rms = readAnalyserRms(analyser, floatSamples, byteSamples)
-      const decision = detector.processFrame(rms, now)
-      this.vadCalibrated = detector.isCalibrated
-      this.vadHasSpoken = detector.hasSpoken
+      const decision = activeDetector.processFrame(rms, now)
+      this.vadCalibrated = activeDetector.isCalibrated
+      this.vadHasSpoken = activeDetector.hasSpoken
+
+      if (this.inContinuation) {
+        const speaking = activeDetector.isSpeechCandidate
+        if (speaking !== this.continuationSpeaking) {
+          this.continuationSpeaking = speaking
+          this.continuationStateHandler?.(speaking ? 'speaking' : 'idle')
+        }
+      }
 
       if (decision === 'pause') {
+        if (this.holdContinuation) {
+          this.rolloverSegment(activeDetector.noiseFloor, endpointing.pauseMs, onEndOfSpeech)
+          return
+        }
         this.stopEndpointingMonitor()
         onEndOfSpeech?.('pause')
         this.stop()
@@ -333,6 +395,125 @@ export class AudioRecorder {
         this.abortForNoSpeech()
       }
     }, LIVE_VAD_POLL_MS)
+  }
+
+  private rolloverSegment(
+    noiseFloor: number,
+    pauseMs: number,
+    onEndOfSpeech?: (reason: SttEndOfSpeechReason) => void,
+  ): void {
+    const stream = this.mediaStream
+    const closingRecorder = this.mediaRecorder
+    const token = this.sessionToken
+    const hadSpeech = this.vadHasSpoken
+    const wasCalibrated = this.vadCalibrated
+    const wasVadActive = this.vadActive
+
+    if (!stream || !closingRecorder || closingRecorder.state !== 'recording') {
+      this.stopEndpointingMonitor()
+      onEndOfSpeech?.('pause')
+      this.stop()
+      return
+    }
+
+    const closingRecord = this.segmentRecords.get(closingRecorder)
+    if (!closingRecord) {
+      this.stopEndpointingMonitor()
+      onEndOfSpeech?.('pause')
+      this.stop()
+      return
+    }
+
+    let nextRecorder: MediaRecorder
+    try {
+      nextRecorder = this.createSegmentRecorder(stream, segment => this.finishRecording(segment))
+      nextRecorder.start()
+    } catch {
+      this.stopEndpointingMonitor()
+      onEndOfSpeech?.('pause')
+      this.stop()
+      return
+    }
+
+    this.mediaRecorder = nextRecorder
+    this.vadDetector = new SpeechActivityDetector({
+      pauseMs,
+      pollIntervalMs: LIVE_VAD_POLL_MS,
+      initialNoiseFloor: noiseFloor,
+      skipWarmup: true,
+    })
+    this.inContinuation = true
+    this.vadCalibrated = true
+    this.vadHasSpoken = false
+
+    closingRecord.finishHandler = segment =>
+      this.finishRolledSegment(segment, token, wasVadActive, wasCalibrated, hadSpeech)
+
+    onEndOfSpeech?.('pause')
+    if (this.continuationSpeaking) {
+      this.continuationSpeaking = false
+      this.continuationStateHandler?.('idle')
+    }
+    closingRecorder.stop()
+  }
+
+  private finishRolledSegment(
+    segment: RecordedSegment,
+    token: number,
+    wasVadActive: boolean,
+    wasCalibrated: boolean,
+    hadSpeech: boolean,
+  ): void {
+    if (this.isAborted || this.sessionToken !== token) return
+
+    const combinedBlob = this.buildSegmentBlob(segment)
+    if (segment.chunks.length === 0 || combinedBlob.size === 0) {
+      this.onNoSpeech?.()
+      return
+    }
+
+    if (wasVadActive && wasCalibrated && !hadSpeech) {
+      this.onNoSpeech?.()
+      return
+    }
+
+    const AudioContextClass = getAudioContextConstructor()
+    if (!AudioContextClass) {
+      this.onDataAvailable?.(combinedBlob)
+      return
+    }
+
+    void this.deliverRolledSegment(combinedBlob, AudioContextClass, token, wasVadActive, hadSpeech)
+  }
+
+  private async deliverRolledSegment(
+    combinedBlob: Blob,
+    AudioContextClass: AudioContextConstructor,
+    token: number,
+    wasVadActive: boolean,
+    hadSpeech: boolean,
+  ): Promise<void> {
+    const hasSpeech = await blobHasSpeech(
+      combinedBlob,
+      AudioContextClass,
+      wasVadActive ? hadSpeech : true,
+    )
+    if (this.isAborted || this.sessionToken !== token) return
+
+    if (hasSpeech) {
+      this.onDataAvailable?.(combinedBlob)
+    } else {
+      this.onNoSpeech?.()
+    }
+  }
+
+  commitTurn(): void {
+    this.isAborted = true
+    this.stopEndpointingMonitor()
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+      this.mediaRecorder.stop()
+    }
+    this.reset('stopped')
   }
 
   private abortForNoSpeech(): void {
@@ -372,15 +553,14 @@ export class AudioRecorder {
     this.mediaRecorder.stop()
   }
 
-  private finishRecording(): void {
+  private finishRecording(segment: RecordedSegment): void {
     if (this.isAborted) {
       return
     }
 
-    const type = this.outputType || this.firstChunkType || ''
-    const combinedBlob = new Blob(this.chunks, { type })
+    const combinedBlob = this.buildSegmentBlob(segment)
 
-    if (this.chunks.length === 0 || combinedBlob.size === 0) {
+    if (segment.chunks.length === 0 || combinedBlob.size === 0) {
       this.onNoSpeech?.()
       this.reset('stopped')
       return
@@ -431,6 +611,7 @@ export class AudioRecorder {
 
   private teardown(): void {
     this.isAborted = true
+    this.sessionToken += 1
     this.stopEndpointingMonitor()
     if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
       this.mediaRecorder.stop()
@@ -449,9 +630,6 @@ export class AudioRecorder {
     this.stopTracks()
     this.mediaRecorder = null
     this.mediaStream = null
-    this.chunks = []
-    this.firstChunkType = ''
-    this.outputType = ''
   }
 
   private reset(nextState: AudioRecorderState): void {
@@ -459,6 +637,11 @@ export class AudioRecorder {
     this.vadActive = false
     this.vadCalibrated = false
     this.vadHasSpoken = false
+    this.vadDetector = null
+    this.holdContinuation = false
+    this.continuationStateHandler = undefined
+    this.continuationSpeaking = false
+    this.inContinuation = false
     this.setState(nextState)
   }
 }

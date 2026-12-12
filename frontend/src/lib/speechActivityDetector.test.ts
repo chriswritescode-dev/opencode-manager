@@ -185,6 +185,76 @@ describe('SpeechActivityDetector', () => {
     expect(detector.hasSpoken).toBe(true)
     expect(detector.checkTimeout(100000)).toBe('continue')
   })
+
+  it('inherits the noise floor and skips warmup when asked', () => {
+    const detector = new SpeechActivityDetector({
+      pauseMs: 200,
+      initialNoiseFloor: 0.03,
+      skipWarmup: true,
+      startedAt: 0,
+    })
+
+    expect(detector.isCalibrated).toBe(true)
+    expect(detector.noiseFloor).toBe(0.03)
+
+    const noiseResults = runFrames(detector, () => 0.03, 500)
+    expect(noiseResults.every(result => result.decision === 'continue')).toBe(true)
+    expect(detector.hasSpoken).toBe(false)
+
+    const speechDetector = new SpeechActivityDetector({
+      pauseMs: 200,
+      initialNoiseFloor: 0.03,
+      skipWarmup: true,
+      startedAt: 0,
+    })
+    runFrames(speechDetector, () => 0.12, 300)
+    expect(speechDetector.hasSpoken).toBe(true)
+  })
+
+  it('clamps an inherited noise floor to the ambient maximum', () => {
+    const detector = new SpeechActivityDetector({
+      pauseMs: 200,
+      initialNoiseFloor: 1,
+      skipWarmup: true,
+      startedAt: 0,
+    })
+
+    expect(detector.noiseFloor).toBe(SpeechActivityDetector.MAX_AMBIENT_NOISE_FLOOR)
+  })
+
+  it('reports a speech candidate from the first loud frame and clears it after an unconfirmed gap', () => {
+    const detector = new SpeechActivityDetector({ pauseMs: 200, startedAt: 0 })
+
+    expect(detector.isSpeechCandidate).toBe(false)
+    detector.processFrame(0, 0)
+    detector.processFrame(0, 250)
+    expect(detector.isSpeechCandidate).toBe(false)
+
+    detector.processFrame(0.2, 300)
+    expect(detector.isSpeechCandidate).toBe(true)
+    expect(detector.hasSpoken).toBe(false)
+
+    detector.processFrame(0, 350)
+    detector.processFrame(0, 400)
+    expect(detector.isSpeechCandidate).toBe(true)
+    expect(detector.hasSpoken).toBe(false)
+
+    detector.processFrame(0, 450)
+    expect(detector.isSpeechCandidate).toBe(false)
+  })
+
+  it('keeps reporting a speech candidate once speech is confirmed', () => {
+    const detector = new SpeechActivityDetector({ pauseMs: 5000, startedAt: 0 })
+
+    runFrames(detector, elapsed => (elapsed >= 250 ? 0.2 : 0), 600)
+
+    expect(detector.hasSpoken).toBe(true)
+    expect(detector.isSpeechCandidate).toBe(true)
+
+    detector.processFrame(0, 700)
+    detector.processFrame(0, 900)
+    expect(detector.isSpeechCandidate).toBe(true)
+  })
 })
 
 describe('audioBufferHasSpeech', () => {

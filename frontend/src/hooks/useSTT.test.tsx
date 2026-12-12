@@ -53,6 +53,22 @@ function deferredTranscription() {
   return { promise, resolve, reject }
 }
 
+function waitForMs(ms: number) {
+  return act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+  })
+}
+
+function queuedTranscriptions() {
+  const pending: Array<ReturnType<typeof deferredTranscription>> = []
+  const respond = () => {
+    const next = deferredTranscription()
+    pending.push(next)
+    return next.promise
+  }
+  return { pending, respond }
+}
+
 function speechRecognitionStart(instance: { start: ReturnType<typeof vi.fn> }) {
   instance.start = vi.fn()
 }
@@ -768,5 +784,229 @@ describe('useSTT builtin provider lifecycle', () => {
 
     expect(onEndOfSpeech).not.toHaveBeenCalled()
     expect(result.current.isEndpointing).toBe(false)
+  })
+})
+
+describe('useSTT external provider hold-and-stitch', () => {
+  it('holds the first segment while the user keeps speaking, then stitches both segments', async () => {
+    const recorder = installAudioRecorder()
+    let amplitude = 0.2
+    installLiveAudioContext(() => amplitude)
+    const { pending, respond } = queuedTranscriptions()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitForMs(700)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1), { timeout: 5000 })
+    expect(result.current.isProcessing).toBe(true)
+
+    amplitude = 0.3
+    await waitForMs(300)
+    await act(async () => {
+      pending[0].resolve({ json: { text: 'Check the auth file' } })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(result.current.state).toBe('listening'))
+
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(2), { timeout: 5000 })
+    await act(async () => {
+      pending[1].resolve({ json: { text: 'and run the tests' } })
+      await Promise.resolve()
+    })
+
+    await waitFor(
+      () => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', 'Check the auth file and run the tests'),
+      { timeout: 5000 },
+    )
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(recorder.getUserMedia).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(2)
+  })
+
+  it('waits out a false click during continuation without uploading it', async () => {
+    installAudioRecorder()
+    let amplitude = 0.2
+    installLiveAudioContext(() => amplitude)
+    const { pending, respond } = queuedTranscriptions()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitForMs(700)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1), { timeout: 5000 })
+
+    amplitude = 0.3
+    await waitForMs(120)
+    amplitude = 0
+    await waitForMs(200)
+
+    await act(async () => {
+      pending[0].resolve({ json: { text: 'Check the auth file' } })
+      await Promise.resolve()
+    })
+
+    await waitFor(
+      () => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', 'Check the auth file'),
+      { timeout: 5000 },
+    )
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1)
+  })
+
+  it('stitches segments in spoken order when the second transcription resolves first', async () => {
+    installAudioRecorder()
+    let amplitude = 0.2
+    installLiveAudioContext(() => amplitude)
+    const { pending, respond } = queuedTranscriptions()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitForMs(700)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1), { timeout: 5000 })
+
+    amplitude = 0.3
+    await waitForMs(300)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(2), { timeout: 5000 })
+
+    await act(async () => {
+      pending[1].resolve({ json: { text: 'second part' } })
+      await Promise.resolve()
+    })
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+
+    await act(async () => {
+      pending[0].resolve({ json: { text: 'first part' } })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => expect(result.current.transcript).toBe('first part second part'), { timeout: 5000 })
+    await waitFor(
+      () => expect(onEndOfSpeech).toHaveBeenCalledWith('pause', 'first part second part'),
+      { timeout: 5000 },
+    )
+    expect(onEndOfSpeech).toHaveBeenCalledTimes(1)
+  })
+
+  it('stitches both segments on a manual stop without reporting end of speech', async () => {
+    const recorder = installAudioRecorder()
+    let amplitude = 0.2
+    installLiveAudioContext(() => amplitude)
+    const { pending, respond } = queuedTranscriptions()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitForMs(700)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1), { timeout: 5000 })
+
+    amplitude = 0.3
+    await waitForMs(300)
+
+    act(() => {
+      result.current.stopRecording()
+    })
+
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(2), { timeout: 5000 })
+    expect(recorder.instances[1].stop).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      pending[0].resolve({ json: { text: 'first part' } })
+      pending[1].resolve({ json: { text: 'second part' } })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => expect(result.current.transcript).toBe('first part second part'), { timeout: 5000 })
+    await waitFor(() => expect(result.current.isProcessing).toBe(false))
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+  })
+
+  it('cancels in-flight transcriptions and stops the mic on abort without end of speech', async () => {
+    const recorder = installAudioRecorder()
+    const stopTrack = vi.fn()
+    recorder.getUserMedia.mockImplementation(async () => ({ getTracks: () => [{ stop: stopTrack }] }))
+    let amplitude = 0.2
+    installLiveAudioContext(() => amplitude)
+    const { pending, respond } = queuedTranscriptions()
+    const { result, fetchFake } = renderStt('external', [
+      { method: 'POST', path: '/api/stt/transcribe', respond },
+    ])
+    const onEndOfSpeech = vi.fn()
+
+    await act(async () => {
+      await result.current.startRecording({
+        endpointing: { pauseMs: 200, noSpeechTimeoutMs: 5000 },
+        onEndOfSpeech,
+      })
+    })
+
+    await waitForMs(700)
+    amplitude = 0
+    await waitFor(() => expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1), { timeout: 5000 })
+
+    amplitude = 0.3
+    await waitForMs(300)
+
+    act(() => {
+      result.current.abortRecording()
+    })
+
+    const requestInit = fetchFake.fetch.mock.calls[0]?.[1]
+    expect(requestInit?.signal?.aborted).toBe(true)
+    expect(recorder.instances[1].stop).toHaveBeenCalledTimes(1)
+    expect(stopTrack).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      const cancelError = new Error('canceled')
+      cancelError.name = 'AbortError'
+      pending[0].reject(cancelError)
+      await Promise.resolve()
+    })
+
+    await waitFor(() => expect(result.current.isProcessing).toBe(false))
+    expect(onEndOfSpeech).not.toHaveBeenCalled()
+    expect(result.current.isError).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(result.current.transcript).toBe('')
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(1)
   })
 })

@@ -7,6 +7,8 @@ export interface SpeechActivityDetectorOptions {
   noSpeechTimeoutMs?: number
   pollIntervalMs?: number
   startedAt?: number
+  initialNoiseFloor?: number
+  skipWarmup?: boolean
 }
 
 const BLOB_FRAME_MS = 50
@@ -79,14 +81,29 @@ export class SpeechActivityDetector {
     this.noSpeechTimeoutMs = options.noSpeechTimeoutMs
     this.pollIntervalMs = options.pollIntervalMs ?? LIVE_VAD_POLL_MS
     this.startedAt = options.startedAt ?? Date.now()
-    this.warmupMs =
-      options.noSpeechTimeoutMs !== undefined
+    this.floor =
+      options.initialNoiseFloor !== undefined
+        ? Math.min(
+            SpeechActivityDetector.MAX_AMBIENT_NOISE_FLOOR,
+            Math.max(0, options.initialNoiseFloor),
+          )
+        : SpeechActivityDetector.INITIAL_NOISE_FLOOR
+    this.warmupMs = options.skipWarmup
+      ? 0
+      : options.noSpeechTimeoutMs !== undefined
         ? Math.min(SpeechActivityDetector.WARMUP_MS, Math.floor(options.noSpeechTimeoutMs / 2))
         : SpeechActivityDetector.WARMUP_MS
+    if (options.skipWarmup) {
+      this.calibrated = true
+    }
   }
 
   get hasSpoken(): boolean {
     return this.spoken
+  }
+
+  get isSpeechCandidate(): boolean {
+    return this.spoken || this.consecutiveSpeechMs > 0
   }
 
   get isCalibrated(): boolean {
