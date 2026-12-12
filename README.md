@@ -29,7 +29,7 @@
 
 <p align="center">
     <a href="https://opencodemanager.app">
-        <img src=".github/readme-hero.webp" alt="OpenCode Manager on mobile: permission request, project switcher, source control, and schedules" width="900" />
+        <img src=".github/readme-hero.webp" alt="OpenCode Manager on mobile: session drawer, docked permission request, session details with workspace tools, and source control" width="900" />
     </a>
 </p>
 
