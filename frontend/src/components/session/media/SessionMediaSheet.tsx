@@ -322,6 +322,7 @@ export function SessionMediaSheet({
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
   const pointerStart = useRef<{ x: number; y: number } | null>(null)
+  const swipeCommittedRef = useRef(false)
   const { index, isBackfilling, capped, backfillError, retryBackfill } = useSessionMediaIndex(
     sessionId,
     directory,
@@ -336,6 +337,7 @@ export function SessionMediaSheet({
   const monthGroups = useMemo(() => groupByMonth(index.media, Date.now()), [index.media])
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    swipeCommittedRef.current = false
     pointerStart.current = { x: event.clientX, y: event.clientY }
   }
 
@@ -346,9 +348,17 @@ export function SessionMediaSheet({
     const deltaX = event.clientX - start.x
     const deltaY = event.clientY - start.y
     if (Math.abs(deltaX) < SWIPE_COMMIT_PX || Math.abs(deltaX) <= Math.abs(deltaY)) return
+    swipeCommittedRef.current = true
     const current = MEDIA_TABS.indexOf(tab)
     const next = deltaX < 0 ? Math.min(current + 1, MEDIA_TABS.length - 1) : Math.max(current - 1, 0)
     setTab(MEDIA_TABS[next])
+  }
+
+  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!swipeCommittedRef.current) return
+    swipeCommittedRef.current = false
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   return (
@@ -442,7 +452,8 @@ export function SessionMediaSheet({
             onPointerCancel={() => {
               pointerStart.current = null
             }}
-            className="min-h-0 flex-1 overflow-y-auto px-4 pb-safe"
+            onClickCapture={handleClickCapture}
+            className="min-h-0 flex-1 touch-pan-y overflow-y-auto px-4 pb-safe"
           >
             <TabsContent value="media" className="mt-0">
               {index.media.length === 0 ? (

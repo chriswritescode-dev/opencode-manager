@@ -9,7 +9,7 @@ interface TTSButtonProps {
 }
 
 export function TTSButton({ messageId, content, className }: TTSButtonProps) {
-  const { speakMessage, pause, resume, isEnabled, isPlaying, isLoading, isPaused, activeMessageId } = useTTS()
+  const { speakMessage, pause, resume, stop, isEnabled, isPlaying, isLoading, isPaused, activeMessageId } = useTTS()
 
   if (!isEnabled || !content.trim()) {
     return null
@@ -19,14 +19,22 @@ export function TTSButton({ messageId, content, className }: TTSButtonProps) {
   const isThisLoading = isThisMessage && isLoading
   const isThisPlaying = isThisMessage && isPlaying
   const isThisPaused = isThisPlaying && isPaused
-  const label = isThisPaused ? 'Resume reading' : isThisPlaying ? 'Pause reading' : 'Read aloud'
+  const label = isThisLoading
+    ? 'Stop reading'
+    : isThisPaused
+      ? 'Resume reading'
+      : isThisPlaying
+        ? 'Pause reading'
+        : 'Read aloud'
 
   const handleClick = () => {
-    if (isThisPaused) {
+    if (isThisLoading) {
+      stop()
+    } else if (isThisPaused) {
       resume()
     } else if (isThisPlaying) {
       pause()
-    } else if (!isThisLoading) {
+    } else {
       speakMessage(messageId, content)
     }
   }
@@ -38,7 +46,7 @@ export function TTSButton({ messageId, content, className }: TTSButtonProps) {
       className={cn('p-1.5 rounded', isThisPlaying ? 'bg-accent text-foreground' : 'bg-card hover:bg-card-hover text-muted-foreground hover:text-foreground', className)}
       title={label}
       aria-label={label}
-      disabled={isLoading && !isThisPlaying}
+      disabled={isLoading && !isThisMessage}
     >
       {isThisLoading ? (
         <Loader2 className="w-4 h-4 animate-spin" />

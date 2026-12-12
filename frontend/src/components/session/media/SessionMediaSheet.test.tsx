@@ -111,6 +111,20 @@ describe('SessionMediaSheet', () => {
     expect(screen.getByRole('tab', { name: 'Media' })).toHaveAttribute('data-state', 'active')
   })
 
+  it('suppresses the click that ends a tab-switching swipe', async () => {
+    renderSheet()
+
+    const tile = await screen.findByRole('button', { name: 'Open shot.png' })
+    const content = screen.getByRole('group', { name: 'Media content' })
+    expect(content).toHaveClass('touch-pan-y')
+
+    fireEvent.pointerDown(content, { clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(content, { clientX: 200, clientY: 100 })
+    fireEvent.click(tile)
+
+    expect(screen.queryByRole('dialog', { name: 'shot.png' })).not.toBeInTheDocument()
+  })
+
   it('opens the fullscreen viewer above the sheet and returns to it on close', async () => {
     const user = userEvent.setup()
     renderSheet()

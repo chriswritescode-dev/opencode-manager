@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act } from '@testing-library/react'
+import { useState } from 'react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
-import { connectTestEventStream, renderHookWithProviders } from '@/test/render'
+import { connectTestEventStream, renderHookWithProviders, renderWithProviders } from '@/test/render'
 import { permissionAsked } from '@/test/fixtures/events'
 import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
@@ -32,6 +33,23 @@ function renderNotice(currentSessionId = 'ses_current') {
     events: true,
     fetchRoutes: routes,
   })
+}
+
+type Notice = ReturnType<typeof useBackgroundSessionNotice>
+
+function NoticeProbe({ notices }: { notices: Notice[] }) {
+  notices.push(useBackgroundSessionNotice('ses_current'))
+  return null
+}
+
+function MountHarness({ notices }: { notices: Notice[] }) {
+  const [mounted, setMounted] = useState(false)
+  return (
+    <>
+      {mounted && <NoticeProbe notices={notices} />}
+      <button type="button" onClick={() => setMounted(true)}>Mount notice</button>
+    </>
+  )
 }
 
 describe('useBackgroundSessionNotice', () => {
@@ -104,6 +122,46 @@ describe('useBackgroundSessionNotice', () => {
     act(() => eventStream?.message(permissionAsked(permission)))
 
     expect(result.current).toEqual({ kind: 'needs-input', ...otherSession })
+  })
+
+  it('does not announce sessions that were already waiting when it mounts', async () => {
+    vi.useRealTimers()
+    const thirdSession = { title: 'Third chat', path: '/repos/1/sessions/ses_third' }
+    const notices: Notice[] = []
+    const { eventStream } = renderWithProviders(<MountHarness notices={notices} />, {
+      events: true,
+      fetchRoutes: routes,
+    })
+    await connectTestEventStream(eventStream)
+    act(() => {
+      useSessionAttentionStore.getState().publishLive({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        unreadCount: 0,
+        needsInputCount: 0,
+        sessions: { ses_other: otherSession, ses_third: thirdSession },
+      })
+    })
+    act(() => eventStream?.message(permissionAsked({
+      id: 'permission-baseline',
+      sessionID: 'ses_other',
+      action: 'bash',
+      resources: ['npm test'],
+      metadata: {},
+    })))
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Mount notice' }))
+    })
+    expect(notices.at(-1)).toBeNull()
+
+    act(() => eventStream?.message(permissionAsked({
+      id: 'permission-new',
+      sessionID: 'ses_third',
+      action: 'bash',
+      resources: ['npm test'],
+      metadata: {},
+    })))
+    expect(notices.at(-1)).toEqual({ kind: 'needs-input', ...thirdSession })
   })
 
   it('shows Needs input for six seconds when another session requests permission', async () => {

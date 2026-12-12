@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import type { TTSConfig } from '@opencode-manager/shared'
 import type { UserPreferences } from '@/api/types/settings'
 import { installSpeechSynthesis } from '@/test/browserFakes'
+import type { FetchRouteResult } from '@/test/fetchFake'
 import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
 import { renderWithProviders } from '@/test/render'
 import { TTSProvider } from '@/contexts/TTSContext'
@@ -26,22 +28,23 @@ function Consumer() {
   return null
 }
 
-function ttsPreferences(): UserPreferences {
+function ttsPreferences(provider: TTSConfig['provider'] = 'builtin'): UserPreferences {
   return makeUserPreferences({
     tts: {
       enabled: true,
-      provider: 'builtin',
+      provider,
       autoPlay: false,
       endpoint: '',
-      apiKey: '',
+      apiKey: provider === 'external' ? 'test-key' : '',
       voice: 'Test Voice',
-      model: '',
+      model: provider === 'external' ? 'tts-1' : '',
       speed: 1,
     },
   })
 }
 
-function renderTts(ui: ReactNode) {
+function renderTts(ui: ReactNode, options: { provider?: TTSConfig['provider'] } = {}) {
+  const provider = options.provider ?? 'builtin'
   const result = renderWithProviders(
     <TTSProvider>
       <Consumer />
@@ -53,7 +56,12 @@ function renderTts(ui: ReactNode) {
         {
           method: 'GET',
           path: '/api/settings',
-          respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences() }) }),
+          respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences(provider) }) }),
+        },
+        {
+          method: 'POST',
+          path: '/api/tts/synthesize',
+          respond: () => new Promise<FetchRouteResult>(() => {}),
         },
       ],
     },
@@ -101,6 +109,36 @@ describe('TTSButton', () => {
     expect(await screen.findByRole('button', { name: 'Pause reading' })).toBeInTheDocument()
     expect(ttsRef.current?.isPaused).toBe(false)
     expect(speech.resume).toHaveBeenCalled()
+  })
+
+  it('stops a loading read from its own button', async () => {
+    const { queryClient } = renderTts(<TTSButton messageId="msg-1" content={reply} />, { provider: 'external' })
+    await waitForTtsReady(queryClient)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+
+    const stopButton = await screen.findByRole('button', { name: 'Stop reading' })
+    expect(stopButton).not.toBeDisabled()
+    fireEvent.click(stopButton)
+
+    await waitFor(() => expect(ttsRef.current?.isIdle).toBe(true))
+    expect(screen.getByRole('button', { name: 'Read aloud' })).toBeInTheDocument()
+  })
+
+  it('keeps other messages disabled while one message is loading', async () => {
+    const { queryClient } = renderTts(
+      <>
+        <TTSButton messageId="msg-1" content={reply} />
+        <TTSButton messageId="msg-2" content="Another reply." />
+      </>,
+      { provider: 'external' },
+    )
+    await waitForTtsReady(queryClient)
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Read aloud' })[0])
+
+    expect(await screen.findByRole('button', { name: 'Stop reading' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Read aloud' })).toBeDisabled()
   })
 })
 

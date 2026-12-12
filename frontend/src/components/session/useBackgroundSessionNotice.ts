@@ -14,7 +14,7 @@ export function useBackgroundSessionNotice(currentSessionId: string | undefined)
   const { pendingSessionIDs: pendingFormSessionIDs } = useForms()
   const [notice, setNotice] = useState<DrawerTriggerNotice | null>(null)
   const previousBusyRef = useRef<Set<string>>(new Set())
-  const previousPendingRef = useRef<Set<string>>(new Set())
+  const previousPendingRef = useRef<Set<string> | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const showNotice = useCallback((next: DrawerTriggerNotice, durationMs: number) => {
@@ -47,10 +47,12 @@ export function useBackgroundSessionNotice(currentSessionId: string | undefined)
 
   useEffect(() => {
     const pending = new Set<string>([...pendingPermissionSessionIDs, ...pendingFormSessionIDs])
-    const pendingSessionId = [...pending].find(
-      (sessionId) => !previousPendingRef.current.has(sessionId) && sessionId !== currentSessionId && liveSessions[sessionId],
-    )
+    const previousPending = previousPendingRef.current
     previousPendingRef.current = pending
+    if (previousPending === null) return
+    const pendingSessionId = [...pending].find(
+      (sessionId) => !previousPending.has(sessionId) && sessionId !== currentSessionId && liveSessions[sessionId],
+    )
     if (!pendingSessionId) return
     const session = liveSessions[pendingSessionId]
     if (!session) return
