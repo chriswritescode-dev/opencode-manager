@@ -274,19 +274,25 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
 
     if (subagentSessionId) {
       return (
-        <button
-          onClick={() => onChildSessionClick?.(subagentSessionId)}
-          className="my-1 flex w-full min-w-0 items-center gap-2 py-0.5 text-left text-xs text-muted-foreground hover:text-foreground transition-colors"
-          title="View subagent session"
-        >
-          {content}
-        </button>
+        <div className="my-1">
+          <button
+            onClick={() => onChildSessionClick?.(subagentSessionId)}
+            className="flex w-full min-w-0 items-center gap-2 py-0.5 text-left text-xs text-muted-foreground hover:text-foreground transition-colors"
+            title="View subagent session"
+          >
+            {content}
+          </button>
+          <ToolContentFiles part={part} className={TRANSCRIPT_DETAIL_CLASS} />
+        </div>
       )
     }
 
     return (
-      <div className="my-1 flex w-full min-w-0 items-center gap-2 py-0.5 text-left text-xs text-muted-foreground">
-        {content}
+      <div className="my-1">
+        <div className="flex w-full min-w-0 items-center gap-2 py-0.5 text-left text-xs text-muted-foreground">
+          {content}
+        </div>
+        <ToolContentFiles part={part} className={TRANSCRIPT_DETAIL_CLASS} />
       </div>
     )
   }

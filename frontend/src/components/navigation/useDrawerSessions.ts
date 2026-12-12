@@ -221,6 +221,8 @@ export function useDrawerSessions(
             title: entry.session.title ?? 'Untitled Session',
             path: entry.path,
             activityAt: entry.activityAt,
+            projectName: entry.projectName,
+            directory: entry.session.location.directory,
           },
         ]),
       ),

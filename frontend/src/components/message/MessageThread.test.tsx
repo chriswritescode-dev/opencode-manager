@@ -99,6 +99,19 @@ const readTool = (id: string, path: string): SessionMessageAssistantTool => ({
   time: { created: Date.now(), ran: Date.now(), completed: Date.now() + 100 },
 })
 
+const imageReadTool = (id: string): SessionMessageAssistantTool => ({
+  type: 'tool',
+  id,
+  name: 'read',
+  state: {
+    status: 'completed',
+    input: { path: '/repo/shot.png' },
+    content: [{ type: 'file', uri: 'data:image/png;base64,aGVsbG8=', mime: 'image/png', name: 'shot.png' }],
+    metadata: {},
+  },
+  time: { created: Date.now(), ran: Date.now(), completed: Date.now() + 100 },
+})
+
 const textPart = (text: string): SessionMessageAssistant['content'][number] => ({ type: 'text', text })
 
 const reasoningPart = (text: string): SessionMessageAssistant['content'][number] => ({ type: 'reasoning', text })
@@ -148,6 +161,49 @@ describe('MessageThread', () => {
 
     expect(screen.queryByText(/Explored/)).not.toBeInTheDocument()
     expect(screen.getByText('/repo/a.ts')).toBeInTheDocument()
+  })
+
+  it('renders a read image inline while the text reads around it still collapse', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const messages = [
+      assistantMessage('1', [
+        readTool('r1', '/repo/a.ts'),
+        imageReadTool('r2'),
+        readTool('r3', '/repo/b.ts'),
+      ]),
+    ]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
+    expect(screen.getAllByRole('button', { name: /Explored: 1 read/ })).toHaveLength(2)
+  })
+
+  it('renders an assistant message with only an image tool call in simple chat mode', () => {
+    setupSettings({ simpleChatMode: true, showReasoning: false })
+    const messages = [assistantMessage('1', [imageReadTool('r1')])]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
+    expect(screen.queryByText('read')).toBeNull()
+  })
+
+  it('hides the edit action on the last user message when read only', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const messages = [userMessage('1', 'Hello'), assistantMessage('2', [textPart('This is a response')])]
+
+    const readOnlyRender = renderThread(
+      <MessageThread sessionID="test-session" messages={messages} pending={[]} readOnly />,
+    )
+
+    expect(screen.queryByTitle('Edit message')).toBeNull()
+
+    readOnlyRender.unmount()
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    expect(screen.getByTitle('Edit message')).toBeInTheDocument()
   })
 
   it('renders instruction updates as a single notice line without the instruction body', () => {

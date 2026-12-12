@@ -6,6 +6,8 @@ export interface CatchUpSession {
   title: string
   path: string
   activityAt: number
+  projectName?: string
+  directory?: string
 }
 
 export type CatchUpCard =

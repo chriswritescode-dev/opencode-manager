@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
-import type { PermissionRequest } from '@opencode-manager/shared/opencode'
+import type { PermissionRequest, SessionMessageAssistant, SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import type { ScheduleRun } from '@opencode-manager/shared/types'
 import type { UnreadScheduleRun } from '@/api/schedules'
 import { installWindowSize } from '@/test/browserFakes'
@@ -11,7 +11,7 @@ import { LocationCatcher } from '@/test/test-components'
 import type { AppRoutesSeed } from '@/test/fixtures/appRoutes'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { permissionAsked } from '@/test/fixtures/events'
-import { makeRepo, makeScheduleRun, makeScheduleRunWithContext, makeSession } from '@/test/fixtures/api'
+import { makeRepo, makeScheduleRun, makeScheduleRunWithContext, makeSession, makeUserMessage } from '@/test/fixtures/api'
 import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { CatchUpOverlay } from './CatchUpOverlay'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
@@ -44,6 +44,8 @@ interface RenderOptions {
   withInbox?: boolean
   route?: string
   runDetail?: Partial<ScheduleRun>
+  sessionMessages?: SessionMessageInfo[]
+  sessionMessagesStatus?: number
 }
 
 function renderCatchUp({
@@ -52,12 +54,19 @@ function renderCatchUp({
   withInbox = false,
   route = '/?mobileTab=catchup',
   runDetail,
+  sessionMessages = [],
+  sessionMessagesStatus,
 }: RenderOptions = {}) {
   installWindowSize(375)
   const capturedSearch = { current: '' }
   const capturedPathname = { current: '' }
   const capturedNavigationType = { current: '' }
   const user = userEvent.setup()
+
+  const sessionMessagesResponse = () =>
+    sessionMessagesStatus !== undefined
+      ? { status: sessionMessagesStatus, json: { error: 'Failed to load messages' } }
+      : { json: { data: sessionMessages, cursor: {} } }
 
   const result = renderWithProviders(
     <>
@@ -72,6 +81,7 @@ function renderCatchUp({
     {
       route,
       events: true,
+      tts: true,
       fetchRoutes: [
         {
           method: 'POST',
@@ -96,6 +106,16 @@ function renderCatchUp({
               }),
             },
           }),
+        },
+        {
+          method: 'GET',
+          path: '/api/opencode/api/session/:sessionId/message',
+          respond: sessionMessagesResponse,
+        },
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/:serverId/api/session/:sessionId/message',
+          respond: sessionMessagesResponse,
         },
         ...appRoutes({ repos: [repo], sessions: [session], ...seed }),
       ],
@@ -131,6 +151,64 @@ function seedUnreadSession(activityAt = 5000) {
           title: 'Alpha newest session',
           path: '/repos/1/sessions/s-1',
           activityAt,
+        },
+      },
+    },
+  })
+}
+
+const assistantReply = (id: string, text: string): SessionMessageAssistant => ({
+  id,
+  type: 'assistant',
+  agent: 'build',
+  model: { providerID: 'anthropic', id: 'claude-sonnet-4-5' },
+  content: [{ type: 'text', id: `${id}-text`, text }],
+  time: { created: 2000, completed: 3000 },
+})
+
+const previewMessages: SessionMessageInfo[] = [
+  makeUserMessage({ id: 'msg_1', text: 'Which files changed?', time: { created: 1000 } }),
+  assistantReply('msg_2', 'Two files changed under the drawer.'),
+]
+
+function seedUnreadSessionWithDetails() {
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: { [LOCAL_OPENCODE_SERVER_ID]: 1000 },
+    records: {},
+    live: {
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      unreadCount: 1,
+      needsInputCount: 0,
+      sessions: {
+        's-1': {
+          title: 'Alpha newest session',
+          path: '/repos/1/sessions/s-1',
+          activityAt: 5000,
+          projectName: 'Alpha',
+          directory: '/repos/a',
+        },
+      },
+    },
+  })
+}
+
+function seedRemoteUnreadSession(serverId: string) {
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: { [serverId]: 1000 },
+    records: {},
+    live: {
+      serverId,
+      unreadCount: 1,
+      needsInputCount: 0,
+      sessions: {
+        's-1': {
+          title: 'Alpha newest session',
+          path: `/servers/${serverId}/sessions/s-1`,
+          activityAt: 5000,
+          projectName: 'Alpha',
+          directory: '/repos/a',
         },
       },
     },
@@ -228,6 +306,58 @@ describe('CatchUpOverlay', () => {
     expect(capturedNavigationType.current).toBe('REPLACE')
     expect(goSpy).not.toHaveBeenCalled()
     goSpy.mockRestore()
+  })
+
+  it('renders the session preview and project name without marking the session read', async () => {
+    seedUnreadSessionWithDetails()
+    renderCatchUp({ sessionMessages: previewMessages })
+
+    expect(await screen.findByText('Which files changed?')).toBeInTheDocument()
+    expect(await screen.findByText('Two files changed under the drawer.')).toBeInTheDocument()
+    expect(screen.getByText(/Alpha ·/)).toBeInTheDocument()
+    expect(useSessionAttentionStore.getState().records[`${LOCAL_OPENCODE_SERVER_ID}:s-1`]).toBeUndefined()
+  })
+
+  it('marks the session read from the previewed card', async () => {
+    seedUnreadSession()
+    const { user } = renderCatchUp({ sessionMessages: previewMessages })
+
+    expect(await screen.findByText('Which files changed?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Mark read' }))
+
+    await waitFor(() => expect(screen.queryByText('Which files changed?')).not.toBeInTheDocument())
+    const key = `${LOCAL_OPENCODE_SERVER_ID}:s-1`
+    expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThan(5000)
+  })
+
+  it('keeps the session unread from the previewed card', async () => {
+    seedUnreadSession()
+    const { user } = renderCatchUp({ sessionMessages: previewMessages })
+
+    expect(await screen.findByText('Which files changed?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep unread' }))
+
+    await waitFor(() => expect(screen.queryByText('Which files changed?')).not.toBeInTheDocument())
+    expect(useSessionAttentionStore.getState().records[`${LOCAL_OPENCODE_SERVER_ID}:s-1`]).toBeUndefined()
+  })
+
+  it('shows a fallback when the session preview fails to load', async () => {
+    seedUnreadSession()
+    renderCatchUp({ sessionMessagesStatus: 500 })
+
+    expect(await screen.findByText('Failed to load session preview.')).toBeInTheDocument()
+    expect(useSessionAttentionStore.getState().records[`${LOCAL_OPENCODE_SERVER_ID}:s-1`]).toBeUndefined()
+  })
+
+  it('fetches the session preview from the linked server', async () => {
+    const remoteServerId = 'srv_remote'
+    seedRemoteUnreadSession(remoteServerId)
+    const { fetchFake } = renderCatchUp({ sessionMessages: previewMessages })
+
+    expect(await screen.findByText('Which files changed?')).toBeInTheDocument()
+    expect(
+      fetchFake.findRequests('GET', `/api/opencode/servers/${remoteServerId}/api/session/s-1/message`),
+    ).not.toHaveLength(0)
   })
 
   it('shows one card at a time with the waiting count when more are queued', async () => {
