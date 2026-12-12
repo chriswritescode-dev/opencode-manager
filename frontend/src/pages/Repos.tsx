@@ -10,6 +10,7 @@ import { Header } from "@/components/ui/header";
 import { Button } from "@/components/ui/button";
 import { PendingActionsGroup } from "@/components/notifications/PendingActionsGroup";
 import { LinkedServersNav } from "@/components/navigation/LinkedServersNav";
+import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
 import { ToolSidePanel } from "@/components/navigation/ToolSidePanel";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useToolPanelLayout } from "@/hooks/useToolPanelLayout";
@@ -34,6 +35,7 @@ export function Repos() {
     <div className="flex-1 min-w-0 h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col">
       <Header>
         <div className="flex items-center gap-3">
+          <DrawerTriggerButton className="md:hidden" />
           <Header.Title logo>OpenCode</Header.Title>
         </div>
         <Header.Actions>
@@ -76,7 +78,7 @@ export function Repos() {
           </span>
         </Header.Actions>
       </Header>
-      <div className="container mx-auto flex-1 pt-2 px-2 min-h-0 overflow-auto pb-[calc(env(safe-area-inset-bottom)+60px)] sm:pb-0">
+      <div className="container mx-auto flex-1 pt-2 px-2 min-h-0 overflow-auto pb-safe sm:pb-0">
         {isLocalServer ? <RepoList onAddRepo={() => setAddRepoOpen(true)} /> : <RemoteProjectList serverId={selectedServerId} />}
       </div>
       {isLocalServer ? (

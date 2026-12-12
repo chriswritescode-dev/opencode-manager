@@ -1,11 +1,12 @@
 import { useReducer } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { act, screen, waitFor } from '@testing-library/react'
 import { expect } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AgentInfo, CommandInfo, ModelRef, SessionGoalRead, SessionInboxInfo, SessionMessageInfo, SkillInfo } from '@opencode-manager/shared/opencode'
 import { DEFAULT_STT_CONFIG, type SessionPermissionModeState, type SessionSandboxState } from '@opencode-manager/shared/schemas'
 import type { UserPreferences } from '@/api/types/settings'
-import { PromptInput, type PromptInputHandle } from '@/components/message/PromptInput'
+import { PromptInput, type NewSessionDraftInput, type PromptInputHandle } from '@/components/message/PromptInput'
 import type { VoiceConversationFactory } from '@/components/message/VoiceConversation'
 import type { PageCommandActions } from '@/lib/builtinCommands'
 import { SessionTranscriptContext } from '@/contexts/session-transcript-context'
@@ -16,6 +17,10 @@ import { createCommandActionsMock } from './test-utils'
 import { emptySessionTranscript } from '@/lib/session-projection'
 import type { FetchRoute, FetchRouteResult } from './fetchFake'
 import type { Ref } from 'react'
+
+export interface PromptInputNavigateRef {
+  current: ((to: string) => void) | null
+}
 
 export interface PromptInputFixture {
   sessionID?: string
@@ -46,8 +51,13 @@ export interface PromptInputFixture {
   promptRef?: Ref<PromptInputHandle>
   commandActions?: PageCommandActions
   voiceConversation?: VoiceConversationFactory
+  route?: string
+  navigateRef?: PromptInputNavigateRef
   sendPrompt?: () => FetchRouteResult | Promise<FetchRouteResult>
   sendShell?: () => FetchRouteResult | Promise<FetchRouteResult>
+  createSession?: () => FetchRouteResult | Promise<FetchRouteResult>
+  newSession?: NewSessionDraftInput
+  onFocusChange?: (focused: boolean) => void
   runCommand?: () => FetchRouteResult | Promise<FetchRouteResult>
   onPromptChange?: (hasContent: boolean) => void
   onSuggestionsOpenChange?: (open: boolean) => void
@@ -127,7 +137,9 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
 
   function Harness(): ReactNode {
     const [, force] = useReducer((count: number) => count + 1, 0)
+    const navigate = useNavigate()
     harness.rerender = force
+    if (active.navigateRef) active.navigateRef.current = navigate
     const transcript = {
       ...emptySessionTranscript,
       messages: active.transcript?.messages ?? [],
@@ -155,6 +167,8 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
           onVoiceConversationActiveChange={active.onVoiceConversationActiveChange}
           voiceConversation={active.voiceConversation}
           trailingAction={active.trailingAction}
+          newSession={active.newSession}
+          onFocusChange={active.onFocusChange}
           ref={active.promptRef}
         />
       </SessionTranscriptContext.Provider>
@@ -181,10 +195,27 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     { method: 'GET', path: '/api/settings', respond: () => ({ json: settings }) },
     { method: 'GET', path: '/api/repos', respond: () => ({ json: [] }) },
     { method: 'GET', path: '/api/opencode-servers', respond: () => ({ json: [] }) },
+    {
+      method: 'POST',
+      path: '/api/opencode/api/session',
+      respond: () => active.createSession?.() ?? {
+        json: { data: makeSession({ id: 'ses_draft', location: { directory: active.directory ?? '/test' } }) },
+      },
+    },
     { method: 'GET', path: '/api/opencode/api/session/active', respond: () => ({ json: { data: {} } }) },
     { method: 'GET', path: '/api/opencode/api/permission/request', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/form', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/shell', respond: () => ({ json: { data: [] } }) },
+    {
+      method: 'POST',
+      path: '/api/opencode/api/session/:sessionId/permission/:permissionId/reply',
+      respond: () => ({ status: 204 }),
+    },
+    {
+      method: 'POST',
+      path: '/api/opencode/servers/:serverId/api/session/:sessionId/permission/:permissionId/reply',
+      respond: () => ({ status: 204 }),
+    },
     {
       method: 'GET',
       path: '/api/opencode/api/session/:sessionId',
@@ -208,6 +239,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
       path: '/api/opencode/api/session/:sessionId/shell',
       respond: () => active.sendShell?.() ?? { status: 204 },
     },
+    { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text: 'dictated words' } }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/interrupt', respond: () => ({ json: {} }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/agent', respond: () => ({ status: 204 }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/model', respond: () => ({ status: 204 }) },
@@ -303,11 +335,18 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
     queryClient,
     fetchRoutes: routes,
     serverId: active.serverId,
+    initialEntries: active.route ? [active.route] : undefined,
   })
 
   const hasModels = (active.models ?? [DEFAULT_MODEL]).length > 0
   if (active.deferProviders) {
     await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/provider')).toBeDefined())
+  } else if (active.mobile) {
+    await screen.findByPlaceholderText('Send a message...')
+    await waitFor(() => {
+      expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/model')).toBeDefined()
+      expect(result.fetchFake.lastRequest('GET', '/api/opencode/api/config')).toBeDefined()
+    })
   } else if (hasModels) {
     await screen.findByRole('button', {
       name: active.serverId ? /context|Claude Sonnet 4\.5|^Session config/ : /context|Claude Sonnet 4\.5/,

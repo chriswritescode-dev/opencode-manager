@@ -5,11 +5,13 @@ import { Routes, Route } from 'react-router-dom'
 import type { PermissionRequest } from '@opencode-manager/shared/opencode'
 import type { JsonObject } from '@opencode-manager/shared/utils'
 import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
+import { installMatchMedia, installNavigationRequest, installWindowSize } from '@/test/browserFakes'
 import { LocationCatcher } from '@/test/test-components'
 import { makeRepo, makeSession } from '@/test/fixtures/api'
 import type { FetchRoute } from '@/test/fetchFake'
-import type { TestEventStreamTransport } from '@/lib/opencode-event-stream'
+import { openCodeEventStream, TestEventStreamTransport } from '@/lib/opencode-event-stream'
 
 const repo = makeRepo({ id: 1, name: 'demo', fullPath: '/workspace/demo' })
 
@@ -194,4 +196,31 @@ describe('PermissionDialogWrapper', () => {
       ).toEqual({ decision: 'reject', message: 'not allowed' })
     })
   })
+
+  it('suppresses the dialog on phones', async () => {
+    installNavigationRequest()
+    installMatchMedia(false)
+    installWindowSize(500)
+    const { AppShell } = await import('./App')
+
+    const eventStream = new TestEventStreamTransport()
+    openCodeEventStream.setTransport(eventStream)
+
+    renderWithProviders(
+      <TooltipProvider>
+        <AppShell />
+      </TooltipProvider>,
+      {
+        initialEntries: ['/repos/1/sessions/ses_local'],
+        fetchRoutes: buildRoutes(),
+        fetchFallback: () => ({ json: {} }),
+      },
+    )
+
+    await pushPermission(eventStream, localPermission, { directory: repo.fullPath })
+
+    expect(await screen.findByText('1 waiting')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Permission Request')).not.toBeInTheDocument()
+  }, 20000)
 })

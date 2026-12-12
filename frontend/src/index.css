@@ -212,21 +212,6 @@ body {
   }
 }
 
-@keyframes prompt-takeover-rise {
-  from { transform: translateY(24px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-.animate-prompt-takeover-rise {
-  animation: prompt-takeover-rise 240ms cubic-bezier(0.2, 1.2, 0.4, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-prompt-takeover-rise {
-    animation: none;
-  }
-}
-
 @keyframes shine-loading {
   0% {
     background-position: -200% 0;

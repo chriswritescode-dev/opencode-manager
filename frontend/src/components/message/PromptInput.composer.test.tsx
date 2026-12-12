@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { connectTestEventStream } from '@/test/render'
-import { promptTextarea, renderPromptInput } from '@/test/promptInput'
+import { promptTextarea, makeAgent, renderPromptInput } from '@/test/promptInput'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 
 const submitButton = () => document.querySelector('[data-submit-prompt]')
 const inputRow = () => screen.getByTestId('composer-input-row')
 const keysRow = () => screen.queryByTestId('composer-keys-row')
-const voiceMicButton = () => screen.queryByRole('button', { name: 'Start voice conversation' })
+const micButton = () => screen.queryByRole('button', { name: /^(Start voice conversation|Start dictation)$/ })
 const keyButtons = () => screen.queryAllByRole('toolbar', { name: 'Insert' })
 
 function assistantUsageMessage(tokens: SessionMessageAssistant['tokens']): SessionMessageAssistant {
@@ -117,7 +117,10 @@ describe('PromptInput composer layout', () => {
     it.each([true, false])('keeps the model selector visible while the session is active (mobile: %s)', async (mobile) => {
       await renderPromptInput({ isSessionActive: true, mobile })
 
-      expect(await screen.findByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
+      if (mobile) fireEvent.focus(promptTextarea())
+      expect(await screen.findByRole('button', {
+        name: mobile ? /^Change model: .*Claude Sonnet 4\.5/ : /^Session config: .*Claude Sonnet 4\.5/,
+      })).toBeInTheDocument()
     })
   })
 
@@ -197,14 +200,13 @@ describe('PromptInput composer layout', () => {
   })
 
   describe('mobile key bar', () => {
-    it('mounts the key bar below the input row while focused and keeps the config trigger', async () => {
+    it('mounts the key bar below the input row while focused and keeps the model chip', async () => {
       await renderPromptInput({ mobile: true })
 
       expect(await screen.findByPlaceholderText('Send a message...')).toBeInTheDocument()
       expect(keyButtons()).toHaveLength(0)
       expect(keysRow()).toBeNull()
-      const config = screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })
-      expect(inputRow()).toContainElement(config)
+      expect(screen.queryByRole('button', { name: /^Change model:/ })).toBeNull()
 
       fireEvent.focus(promptTextarea())
 
@@ -214,7 +216,7 @@ describe('PromptInput composer layout', () => {
       expect(screen.getByRole('button', { name: 'cmd /' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'mention @' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'bash !' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBe(config)
+      expect(inputRow()).toContainElement(screen.getByRole('button', { name: /^Change model: .*Claude Sonnet 4\.5/ }))
     })
 
     it('removes the key bar after the prompt blurs', async () => {
@@ -226,24 +228,28 @@ describe('PromptInput composer layout', () => {
       fireEvent.blur(promptTextarea())
 
       await waitFor(() => expect(keysRow()).toBeNull())
-      expect(screen.getByRole('button', { name: /^Session config: .*Claude Sonnet 4\.5/ })).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId('composer-input-row')).toHaveAttribute('data-composer-state', 'collapsed'))
+      expect(screen.queryByRole('button', { name: /^Change model:/ })).toBeNull()
     })
 
-    it('keeps the session config button at the bottom of the transcript', async () => {
+    it('keeps the composer at the bottom of the transcript', async () => {
       await renderPromptInput({ mobile: true })
 
-      expect(await screen.findByRole('button', { name: /^Session config/ })).toBeInTheDocument()
+      expect(await screen.findByPlaceholderText('Send a message...')).toBeInTheDocument()
+      expect(screen.getByTestId('composer-input-row')).toHaveAttribute('data-composer-state', 'collapsed')
       expect(screen.queryByRole('button', { name: 'Scroll to bottom' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Back to latest' })).not.toBeInTheDocument()
     })
 
-    it('keeps the voice button and the session config in the input row', async () => {
+    it('keeps the plus, model and voice controls in the input row', async () => {
       await renderPromptInput({ mobile: true })
 
       await screen.findByPlaceholderText('Send a message...')
-      const config = screen.getByRole('button', { name: /^Session config/ })
+      fireEvent.focus(promptTextarea())
+      const plus = screen.getByRole('button', { name: 'Attach image or PDF' })
+      const model = screen.getByRole('button', { name: /^Change model:/ })
 
-      expect(within(inputRow()).getAllByRole('button')).toEqual([config, voiceMicButton()])
+      expect(within(inputRow()).getAllByRole('button')).toEqual([plus, model, micButton()])
     })
   })
 
@@ -252,16 +258,16 @@ describe('PromptInput composer layout', () => {
       await renderPromptInput({ mobile: true })
 
       await screen.findByPlaceholderText('Send a message...')
-      expect(voiceMicButton()).not.toBeNull()
+      expect(micButton()).not.toBeNull()
 
       fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
 
       expect(submitButton()).not.toBeNull()
-      expect(voiceMicButton()).toBeNull()
+      expect(micButton()).toBeNull()
       expect(inputRow()).toContainElement(submitButton())
     })
 
-    it('hides the mic while a permission is pending', async () => {
+    it('docks the request and hides the mic while a permission is pending', async () => {
       const { eventStream } = await renderPromptInput({ mobile: true })
       await screen.findByPlaceholderText('Send a message...')
       await connectTestEventStream(eventStream)
@@ -275,8 +281,9 @@ describe('PromptInput composer layout', () => {
         })
       })
 
-      expect(await screen.findByTitle('View pending permission')).toBeInTheDocument()
-      expect(voiceMicButton()).toBeNull()
+      expect(await screen.findByTestId('composer-request-dock')).toBeInTheDocument()
+      expect(screen.queryByTitle('View pending permission')).toBeNull()
+      expect(micButton()).toBeNull()
     })
   })
 
@@ -287,7 +294,7 @@ describe('PromptInput composer layout', () => {
       await screen.findByPlaceholderText('Send a message...')
       const stop = screen.getByTitle('Stop')
       expect(inputRow()).toContainElement(stop)
-      expect(voiceMicButton()).toBeNull()
+      expect(micButton()).toBeNull()
       if (mobile) {
         expect(stop).toHaveClass('min-h-11', 'min-w-11')
       }
@@ -295,7 +302,7 @@ describe('PromptInput composer layout', () => {
       await rerenderWith({ isSessionActive: false })
 
       expect(screen.queryByTitle('Stop')).toBeNull()
-      expect(voiceMicButton()).not.toBeNull()
+      expect(micButton()).not.toBeNull()
     })
 
     it('keeps Stop next to Queue while the prompt has text during a turn', async () => {
@@ -348,13 +355,13 @@ describe('PromptInput composer layout', () => {
       await renderPromptInput({ mobile: true })
 
       await screen.findByPlaceholderText('Send a message...')
-      const micBeforeFocus = voiceMicButton()
+      const micBeforeFocus = micButton()
       expect(micBeforeFocus).toHaveClass('min-h-11', 'min-w-11')
       expect(micBeforeFocus).not.toHaveClass('min-h-[44px]')
 
       fireEvent.focus(promptTextarea())
 
-      const micAfterFocus = voiceMicButton()
+      const micAfterFocus = micButton()
       expect(micAfterFocus).toHaveClass('min-h-11', 'min-w-11')
       expect(micAfterFocus).not.toHaveClass('min-h-[44px]')
     })
@@ -378,6 +385,76 @@ describe('PromptInput composer layout', () => {
       if (!(send instanceof HTMLElement)) throw new Error('submit button is missing')
       expect(send).toHaveClass('h-9')
       expect(send).not.toHaveClass('min-h-[44px]')
+    })
+  })
+
+  describe('phone delivery', () => {
+    it('steers by default while a response streams', async () => {
+      const { fetchFake } = await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'follow-up' } })
+      expect(screen.getByRole('button', { name: 'Delivery options' })).toBeInTheDocument()
+      expect(screen.getByTitle('Send')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByTitle('Send'))
+
+      await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+        text: 'follow-up',
+        delivery: 'steer',
+      })
+    })
+
+    it('queues when Queue for later is chosen', async () => {
+      const { fetchFake } = await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'later' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Delivery options' }))
+
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Queue for later' }))
+
+      await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+        text: 'later',
+        delivery: 'queue',
+      })
+    })
+
+    it('opens the delivery menu on a long press', async () => {
+      await renderPromptInput({ mobile: true, isStreamingResponse: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: 'hold' } })
+      const send = screen.getByTitle('Send')
+      fireEvent.pointerDown(send)
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 550))
+      })
+      expect(await screen.findByRole('menuitem', { name: 'Queue for later' })).toBeInTheDocument()
+
+      fireEvent.pointerUp(send)
+    })
+
+    it('shows Stop only while the input is empty during a turn', async () => {
+      await renderPromptInput({ mobile: true, isSessionActive: true, isStreamingResponse: true })
+
+      await screen.findByPlaceholderText('Send a message...')
+      expect(screen.getByTitle('Stop')).toBeInTheDocument()
+
+      fireEvent.change(promptTextarea(), { target: { value: 'more' } })
+
+      expect(screen.queryByTitle('Stop')).toBeNull()
+    })
+
+    it('renders the inline suggestion list inside the capsule above the textarea', async () => {
+      await renderPromptInput({ mobile: true, agents: [makeAgent({ id: 'reviewer', description: 'Reviewer' })] })
+
+      fireEvent.change(promptTextarea(), { target: { value: '@', selectionStart: 1 } })
+
+      const list = await screen.findByTestId('prompt-suggestions')
+      expect(inputRow()).toContainElement(list)
+      expect(list).toHaveAttribute('data-placement', 'inline-up')
+      expect(list.compareDocumentPosition(promptTextarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
   })
 })

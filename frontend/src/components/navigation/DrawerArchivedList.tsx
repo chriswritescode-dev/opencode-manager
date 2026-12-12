@@ -1,0 +1,147 @@
+import { useMemo, useState } from 'react'
+import { ChevronLeft, Trash2 } from 'lucide-react'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import type { Session } from '@/api/types'
+import { findRemoteProjectForDirectory, remoteProjectName } from '@/api/opencode'
+import { DeleteSessionDialog } from '@/components/session/DeleteSessionDialog'
+import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
+import { useRemoteProjects } from '@/hooks/useRemoteProjects'
+import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
+import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
+import { useSessionLifecycleActions } from '@/hooks/useSessionLifecycleActions'
+import { getRepoDisplayName } from '@/lib/utils'
+import { buildRepoByDirectory } from './sidebar-session-tree'
+
+interface ArchivedSessionRowProps {
+  session: Session
+  projectName: string
+  serverId: string
+}
+
+function ArchivedSessionRow({ session, projectName, serverId }: ArchivedSessionRowProps) {
+  const lifecycle = useSessionLifecycleActions(session, serverId)
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+  const title = session.title || 'Untitled Session'
+
+  return (
+    <div className="flex min-h-11 items-center gap-3 px-3">
+      <div className="min-w-0 flex-1">
+        <span className="block overflow-hidden whitespace-nowrap text-sm text-foreground [mask-image:linear-gradient(to_right,black_calc(100%_-_20px),transparent)]">
+          {title}
+        </span>
+        <span className="block text-xs text-muted-foreground">{projectName}</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => void lifecycle.toggleArchived().catch(() => undefined)}
+        className="flex min-h-11 shrink-0 items-center rounded-full border border-border px-3 text-xs font-medium text-foreground"
+      >
+        Unarchive
+      </button>
+      <button
+        type="button"
+        aria-label={`Delete ${title}`}
+        onClick={() => setIsDeleteOpen(true)}
+        className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+      >
+        <Trash2 className="size-4" aria-hidden="true" />
+      </button>
+      <DeleteSessionDialog
+        open={isDeleteOpen}
+        onOpenChange={setIsDeleteOpen}
+        onConfirm={() => {
+          setIsDeleteOpen(false)
+          void lifecycle.remove().catch(() => undefined)
+        }}
+        onCancel={() => setIsDeleteOpen(false)}
+      />
+    </div>
+  )
+}
+
+interface DrawerArchivedListProps {
+  onBack: () => void
+}
+
+export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
+  const [serverId] = useSidebarServerSelection()
+  const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
+  const { repos } = useNavigableRepos(isLocal)
+  const { projects } = useRemoteProjects(serverId, { enabled: !isLocal })
+  const repoByDirectory = useMemo(() => buildRepoByDirectory(repos), [repos])
+  const directories = useMemo(() => (isLocal ? repos.map((repo) => repo.fullPath) : []), [isLocal, repos])
+  const {
+    data,
+    isLoading,
+    isError,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useSessionsAcrossDirectories(directories, {
+    allDirectories: true,
+    archived: true,
+    serverId,
+  })
+
+  const rows = useMemo(() => {
+    const entries: Array<{ session: Session; projectName: string }> = []
+    for (const session of data) {
+      if (!session.time.archived) continue
+      const directory = session.location.directory
+      if (isLocal) {
+        const repo = repoByDirectory.get(directory)
+        if (!repo) continue
+        entries.push({ session, projectName: getRepoDisplayName(repo) })
+      } else {
+        const project = findRemoteProjectForDirectory(projects, directory)
+        entries.push({ session, projectName: project ? remoteProjectName(project) : directory })
+      }
+    }
+    entries.sort((a, b) => b.session.time.updated - a.session.time.updated)
+    return entries
+  }, [data, isLocal, projects, repoByDirectory])
+
+  const canFetchNextPage = Boolean(hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+
+  return (
+    <div className="flex flex-col pb-4">
+      <div className="flex min-h-11 items-center gap-2 px-1">
+        <button
+          type="button"
+          aria-label="Back to sessions"
+          onClick={onBack}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+        >
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </button>
+        <h3 className="text-sm font-semibold text-foreground">Archived</h3>
+      </div>
+      {isLoading ? (
+        <p className="px-3 py-4 text-xs text-muted-foreground">Loading archived sessions...</p>
+      ) : isError ? (
+        <p className="px-3 py-4 text-xs text-muted-foreground">Failed to load archived sessions</p>
+      ) : rows.length === 0 ? (
+        <p className="px-3 py-4 text-xs text-muted-foreground">No archived sessions</p>
+      ) : (
+        rows.map((row) => (
+          <ArchivedSessionRow
+            key={row.session.id}
+            session={row.session}
+            projectName={row.projectName}
+            serverId={serverId}
+          />
+        ))
+      )}
+      {canFetchNextPage && (
+        <button
+          type="button"
+          onClick={() => void fetchNextPage()}
+          className="mt-1 flex min-h-11 w-full items-center px-3 text-left text-xs text-muted-foreground"
+        >
+          Load more
+        </button>
+      )}
+    </div>
+  )
+}

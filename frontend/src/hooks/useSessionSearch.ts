@@ -13,6 +13,7 @@ export interface UseSessionSearchOptions {
   project?: { id: string; subpath: string }
   serverId?: string
   initialQuery?: string
+  debounceMs?: number
 }
 
 export function useSessionSearch(directories: string[], options: UseSessionSearchOptions = {}) {
@@ -20,9 +21,10 @@ export function useSessionSearch(directories: string[], options: UseSessionSearc
   const allDirectories = options.allDirectories ?? false
   const project = options.project
   const serverId = options.serverId
+  const debounceMs = options.debounceMs ?? 150
   const [query, setQuery] = useState(options.initialQuery ?? '')
   const trimmedQuery = query.trim()
-  const debouncedQuery = useDebouncedValue(trimmedQuery, 150)
+  const debouncedQuery = useDebouncedValue(trimmedQuery, debounceMs)
   const search = trimmedQuery ? debouncedQuery : ''
   const {
     data: sessions,

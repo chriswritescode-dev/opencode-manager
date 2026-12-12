@@ -4,11 +4,15 @@ import { useShallow } from 'zustand/react/shallow'
 import type { SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import { readShellOutput } from '@/api/opencode'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
+import { ActivitySpinner } from '@/components/ui/activity-spinner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useBackgroundSession, useChildSessionReconciliation } from '@/hooks/useOpenCode'
+import { useDialogParam } from '@/hooks/useDialogParam'
+import { useMultiRuns } from '@/hooks/useMultiRuns'
 import { useKillShell, useSessionShells } from '@/hooks/useSessionShells'
-import { useSessionStatus } from '@/stores/sessionStatusStore'
+import { useSessionStatus, type SessionStatusType } from '@/stores/sessionStatusStore'
+import type { MultiRun, MultiRunTarget } from '@opencode-manager/shared/schemas'
 import { BackgroundTaskStatusIcon } from './BackgroundTaskStatusIcon'
 import {
   BACKGROUNDABLE_TOOLS,
@@ -26,6 +30,7 @@ import {
 
 const SHELL_OUTPUT_LIMIT = 50_000
 const SHELL_OUTPUT_POLL_INTERVAL_MS = 1000
+const EMPTY_MULTI_RUNS: MultiRun[] = []
 
 function hasBackgroundableWork(messages: SessionMessageInfo[]): boolean {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -36,6 +41,33 @@ function hasBackgroundableWork(messages: SessionMessageInfo[]): boolean {
     )
   }
   return false
+}
+
+interface RunningMultiRunEntry {
+  id: string
+  runName: string
+  model: string
+}
+
+function collectRunningMultiRunEntries(
+  runs: MultiRun[],
+  statuses: Record<string, SessionStatusType>,
+): RunningMultiRunEntry[] {
+  const entries: RunningMultiRunEntry[] = []
+  for (const run of runs) {
+    for (const entry of run.entries) {
+      if (entry.status === 'starting') {
+        entries.push({ id: `${run.id}:${entry.id}`, runName: run.name, model: entry.model })
+        continue
+      }
+      if (entry.status !== 'started' || !entry.sessionId) continue
+      const status = statuses[entry.sessionId]
+      if (status && status.type !== 'idle') {
+        entries.push({ id: `${run.id}:${entry.id}`, runName: run.name, model: entry.model })
+      }
+    }
+  }
+  return entries
 }
 
 interface ShellOutputState {
@@ -195,9 +227,20 @@ interface BackgroundWorkBarProps {
   messages: SessionMessageInfo[]
   isSessionActive: boolean
   onChildSessionClick?: (sessionId: string) => void
+  variant?: 'bar' | 'pill'
+  multiRunTarget?: MultiRunTarget
 }
 
-export function BackgroundWorkBar({ sessionID, directory, messages, isSessionActive, onChildSessionClick }: BackgroundWorkBarProps) {
+export function BackgroundWorkBar({
+  sessionID,
+  directory,
+  messages,
+  isSessionActive,
+  onChildSessionClick,
+  variant = 'bar',
+  multiRunTarget,
+}: BackgroundWorkBarProps) {
+  const isPill = variant === 'pill'
   const { shells, listLoaded } = useSessionShells(sessionID, directory)
   const collected = useMemo(() => collectBackgroundParts(messages), [messages])
   const childLifecycles = useSessionStatus(
@@ -213,6 +256,25 @@ export function BackgroundWorkBar({ sessionID, directory, messages, isSessionAct
       return lifecycles
     }),
   )
+  const multiRunsQuery = useMultiRuns(multiRunTarget, isPill && multiRunTarget !== undefined)
+  const multiRuns = multiRunsQuery.data ?? EMPTY_MULTI_RUNS
+  const multiRunStatuses = useSessionStatus(
+    useShallow((state) => {
+      const statuses: Record<string, SessionStatusType> = {}
+      for (const run of multiRuns) {
+        for (const entry of run.entries) {
+          if (entry.status !== 'started' || !entry.sessionId) continue
+          statuses[entry.sessionId] = state.statuses.get(entry.sessionId) ?? { type: 'idle' }
+        }
+      }
+      return statuses
+    }),
+  )
+  const runningMultiRunEntries = useMemo(
+    () => (isPill ? collectRunningMultiRunEntries(multiRuns, multiRunStatuses) : []),
+    [isPill, multiRuns, multiRunStatuses],
+  )
+  const [, setMultiRunsOpen] = useDialogParam('multiRuns')
   const killShell = useKillShell(directory)
   const backgroundSession = useBackgroundSession()
   const [expanded, setExpanded] = useState(false)
@@ -227,20 +289,95 @@ export function BackgroundWorkBar({ sessionID, directory, messages, isSessionAct
   )
 
   const hasRunningTask = tasks.some((task) => isRunningLifecycle(task.status))
+  const hasRunningMultiRun = runningMultiRunEntries.length > 0
   const canBackground = isSessionActive && hasBackgroundableWork(messages)
   const liveViewingShell = viewing ? shells.find((shell) => shell.id === viewing.id) : undefined
   const viewingShell = liveViewingShell ?? viewing
   const viewingRunning = liveViewingShell !== undefined && isRunningLifecycle(shellLifecycle(liveViewingShell))
 
-  if (!canBackground && tasks.length === 0 && viewing === null) return null
+  if (isPill) {
+    if (tasks.length === 0 && !hasRunningMultiRun && viewing === null) return null
+  } else if (!canBackground && tasks.length === 0 && viewing === null) {
+    return null
+  }
+
+  const reconcilers = tasks.map((task) =>
+    task.kind === 'subagent' && task.childSessionID ? (
+      <BackgroundTaskReconciler key={`reconcile:${task.id}`} sessionID={task.childSessionID} />
+    ) : null,
+  )
+  const taskRows = tasks.map((task) => (
+    <BackgroundTaskRow
+      key={`${task.kind}:${task.id}`}
+      task={task}
+      killShell={killShell}
+      onChildSessionClick={onChildSessionClick}
+      onView={setViewing}
+    />
+  ))
+  const shellDialog = (
+    <Dialog open={viewing !== null} onOpenChange={(open) => { if (!open) setViewing(null) }}>
+      <DialogContent className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle className="truncate font-mono text-sm">{viewingShell?.command ?? viewing?.command}</DialogTitle>
+          <DialogDescription>
+            {viewingRunning ? 'Running in the background' : liveViewingShell === undefined ? 'Status unavailable' : 'Finished'}
+          </DialogDescription>
+        </DialogHeader>
+        {viewingShell && <ShellOutputView key={viewingShell.id} shell={viewingShell} directory={directory} running={viewingRunning} />}
+      </DialogContent>
+    </Dialog>
+  )
+
+  if (isPill) {
+    const runningCount = tasks.length + runningMultiRunEntries.length
+    return (
+      <div className="flex flex-col gap-2 text-xs">
+        {reconcilers}
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-h-11 w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 text-foreground transition-colors hover:bg-accent"
+          aria-expanded={expanded}
+        >
+          <ActivitySpinner className="text-warning" />
+          {runningCount} running
+          {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+        </button>
+        {expanded && (
+          <div className="rounded-xl border border-border bg-card">
+            {tasks.length > 0 && <ul>{taskRows}</ul>}
+            {hasRunningMultiRun && (
+              <ul>
+                {runningMultiRunEntries.map((entry) => (
+                  <li key={entry.id} className="border-b border-border px-2 last:border-b-0">
+                    <button
+                      type="button"
+                      onClick={() => setMultiRunsOpen(true)}
+                      className="flex min-h-11 w-full items-center gap-2 text-left"
+                    >
+                      <ActivitySpinner className="text-info" />
+                      <span className="min-w-0 flex-1 truncate">{entry.runName}</span>
+                      <span className="truncate text-muted-foreground">{entry.model}</span>
+                      <span className="flex items-center gap-1 text-info">
+                        <ExternalLink className="h-3 w-3" />
+                        View
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {shellDialog}
+      </div>
+    )
+  }
 
   return (
     <div className="mb-1 flex flex-col gap-1 px-1 text-xs">
-      {tasks.map((task) =>
-        task.kind === 'subagent' && task.childSessionID ? (
-          <BackgroundTaskReconciler key={`reconcile:${task.id}`} sessionID={task.childSessionID} />
-        ) : null,
-      )}
+      {reconcilers}
       <div className="flex flex-wrap items-center gap-2">
         {canBackground && (
           <Button
@@ -272,30 +409,10 @@ export function BackgroundWorkBar({ sessionID, directory, messages, isSessionAct
       </div>
 
       {expanded && tasks.length > 0 && (
-        <ul className="rounded-md border border-border bg-card">
-          {tasks.map((task) => (
-            <BackgroundTaskRow
-              key={`${task.kind}:${task.id}`}
-              task={task}
-              killShell={killShell}
-              onChildSessionClick={onChildSessionClick}
-              onView={setViewing}
-            />
-          ))}
-        </ul>
+        <ul className="rounded-md border border-border bg-card">{taskRows}</ul>
       )}
 
-      <Dialog open={viewing !== null} onOpenChange={(open) => { if (!open) setViewing(null) }}>
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="truncate font-mono text-sm">{viewingShell?.command ?? viewing?.command}</DialogTitle>
-            <DialogDescription>
-              {viewingRunning ? 'Running in the background' : liveViewingShell === undefined ? 'Status unavailable' : 'Finished'}
-            </DialogDescription>
-          </DialogHeader>
-          {viewingShell && <ShellOutputView key={viewingShell.id} shell={viewingShell} directory={directory} running={viewingRunning} />}
-        </DialogContent>
-      </Dialog>
+      {shellDialog}
     </div>
   )
 }

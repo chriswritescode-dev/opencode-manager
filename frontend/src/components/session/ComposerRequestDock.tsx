@@ -1,0 +1,213 @@
+import { useEffect, useId, useState } from 'react'
+import { ChevronDown, ChevronUp, Send } from 'lucide-react'
+import type {
+  FormAnswer,
+  FormInfo,
+  PermissionReply,
+  PermissionRequest,
+} from '@opencode-manager/shared/opencode'
+import { getPermissionAlwaysScope, getPermissionPhrase } from '@opencode-manager/shared/notifications'
+import { DictationButton } from '@/components/message/DictationButton'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { showToast } from '@/lib/toast'
+import { FormPrompt } from './FormPrompt'
+import { PermissionRequestDetails } from './PermissionRequestDetails'
+
+interface PermissionDockProps {
+  permission: PermissionRequest
+  onRespond: (
+    permissionID: string,
+    sessionID: string,
+    response: PermissionReply,
+    message?: string,
+  ) => Promise<void>
+  form?: never
+  onReply?: never
+  onCancel?: never
+  onMinimize?: never
+  onAskSideQuestion?: never
+}
+
+interface FormDockProps {
+  form: FormInfo
+  onReply: (formID: string, answer: FormAnswer) => Promise<void>
+  onCancel: (formID: string) => Promise<void>
+  onMinimize?: () => void
+  onAskSideQuestion?: () => void
+  suspended?: boolean
+  permission?: never
+  onRespond?: never
+}
+
+type ComposerRequestDockProps = PermissionDockProps | FormDockProps
+
+export function ComposerRequestDock(props: ComposerRequestDockProps) {
+  if (props.permission) {
+    return <PermissionRequestDock permission={props.permission} onRespond={props.onRespond} />
+  }
+  return (
+    <section data-testid="composer-form-dock" aria-label="Pending form" className="mb-2">
+      <FormPrompt
+        variant="dock"
+        form={props.form}
+        onReply={props.onReply}
+        onCancel={props.onCancel}
+        onMinimize={props.onMinimize}
+        onAskSideQuestion={props.onAskSideQuestion}
+        suspended={props.suspended}
+      />
+    </section>
+  )
+}
+
+function PermissionRequestDock({
+  permission,
+  onRespond,
+}: {
+  permission: PermissionRequest
+  onRespond: PermissionDockProps['onRespond']
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [confirmingAlways, setConfirmingAlways] = useState(false)
+  const [message, setMessage] = useState('')
+  const [pendingReply, setPendingReply] = useState<PermissionReply | null>(null)
+  const detailsId = useId()
+
+  useEffect(() => {
+    setExpanded(false)
+    setConfirmingAlways(false)
+    setMessage('')
+  }, [permission.id])
+
+  const alwaysScope = getPermissionAlwaysScope(permission)
+  const isResponding = pendingReply !== null
+
+  const respond = async (response: PermissionReply, responseMessage?: string) => {
+    setPendingReply(response)
+    try {
+      await onRespond(permission.id, permission.sessionID, response, responseMessage)
+    } catch {
+      showToast.error('Failed to respond to permission. Please try again.')
+    } finally {
+      setPendingReply(null)
+    }
+  }
+
+  return (
+    <section
+      data-testid="composer-request-dock"
+      aria-label="Pending permission"
+      className="space-y-2 rounded-xl border border-warning/30 bg-warning/5 p-3"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-warning">Permission needed</p>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setExpanded((value) => !value)}
+          className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-info"
+        >
+          {expanded ? 'Hide details' : 'Details'}
+          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
+      </div>
+
+      <div id={detailsId}>
+        {expanded && !confirmingAlways ? (
+          <PermissionRequestDetails permission={permission} />
+        ) : (
+          <p className="break-all text-sm text-muted-foreground">
+            {`Allow ${getPermissionPhrase(permission.action)}?`}
+          </p>
+        )}
+      </div>
+
+      {confirmingAlways && alwaysScope ? (
+        <div
+          role="group"
+          aria-label="Confirm always allow"
+          className="space-y-2 rounded-lg border border-border bg-background/60 p-2"
+        >
+          <p className="text-xs text-foreground">{alwaysScope.summary}</p>
+          {alwaysScope.patterns.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 font-mono text-xs break-all text-foreground">
+              {alwaysScope.patterns.map((pattern) => (
+                <li key={pattern}>{pattern}</li>
+              ))}
+            </ul>
+          )}
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setConfirmingAlways(false)}
+              disabled={isResponding}
+              className="min-h-11 flex-1"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void respond('always')}
+              disabled={isResponding}
+              className="min-h-11 flex-1"
+            >
+              {pendingReply === 'always' ? 'Allowing...' : 'Confirm always'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <Button
+            onClick={() => void respond('once')}
+            disabled={isResponding}
+            className="min-h-11 flex-1"
+          >
+            {pendingReply === 'once' ? 'Allowing...' : 'Allow Once'}
+          </Button>
+          {alwaysScope && (
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmingAlways(true)}
+              disabled={isResponding}
+              className="min-h-11 flex-1"
+            >
+              Always Allow
+            </Button>
+          )}
+        </div>
+      )}
+
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void respond('reject', message.trim() || undefined)
+        }}
+      >
+        <Input
+          aria-label="Tell it what to do instead"
+          placeholder="Tell it what to do instead"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          disabled={isResponding}
+          className="h-11 flex-1"
+        />
+        <DictationButton
+          onTranscribed={(text) => setMessage((previous) => previous.trim() ? `${previous.trim()} ${text}` : text)}
+        />
+        <Button
+          type="submit"
+          variant="outline"
+          aria-label="Send denial"
+          title="Send denial"
+          disabled={isResponding}
+          className="min-h-11 min-w-11"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      </form>
+    </section>
+  )
+}

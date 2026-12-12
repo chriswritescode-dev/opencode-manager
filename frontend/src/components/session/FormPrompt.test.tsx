@@ -802,4 +802,77 @@ describe('FormPrompt', () => {
       expect(onMinimize).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe('dock variant', () => {
+    const pagedForm: FormInfo = {
+      id: 'form-dock',
+      sessionID: 'session-1',
+      title: 'Configure',
+      fields: [
+        { key: 'q0', title: 'First', type: 'boolean' },
+        { key: 'q1', title: 'Second', type: 'boolean' },
+        { key: 'q2', title: 'Third', type: 'boolean' },
+      ],
+    }
+
+    it('answers one field per page and submits once on the last page', async () => {
+      const onReply = vi.fn().mockResolvedValue(undefined)
+      render(<FormPrompt variant="dock" form={pagedForm} onReply={onReply} onCancel={vi.fn()} />)
+
+      expect(screen.getByText('1 of 3')).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: /Second/ })).not.toBeInTheDocument()
+
+      await userEvent.click(within(screen.getByRole('group', { name: /First/ })).getByRole('button', { name: 'Yes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+      expect(screen.getByText('2 of 3')).toBeInTheDocument()
+
+      await userEvent.click(within(screen.getByRole('group', { name: /Second/ })).getByRole('button', { name: 'Yes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+      expect(screen.getByText('3 of 3')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+
+      await userEvent.click(within(screen.getByRole('group', { name: /Third/ })).getByRole('button', { name: 'Yes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
+
+      await waitFor(() =>
+        expect(onReply).toHaveBeenCalledWith('form-dock', { q0: true, q1: true, q2: true }),
+      )
+      expect(onReply).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns to the previous page without losing an answer', async () => {
+      render(<FormPrompt variant="dock" form={pagedForm} onReply={vi.fn()} onCancel={vi.fn()} />)
+
+      await userEvent.click(within(screen.getByRole('group', { name: /First/ })).getByRole('button', { name: 'Yes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+      expect(screen.getByText('1 of 3')).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: /First/ })).getByRole('button', { name: 'Yes' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    })
+
+    it('collapses through the dock header and keeps the side question available', async () => {
+      const onMinimize = vi.fn()
+      const onAskSideQuestion = vi.fn()
+      render(
+        <FormPrompt
+          variant="dock"
+          form={pagedForm}
+          onReply={vi.fn()}
+          onCancel={vi.fn()}
+          onMinimize={onMinimize}
+          onAskSideQuestion={onAskSideQuestion}
+        />
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: 'Minimize form' }))
+      expect(onMinimize).toHaveBeenCalledTimes(1)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Ask a side question' }))
+      expect(onAskSideQuestion).toHaveBeenCalledTimes(1)
+    })
+  })
 })

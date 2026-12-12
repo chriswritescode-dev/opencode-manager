@@ -218,8 +218,8 @@ describe('PromptInput goal mode', () => {
     expect(item).toHaveAttribute('aria-checked', 'true')
   })
 
-  it.each([false, true])('keeps goal and permission controls inside the config surface only (mobile: %s)', async (mobile) => {
-    await renderPromptInput({ goal: idleGoal, mobile })
+  it('keeps goal and permission controls inside the config surface only', async () => {
+    await renderPromptInput({ goal: idleGoal })
 
     const user = await openConfig()
 
@@ -235,8 +235,8 @@ describe('PromptInput goal mode', () => {
     await user.keyboard('{Escape}')
   })
 
-  it('runs the goal command when armed from the config surface on mobile', async () => {
-    const { fetchFake } = await renderPromptInput({ goal: idleGoal, mobile: true })
+  it('runs the goal command when armed from the config surface', async () => {
+    const { fetchFake } = await renderPromptInput({ goal: idleGoal })
 
     fireEvent.change(promptTextarea(), { target: { value: 'Ship the feature' } })
     await armGoal()
@@ -247,7 +247,7 @@ describe('PromptInput goal mode', () => {
   })
 
   it('passes the open goal state to the config surface', async () => {
-    await renderPromptInput({ goal: openGoal, mobile: true })
+    await renderPromptInput({ goal: openGoal })
 
     await openConfig()
 

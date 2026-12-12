@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef, memo, useCallback, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef, memo, useCallback, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { z } from 'zod'
-import { useSendPrompt, useInterruptSession, useSendShell, useAgents, useSkills } from '@/hooks/useOpenCode'
+import { useCreateSession, useSendPrompt, useInterruptSession, useSendShell, useAgents, useSkills } from '@/hooks/useOpenCode'
 import { useCommands } from '@/hooks/useCommands'
 import { useCommandHandler } from '@/hooks/useCommandHandler'
 import { useFileSearch } from '@/hooks/useFileSearch'
@@ -13,6 +13,7 @@ import { useUserBash } from '@/stores/userBashStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useComposerDraftStore, type ComposerDraft } from '@/stores/composerDraftStore'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { useRecentCommandsStore } from '@/stores/recentCommandsStore'
 import { useHasBackgroundActivity, useSessionStatusForSession } from '@/stores/sessionStatusStore'
 import { useTouchTapSelect } from '@/hooks/useTouchTapSelect'
@@ -21,26 +22,40 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic } from 'lucide-react'
+import { X, Mic, ChevronDown } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ComposerRequestDock } from '@/components/session/ComposerRequestDock'
 
-import { PromptSuggestions, type PromptSuggestion } from './PromptSuggestions'
+import { PromptSuggestions, type PromptSuggestion, type PromptSuggestionsPlacement } from './PromptSuggestions'
 import { ComposerActivityBar } from './ComposerActivityBar'
 import { SessionConfigMenu } from './SessionConfigMenu'
+import { AgentPickerList, SessionMenuItem } from './AgentPickerList'
+import { capitalize, handleMenuKeyDown, rowClassName } from './sessionMenuItems'
+import { resolveDelivery, type ComposerDelivery } from './composerDelivery'
+import { deleteMentionTokenBefore } from './mentionTokens'
+import { ComposerModelPanel } from './ComposerModelPanel'
+import { ComposerPlusMenu } from './ComposerPlusMenu'
+import { PastedTextCards } from './PastedTextCards'
+import { composePromptWithPastedTexts, shouldConvertPaste } from './pastedText'
 import { VoiceConversation, type VoiceConversationFactory, type VoiceConversationHandle } from './VoiceConversation'
+import { useDictation } from './useDictation'
+import { DictationScopeBar } from './DictationScopeBar'
+import { dictationGesture, initialDictationGesture, type DictationGestureEvent, type DictationPhase } from './dictationGesture'
 import { useSessionGoal, useSessionGoalCommand } from '@/hooks/useSessionGoals'
 import { detectMentionTrigger, parsePromptToInput, getFilename, getDirectory, type MentionItem, type ParsedPromptInput } from '@/lib/promptParser'
 import { matchText, rankByMatch, type MatchRange } from '@/lib/fuzzyMatch'
-import { getNextPrimaryAgentId } from '@/lib/primaryAgents'
+import { getNextPrimaryAgentId, getPrimaryAgents } from '@/lib/primaryAgents'
+import { getAgentStyleVars } from '@/lib/agent-colors'
 import { getNextFavoriteModel } from '@/lib/favoriteModels'
 import { randomId } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
-import { findModelInfo, isGoalOpen, isSameModelSelection } from '@opencode-manager/shared/opencode'
+import { findModelInfo, formatOpenCodeModelRef, isGoalOpen, isSameModelSelection, parseOpenCodeModelRef } from '@opencode-manager/shared/opencode'
 import { useProviders } from '@/hooks/useProviders'
 
 
-import type { CommandInfo } from '@opencode-manager/shared/opencode'
+import type { CommandInfo, SessionInfo } from '@opencode-manager/shared/opencode'
 import type { FileAttachmentInfo, ImageAttachment } from '@/api/types'
 import { isBuiltinCommand, type CommandActions, type PageCommandActions } from '@/lib/builtinCommands'
 
@@ -75,6 +90,8 @@ const ACCEPTED_FILE_TYPES = [...ACCEPTED_IMAGE_TYPES, "application/pdf"]
 const COMMAND_TRIGGER_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/
 const FILE_FALLBACK_MATCH_TIER = 4
 const KEYBAR_HIDE_DELAY_MS = 250
+const DELIVERY_LONG_PRESS_MS = 500
+const DRAFT_TRIGGER_HINT = 'Available after the first message'
 
 type KeybarKey = 'command' | 'mention' | 'bash'
 type ComposerMode = 'command' | 'mention' | 'bash'
@@ -120,6 +137,12 @@ export interface PromptInputHandle {
   cycleFavoriteModel: () => void
 }
 
+export interface NewSessionDraftInput {
+  directory: string
+  serverId: string
+  onCreated: (session: SessionInfo) => void
+}
+
 interface PromptInputProps {
   directory?: string
   goalDirectory: string | undefined
@@ -133,6 +156,8 @@ interface PromptInputProps {
   onPromptChange?: (hasContent: boolean) => void
   voiceConversation?: VoiceConversationFactory
   trailingAction?: ReactNode
+  newSession?: NewSessionDraftInput
+  onFocusChange?: (focused: boolean) => void
 }
 
 export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(function PromptInput({ 
@@ -147,8 +172,12 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   commandActions,
   onPromptChange,
   voiceConversation,
-  trailingAction
+  trailingAction,
+  newSession,
+  onFocusChange
 }, ref) {
+  const isDraft = newSession !== undefined
+  const sessionLookupID = isDraft ? undefined : sessionID
   const [restoredDraft] = useState(() => useComposerDraftStore.getState().getDraft(sessionID))
   const [prompt, setPrompt] = useState(restoredDraft.prompt)
   const [isBashMode, setIsBashMode] = useState(restoredDraft.isBashMode)
@@ -157,23 +186,36 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [suggestionQuery, setSuggestionQuery] = useState('')
   const [attachedFiles, setAttachedFiles] = useState(restoredDraft.attachedFiles)
   const [imageAttachments, setImageAttachments] = useState(restoredDraft.imageAttachments)
+  const [pastedTexts, setPastedTexts] = useState(restoredDraft.pastedTexts)
   const [isDragging, setIsDragging] = useState(false)
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false)
+  const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false)
   const [showMentionSuggestions, setShowMentionSuggestions] = useState(false)
   const [mentionQuery, setMentionQuery] = useState('')
   const [mentionRange, setMentionRange] = useState<{ start: number, end: number } | null>(null)
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0)
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
   const [localMode, setLocalMode] = useState<string | null>(null)
-  const [isPromptFocused, setIsPromptFocused] = useState(false)
+  const [isPromptFocused, setIsPromptFocused] = useState(isDraft)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [isDeliveryMenuOpen, setIsDeliveryMenuOpen] = useState(false)
+  const [dictationPhase, setDictationPhase] = useState<DictationPhase>('idle')
+  const dictationGestureRef = useRef(initialDictationGesture)
+  const { start: startDictation, finish: finishDictation, cancel: abortDictation } = useDictation()
   const voiceRef = useRef<VoiceConversationHandle>(null)
+  const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const deliveryLongPressFiredRef = useRef(false)
   const promptBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingCommandSubmitRef = useRef(false)
-  const handleSubmitRef = useRef<() => void>(() => {})
+  const draftHintShownRef = useRef(false)
+  const draftSessionRef = useRef<Promise<SessionInfo> | null>(null)
+  const notifiedDraftSessionRef = useRef<string | null>(null)
+  const voiceHandoffRef = useRef(false)
+  const handleSubmitRef = useRef<(choice?: ComposerDelivery) => void>(() => {})
   const promptRef = useRef(prompt)
   const attachedFilesRef = useRef(attachedFiles)
   const imageAttachmentsRef = useRef(imageAttachments)
+  const pastedTextsRef = useRef(pastedTexts)
 
   const sttAvailability = useSttAvailability()
 
@@ -193,31 +235,57 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     promptRef.current = prompt
     attachedFilesRef.current = attachedFiles
     imageAttachmentsRef.current = imageAttachments
-  }, [attachedFiles, imageAttachments, prompt])
+    pastedTextsRef.current = pastedTexts
+  }, [attachedFiles, imageAttachments, pastedTexts, prompt])
 
   const saveDraft = useComposerDraftStore((state) => state.saveDraft)
   const clearDraft = useComposerDraftStore((state) => state.clearDraft)
   const clearDraftIfUnchanged = useComposerDraftStore((state) => state.clearDraftIfUnchanged)
+  const incomingAttachments = useComposerDraftStore((state) => state.incoming[sessionID])
+  const takeIncoming = useComposerDraftStore((state) => state.takeIncoming)
+  const voiceRequested = useVoiceRequestStore((state) => state.requested)
+  const requestVoice = useVoiceRequestStore((state) => state.request)
+  const consumeVoiceRequest = useVoiceRequestStore((state) => state.consume)
 
   useEffect(() => {
-    if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0) {
+    if (!incomingAttachments || incomingAttachments.length === 0) return
+    const attachments = takeIncoming(sessionID)
+    if (attachments.length === 0) return
+    setImageAttachments((previous) => [...previous, ...attachments])
+  }, [incomingAttachments, sessionID, takeIncoming])
+
+  useEffect(() => {
+    voiceHandoffRef.current = false
+  }, [sessionID])
+
+  useEffect(() => {
+    if (!voiceRequested) return
+    if (voiceHandoffRef.current) return
+    if (!consumeVoiceRequest()) return
+    voiceRef.current?.start()
+  }, [consumeVoiceRequest, sessionID, voiceRequested])
+
+  useEffect(() => {
+    if (prompt === '' && !isBashMode && attachedFiles.size === 0 && imageAttachments.length === 0 && pastedTexts.length === 0) {
       clearDraft(sessionID)
       return
     }
-    saveDraft(sessionID, { prompt, isBashMode, attachedFiles, imageAttachments })
-  }, [sessionID, prompt, isBashMode, attachedFiles, imageAttachments, saveDraft, clearDraft])
+    saveDraft(sessionID, { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts })
+  }, [sessionID, prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts, saveDraft, clearDraft])
 
-  const clearSubmittedPrompt = useCallback((submittedPrompt: string, submittedAttachedFiles: Map<string, FileAttachmentInfo>, submittedImageAttachments: ImageAttachment[], options?: { keepAttachments?: boolean }) => {
+  const clearSubmittedPrompt = useCallback((submittedPrompt: string, submittedAttachedFiles: Map<string, FileAttachmentInfo>, submittedImageAttachments: ImageAttachment[], submittedPastedTexts: string[], options?: { keepAttachments?: boolean }) => {
     if (
       promptRef.current !== submittedPrompt ||
       attachedFilesRef.current !== submittedAttachedFiles ||
-      imageAttachmentsRef.current !== submittedImageAttachments
+      imageAttachmentsRef.current !== submittedImageAttachments ||
+      pastedTextsRef.current !== submittedPastedTexts
     ) {
       return
     }
 
     setPrompt('')
     if (!options?.keepAttachments) {
+      setPastedTexts([])
       setAttachedFiles(new Map())
       revokeBlobUrls(submittedImageAttachments)
       setImageAttachments([])
@@ -226,13 +294,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const completeSubmittedDraft = useCallback((submitted: ComposerDraft, options?: { keepAttachments?: boolean }) => {
     clearDraftIfUnchanged(sessionID, submitted, options)
-    clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, options)
+    clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, submitted.pastedTexts, options)
   }, [sessionID, clearDraftIfUnchanged, clearSubmittedPrompt])
 
   const pendingConfirmClearRef = useRef<{
     prompt: string
     files: Map<string, FileAttachmentInfo>
     images: ImageAttachment[]
+    pastedTexts: string[]
   } | null>(null)
 
   useEffect(() => {
@@ -240,24 +309,25 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     const pending = pendingConfirmClearRef.current
     if (!pending) return
     pendingConfirmClearRef.current = null
-    clearSubmittedPrompt(pending.prompt, pending.files, pending.images)
+    clearSubmittedPrompt(pending.prompt, pending.files, pending.images, pending.pastedTexts)
   }, [isStreamingResponse, clearSubmittedPrompt])
 
   const openFilePicker = useCallback(() => {
     fileInputRef.current?.click()
   }, [])
 
-  const sessionAgent = useSessionAgent(sessionID, directory)
+  const sessionAgent = useSessionAgent(sessionLookupID, directory)
   const hasBackgroundActivity = useHasBackgroundActivity(sessionID)
   const serverId = useOpenCodeServerId()
   const currentMode = localMode ?? sessionAgent.agent
   const setStoredAgent = useSessionAgentStore((s) => s.setAgent)
-  const sendPrompt = useSendPrompt(directory)
+  const sendPrompt = useSendPrompt(directory, newSession?.serverId)
+  const createDraftSession = useCreateSession(newSession?.directory, undefined, newSession?.serverId)
   const sendShell = useSendShell(directory)
   const goalCommand = useSessionGoalCommand(directory)
   const isPromptSubmitPending = sendPrompt.isPending || sendShell.isPending || goalCommand.isPending
   const interruptSession = useInterruptSession()
-  const { data: goalRead } = useSessionGoal(sessionID, goalDirectory)
+  const { data: goalRead } = useSessionGoal(sessionLookupID ?? '', isDraft ? undefined : goalDirectory)
   const { searchCommands, findCommand, recentNames } = useCommands({ directory })
   const recordCommand = useRecentCommandsStore((state) => state.recordCommand)
   const isExactCommandPrompt = (value: string) => {
@@ -369,6 +439,24 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const addUserBashCommand = useUserBash((s) => s.addUserBashCommand)
 
+  const showDraftHint = useCallback(() => {
+    if (draftHintShownRef.current) return
+    draftHintShownRef.current = true
+    showToast.info(DRAFT_TRIGGER_HINT)
+  }, [])
+
+  const notifyDraftCreated = useCallback((session: SessionInfo | null) => {
+    if (!newSession || !session) return
+    if (notifiedDraftSessionRef.current === session.id) return
+    notifiedDraftSessionRef.current = session.id
+    if (isVoiceActive) {
+      voiceHandoffRef.current = true
+      requestVoice()
+    }
+    clearDraft(sessionID)
+    newSession.onCreated(session)
+  }, [clearDraft, isVoiceActive, newSession, requestVoice, sessionID])
+
   const startArmedGoal = async (parsed: ParsedPromptInput): Promise<boolean> => {
     try {
       await goalCommand.mutateAsync({
@@ -387,19 +475,20 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     return true
   }
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (choice?: ComposerDelivery) => {
     if (!isModelReady) return
-    if (isGoalArmed && prompt.trim().length === 0) {
+    const composedPrompt = composePromptWithPastedTexts(prompt, pastedTexts)
+    if (isGoalArmed && composedPrompt.trim().length === 0) {
       showToast.error('Enter an objective for the goal')
       return
     }
-    if (!prompt.trim() && imageAttachments.length === 0) return
+    if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
     if (isStreamingResponse) {
       onScrollToBottom()
-      const parsed = parsePromptToInput(prompt, attachedFiles, agentNames, skillIds, imageAttachments)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
       if (isGoalArmed && !isBashMode && !isExactCommandPrompt(prompt)) {
         const goalStarted = await startArmedGoal(parsed)
         if (!goalStarted) return
@@ -416,7 +505,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
           skills: parsed.skills,
           model: modelRef ?? undefined,
           agent: currentMode,
-          delivery: 'queue',
+          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
         }),
         () => completeSubmittedDraft(submitted),
       )
@@ -426,33 +515,50 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     if (isPromptSubmitPending) return
 
+    let draftSession: SessionInfo | null = null
+    if (isDraft) {
+      try {
+        draftSession = await ensureDraftSession()
+      } catch {
+        return
+      }
+    }
+    const targetSessionID = draftSession?.id ?? sessionID
+
     if (isBashMode) {
       const command = prompt.startsWith('!') ? prompt.slice(1) : prompt
       addUserBashCommand(command)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
       void runAfterSend(
-        sendShell.mutateAsync({ sessionID, command }),
+        sendShell.mutateAsync({ sessionID: targetSessionID, command }),
         () => {
           clearDraftIfUnchanged(sessionID, submitted, { keepAttachments: true })
           if (promptRef.current !== submitted.prompt) return
           setPrompt('')
           setIsBashMode(false)
+          notifyDraftCreated(draftSession)
         },
       )
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
       return
     }
 
     
 
-    const commandPrompt = parseCommandPrompt(prompt)
+    const commandPrompt = isDraft ? null : parseCommandPrompt(prompt)
     if (commandPrompt) {
       const command = findCommand(commandPrompt.name)
       
       if (command) {
         recordCommand(command.name)
-        const parsed = parsePromptToInput(commandPrompt.args?.trim() || '', attachedFiles, agentNames, skillIds, imageAttachments)
-        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+        const parsed = parsePromptToInput(
+          composePromptWithPastedTexts(commandPrompt.args?.trim() || '', pastedTexts),
+          attachedFiles,
+          agentNames,
+          skillIds,
+          imageAttachments,
+        )
+        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
         void executeCommand(command, {
           text: parsed.text,
@@ -473,13 +579,13 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       }
     }
 
-    const parsed = parsePromptToInput(prompt, attachedFiles, agentNames, skillIds, imageAttachments)
-    const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments }
+    const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+    const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
-    if (isGoalArmed) {
+    if (isGoalArmed && !isDraft) {
       const goalStarted = await startArmedGoal(parsed)
       if (!goalStarted) return
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
       completeSubmittedDraft(submitted)
       return
     }
@@ -487,12 +593,13 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     pendingConfirmClearRef.current = {
       prompt: submitted.prompt,
       files: submitted.attachedFiles,
-      images: submitted.imageAttachments
+      images: submitted.imageAttachments,
+      pastedTexts: submitted.pastedTexts
     }
 
     void runAfterSend(
       sendPrompt.mutateAsync({
-        sessionID,
+        sessionID: targetSessionID,
         text: parsed.text,
         files: parsed.files,
         agents: parsed.agents,
@@ -503,6 +610,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       () => {
         pendingConfirmClearRef.current = null
         completeSubmittedDraft(submitted)
+        notifyDraftCreated(draftSession)
       },
       () => {
         pendingConfirmClearRef.current = null
@@ -511,7 +619,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     onScrollToBottom()
 
-    setStoredAgent(sessionID, currentMode)
+    setStoredAgent(targetSessionID, currentMode)
   }
 
   handleSubmitRef.current = handleSubmit
@@ -526,6 +634,30 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
   const handleStop = () => {
     void interruptTurn()
+  }
+
+  const clearDeliveryLongPress = useCallback(() => {
+    if (deliveryLongPressTimerRef.current) clearTimeout(deliveryLongPressTimerRef.current)
+    deliveryLongPressTimerRef.current = null
+  }, [])
+
+  useEffect(() => clearDeliveryLongPress, [clearDeliveryLongPress])
+
+  const startDeliveryLongPress = () => {
+    deliveryLongPressFiredRef.current = false
+    clearDeliveryLongPress()
+    deliveryLongPressTimerRef.current = setTimeout(() => {
+      deliveryLongPressFiredRef.current = true
+      setIsDeliveryMenuOpen(true)
+    }, DELIVERY_LONG_PRESS_MS)
+  }
+
+  const handleDeliverySend = () => {
+    if (deliveryLongPressFiredRef.current) {
+      deliveryLongPressFiredRef.current = false
+      return
+    }
+    void handleSubmit()
   }
 
   const focusPromptAt = useCallback((cursorPosition: number) => {
@@ -669,6 +801,10 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     })
   }
 
+  const removePastedText = (index: number) => {
+    setPastedTexts((previous) => previous.filter((_, currentIndex) => currentIndex !== index))
+  }
+
   const addFileAttachment = (file: File) => {
     if (ACCEPTED_FILE_TYPES.includes(file.type)) {
       addImageAttachment(file)
@@ -680,6 +816,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const handlePaste = async (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const clipboardData = event.clipboardData
     if (!clipboardData) return
+
+    const pastedPlainText = clipboardData.getData('text/plain')
+    const isCommandPrompt = !isDraft && parseCommandPrompt(prompt) !== null
+    if (isMobile && !isBashMode && !isCommandPrompt && shouldConvertPaste(pastedPlainText)) {
+      event.preventDefault()
+      setPastedTexts((previous) => [...previous, pastedPlainText])
+      return
+    }
 
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !('MSStream' in window)
     const isSecureContext = window.isSecureContext || (window.location.protocol === 'http:' && window.location.hostname === 'localhost')
@@ -777,6 +921,26 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       return
     }
 
+    if (isMobile && e.key === 'Backspace' && !showMentionSuggestions && !e.nativeEvent.isComposing && attachedFiles.size > 0) {
+      const target = e.currentTarget
+      if (target.selectionStart === target.selectionEnd) {
+        const deletion = deleteMentionTokenBefore(prompt, target.selectionStart, attachedFiles.keys())
+        const removedKey = deletion.removedKey
+        if (removedKey) {
+          e.preventDefault()
+          setPrompt(deletion.text)
+          setAttachedFiles((previous) => {
+            if (!previous.has(removedKey)) return previous
+            const next = new Map(previous)
+            next.delete(removedKey)
+            return next
+          })
+          focusPromptAt(deletion.caret)
+          return
+        }
+      }
+    }
+
     const suggestionStep = isMobile ? -1 : 1
 
     if (showMentionSuggestions && mentionSuggestions.length > 0) {
@@ -859,6 +1023,11 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value
     
+    if (isDraft && value.startsWith('!') && !isBashMode) {
+      showDraftHint()
+      return
+    }
+
     if (value === '!' && prompt === '') {
       setIsBashMode(true)
       setPrompt(value)
@@ -891,6 +1060,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     setAttachedFiles(new Map())
     revokeBlobUrls(imageAttachments)
     setImageAttachments([])
+    setPastedTexts([])
     closeSuggestions()
     setIsBashMode(false)
   }, [imageAttachments, closeSuggestions])
@@ -908,7 +1078,11 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     const commandMatch = value.slice(0, cursorPosition).match(COMMAND_TRIGGER_PATTERN)
     
-    if (commandMatch) {
+    if (commandMatch && isDraft) {
+      showDraftHint()
+      setShowSuggestions(false)
+      setSuggestionQuery('')
+    } else if (commandMatch) {
       setSuggestionQuery(commandMatch[2])
       setShowSuggestions(true)
       setSelectedCommandIndex(0)
@@ -965,6 +1139,10 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const isBashKeyEnabled = isBashMode || (prompt === '' && imageAttachments.length === 0)
 
   const handleKeybarKey = (key: KeybarKey) => {
+    if (isDraft && key !== 'mention') {
+      showDraftHint()
+      return
+    }
     if (key === 'bash') {
       if (isBashKeyEnabled) toggleBashMode()
       return
@@ -990,11 +1168,15 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const handlePromptFocus = () => {
     clearPromptBlurTimer()
     setIsPromptFocused(true)
+    onFocusChange?.(true)
   }
 
   const handlePromptBlur = () => {
     clearPromptBlurTimer()
-    promptBlurTimerRef.current = setTimeout(() => setIsPromptFocused(false), KEYBAR_HIDE_DELAY_MS)
+    promptBlurTimerRef.current = setTimeout(() => {
+      setIsPromptFocused(false)
+      onFocusChange?.(false)
+    }, KEYBAR_HIDE_DELAY_MS)
   }
 
   const { data: providersData } = useProviders(directory)
@@ -1007,6 +1189,23 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   )
 
   const { model, modelString, modelRef, favoriteModels, setModel, setActiveAgent, isModelReady } = useModelSelection(directory, modelSelectionSession)
+
+  const ensureDraftSession = useCallback(async (): Promise<SessionInfo | null> => {
+    if (!newSession) return null
+    if (!draftSessionRef.current) {
+      const creation = createDraftSession.mutateAsync({
+        directory: newSession.directory,
+        agent: currentMode,
+        model: modelString ?? undefined,
+      })
+      draftSessionRef.current = creation
+      void creation.catch(() => {
+        if (draftSessionRef.current === creation) draftSessionRef.current = null
+        draftHintShownRef.current = false
+      })
+    }
+    return draftSessionRef.current
+  }, [createDraftSession, currentMode, modelString, newSession])
 
   useEffect(() => {
     setActiveAgent({
@@ -1025,9 +1224,9 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     return info?.name || model.modelID || currentModel
   }, [currentModel, model, providersData])
-  const { setShowDialog, hasForSession: hasPermissionsForSession } = usePermissions()
+  const { setShowDialog, hasForSession: hasPermissionsForSession, current: currentPermission, respond: respondToPermission } = usePermissions()
   const hasPendingPermissionForSession = hasPermissionsForSession(sessionID)
-  const { hasVariants, cycleVariant } = useVariants(directory, modelSelectionSession)
+  const { hasVariants, availableVariants, currentVariant, setVariant, clearVariant, cycleVariant } = useVariants(directory, modelSelectionSession)
   const isCompacting = useSessionStatusForSession(sessionID).type === 'compact'
   const handleCompact = useCallback(() => commandActions.compact(''), [commandActions])
 
@@ -1111,36 +1310,40 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     ? 'bash'
     : isMentionListOpen
       ? 'mention'
-      : isCommandListOpen || isExactCommandPrompt(prompt)
+      : !isDraft && (isCommandListOpen || isExactCommandPrompt(prompt))
         ? 'command'
         : null
   const composerModeStyle = composerMode ? COMPOSER_MODE_STYLES[composerMode] : null
-  const isTakeoverOpen = isMobile && isSuggestionListOpen
   const showStopButton = isSessionActive
   const goalUnsupported = goalRead?.supported === false
   const hasOpenGoal = goalRead?.supported === true && isGoalOpen(goalRead.goal)
-  const goalButtonLabel = goalUnsupported
-    ? "This server's OpenCode has no goals"
-    : hasOpenGoal
-      ? 'A goal is already active for this session'
-      : isGoalArmed
-        ? 'Goal mode armed: the next message becomes the objective'
-        : 'Goal mode: the next message becomes the objective'
-  const isGoalModeDisabled = goalUnsupported || hasOpenGoal || isBashMode || goalCommand.isPending
+  const goalButtonLabel = isDraft
+    ? DRAFT_TRIGGER_HINT
+    : goalUnsupported
+      ? "This server's OpenCode has no goals"
+      : hasOpenGoal
+        ? 'A goal is already active for this session'
+        : isGoalArmed
+          ? 'Goal mode armed: the next message becomes the objective'
+          : 'Goal mode: the next message becomes the objective'
+  const isGoalModeDisabled = isDraft || goalUnsupported || hasOpenGoal || isBashMode || goalCommand.isPending
   const toggleGoalArmed = () => setIsGoalArmed((value) => !value)
 
   const sendVoiceTurn = useCallback(
     async (text: string, options: { busy: boolean }): Promise<void> => {
+      const draftSession = await ensureDraftSession()
+      const targetSessionID = draftSession?.id ?? sessionID
       await sendPrompt.mutateAsync({
-        sessionID,
+        sessionID: targetSessionID,
         text,
         model: modelRef ?? undefined,
         agent: currentMode,
         delivery: options.busy ? 'queue' : undefined,
       })
-      setStoredAgent(sessionID, currentMode)
+      setStoredAgent(targetSessionID, currentMode)
+      notifyDraftCreated(draftSession)
     },
-    [currentMode, modelRef, sendPrompt, sessionID, setStoredAgent],
+    [currentMode, ensureDraftSession, modelRef, notifyDraftCreated, sendPrompt, sessionID, setStoredAgent],
   )
 
   const handleVoiceEditInTextBox = useCallback((text: string) => {
@@ -1161,9 +1364,85 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     setShowDialog(true)
   }, [setShowDialog])
 
-  const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0
+  const applyDictationGesture = useCallback((event: DictationGestureEvent) => {
+    const result = dictationGesture(dictationGestureRef.current, event)
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    return result.action
+  }, [])
+
+  const insertDictatedText = useCallback((text: string) => {
+    const dictated = text.trim()
+    if (!dictated) return
+    const current = promptRef.current
+    const next = current.trim() ? `${current} ${dictated}` : dictated
+    setPrompt(next)
+    focusPromptAt(next.length)
+  }, [focusPromptAt])
+
+  const sendDictatedText = useCallback((text: string) => {
+    const dictated = text.trim()
+    if (!dictated) return
+    void sendVoiceTurn(dictated, { busy: isStreamingResponse }).catch(() => insertDictatedText(dictated))
+  }, [insertDictatedText, isStreamingResponse, sendVoiceTurn])
+
+  const completeDictation = useCallback((mode: 'send' | 'insert') => {
+    applyDictationGesture({ type: 'stop' })
+    void finishDictation().then((text) => {
+      if (mode === 'send') sendDictatedText(text)
+      else insertDictatedText(text)
+    }).catch(() => undefined)
+  }, [applyDictationGesture, finishDictation, insertDictatedText, sendDictatedText])
+
+  const cancelDictation = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handleDictationPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const action = applyDictationGesture({ type: 'press', x: event.clientX, y: event.clientY, at: Date.now() })
+    if (action === 'start') void startDictation()
+  }, [applyDictationGesture, startDictation])
+
+  const handleDictationPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const action = applyDictationGesture({ type: 'move', x: event.clientX, y: event.clientY })
+    if (action === 'cancel') abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handleDictationPointerUp = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const action = applyDictationGesture({ type: 'release', x: event.clientX, y: event.clientY, at: Date.now() })
+    if (action === 'send') completeDictation('send')
+    else if (action === 'cancel') abortDictation()
+  }, [applyDictationGesture, completeDictation, abortDictation])
+
+  const handleDictationPointerCancel = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const dictationLocked = isMobile && dictationPhase === 'locked'
+
+  const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0 || pastedTexts.length > 0
+  const hasComposerContent = hasPromptContent || attachedFiles.size > 0
+  const primaryAgents = useMemo(() => getPrimaryAgents(agents), [agents])
+  const composerAgent = primaryAgents.find((agent) => agent.id.toLowerCase() === currentMode.toLowerCase())
+    ?? agents.find((agent) => agent.id.toLowerCase() === currentMode.toLowerCase())
+  const composerAgentLabel = composerAgent ? capitalize(composerAgent.name) : currentMode
+  const composerAgentStyle = getAgentStyleVars(currentMode, composerAgent?.color)
+  const parsedModel = modelString ? parseOpenCodeModelRef(modelString) : undefined
+  const composerModelName = displayModelName || parsedModel?.id || modelString || 'Select model'
+  const composerModelRef = modelRef ? formatOpenCodeModelRef(modelRef) : undefined
+  const composerExpanded = isPromptFocused
+    || hasComposerContent
+    || hasPendingPermissionForSession
+    || isModelPickerOpen
+    || isAgentPickerOpen
+    || isDraft
   const showVoiceMic = sttAvailability.isEnabled && sttAvailability.isSupported && !hasPendingPermissionForSession
   const showMobileKeys = isMobile && isPromptFocused && !hasPendingPermissionForSession
+  const phoneRequestDock = isMobile && currentPermission?.sessionID === sessionID ? currentPermission : null
 
   const renderVoiceMic = () => (
     <button
@@ -1183,6 +1462,22 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     </button>
   )
 
+  const renderDictationMic = () => (
+    <button
+      type="button"
+      aria-label="Start dictation"
+      title="Hold to send, tap to lock"
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={handleDictationPointerDown}
+      onPointerMove={handleDictationPointerMove}
+      onPointerUp={handleDictationPointerUp}
+      onPointerCancel={handleDictationPointerCancel}
+      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30"
+    >
+      <Mic className="h-6 w-6" />
+    </button>
+  )
+
   const renderMobileKeys = () => (
     <div role="toolbar" aria-label="Insert" className="flex flex-nowrap items-center gap-1.5 min-w-0">
       {KEYBAR_KEYS.map((key) => {
@@ -1191,13 +1486,15 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
           : key.id === 'mention'
             ? showMentionSuggestions
             : isBashMode
-        const isDisabled = key.id === 'bash' ? !isBashKeyEnabled : isBashMode
+        const isDraftLocked = isDraft && key.id !== 'mention'
+        const isDisabled = isDraftLocked ? false : key.id === 'bash' ? !isBashKeyEnabled : isBashMode
         return (
           <button
             key={key.id}
             type="button"
             aria-pressed={isActive}
             aria-label={`${key.label} ${key.symbol}`}
+            title={isDraftLocked ? DRAFT_TRIGGER_HINT : undefined}
             disabled={isDisabled}
             onMouseDown={(e) => e.preventDefault()}
             onTouchStart={keybarTouch.onTouchStart}
@@ -1241,8 +1538,45 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       ? 'Background tasks running'
       : ''
 
+  const phoneSteering = isMobile && isStreamingResponse
+  const steerPressEnabled = phoneSteering && !hasPendingPermissionForSession
+  const showPhoneDelivery = steerPressEnabled && hasPromptContent
+  const showPhoneStop = showStopButton && !hasPromptContent
+  const submitActionLabel = hasPendingPermissionForSession ? 'View' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue' : 'Send'
+  const submitActionTitle = hasPendingPermissionForSession ? 'View pending permission' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue message' : 'Send'
+
+  const renderSuggestions = (placement: PromptSuggestionsPlacement) => (
+    <>
+      <PromptSuggestions
+        isOpen={showSuggestions}
+        items={commandSuggestions}
+        selectedIndex={selectedCommandIndex}
+        placement={placement}
+        onSelect={handleCommandSelect}
+        onSwipeRight={handleCommandSwipe}
+        onClose={() => {
+          setShowSuggestions(false)
+          setSuggestionQuery('')
+        }}
+      />
+
+      <PromptSuggestions
+        isOpen={showMentionSuggestions}
+        items={mentionSuggestions}
+        selectedIndex={selectedMentionIndex}
+        placement={placement}
+        onSelect={handleMentionSelect}
+        onClose={() => {
+          setShowMentionSuggestions(false)
+          setMentionQuery('')
+          setMentionRange(null)
+        }}
+      />
+    </>
+  )
+
 return (
-    <div className={`relative isolate rounded-t-xl md:rounded-xl p-2 pb-7 md:p-3 md:mb-3 w-full ${hasPendingPermissionForSession ? 'ring-1 ring-highlight/30' : composerModeStyle?.frame ?? ''} ${isTakeoverOpen ? 'z-[60]' : ''}`}>
+    <div className={`relative isolate rounded-t-xl md:rounded-xl p-2 pb-7 md:p-3 md:mb-3 w-full ${hasPendingPermissionForSession ? 'ring-1 ring-highlight/30' : composerModeStyle?.frame ?? ''}`}>
       <div role="status" aria-live="polite" className="sr-only">
         {sessionActivityAnnouncement}
       </div>
@@ -1258,6 +1592,7 @@ return (
         ref={voiceRef}
         sessionID={sessionID}
         serverId={serverId}
+        sessionExists={!isDraft}
         hasPendingApproval={hasPendingPermissionForSession}
         sendTurn={sendVoiceTurn}
         interrupt={interruptTurn}
@@ -1265,14 +1600,273 @@ return (
         onViewApproval={handleViewApproval}
         onActiveChange={handleVoiceActiveChange}
         voiceConversation={voiceConversation}
+        presentation={isMobile ? 'orb' : 'bar'}
       />
 
-      {!isVoiceActive && (
+      {(!isVoiceActive || isMobile) && (
+        isMobile ? (
+          <>
+          {pastedTexts.length > 0 && (
+            <PastedTextCards pastedTexts={pastedTexts} onRemove={removePastedText} />
+          )}
+          <div
+            data-testid="composer-input-row"
+            data-composer-state={composerExpanded ? 'expanded' : 'collapsed'}
+            className="relative w-full rounded-2xl border border-border bg-card p-2"
+          >
+            {phoneRequestDock && (
+              <div className="mb-2">
+                <ComposerRequestDock permission={phoneRequestDock} onRespond={respondToPermission} />
+              </div>
+            )}
+            {isModelPickerOpen && (
+              <div className="mb-2">
+                <ComposerModelPanel
+                  directory={directory}
+                  session={modelSelectionSession}
+                  active
+                  onSelect={() => {
+                    setIsModelPickerOpen(false)
+                    textareaRef.current?.focus()
+                  }}
+                  onBack={() => setIsModelPickerOpen(false)}
+                  availableVariants={availableVariants}
+                  currentVariant={currentVariant}
+                  onSelectVariant={(variant) => (variant === undefined ? clearVariant() : setVariant(variant))}
+                />
+              </div>
+            )}
+            {isSuggestionListOpen && !phoneRequestDock && (
+              <div className="mb-2">
+                {renderSuggestions('inline-up')}
+              </div>
+            )}
+            {dictationLocked && (
+              <DictationScopeBar
+                onCancel={cancelDictation}
+                onStop={() => completeDictation('insert')}
+                onSend={() => completeDictation('send')}
+              />
+            )}
+            <div
+              className={dictationLocked ? 'hidden' : 'grid items-center gap-2'}
+              style={{
+                gridTemplateAreas: composerExpanded
+                  ? '"input input input input" "plus agent model actions"'
+                  : '"plus input mic send"',
+                gridTemplateColumns: composerExpanded
+                  ? 'auto auto minmax(0,1fr) auto'
+                  : 'auto minmax(0,1fr) auto auto',
+              }}
+            >
+              <ComposerActivityBar sessionID={sessionID} />
+              <ComposerPlusMenu
+                goalArmed={isGoalArmed}
+                goalDisabled={isGoalModeDisabled}
+                showGoal={!goalUnsupported}
+                onToggleGoal={toggleGoalArmed}
+                onFiles={(files) => files.forEach(addFileAttachment)}
+                acceptedFileTypes={ACCEPTED_FILE_TYPES.join(',')}
+              />
+              <textarea
+                ref={textareaRef}
+                data-prompt-input
+                value={prompt}
+                onChange={handleInput}
+                onFocus={handlePromptFocus}
+                onBlur={handlePromptBlur}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={
+                  isBashMode
+                    ? "Enter bash command..."
+                    : "Send a message..."
+                }
+                style={{ gridArea: 'input' }}
+                className={`w-full min-w-0 min-h-11 max-h-36 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed [field-sizing:content] ${
+                  isBashMode
+                    ? 'border-warning/50 bg-warning/5 focus:bg-warning/10'
+                    : isDragging ? 'border-info/50 border-dashed bg-info/5' : ''
+                } ${phoneRequestDock ? 'hidden' : ''}`}
+                rows={1}
+              />
+              {composerExpanded && primaryAgents.length > 1 && (
+                <Popover open={isAgentPickerOpen} onOpenChange={setIsAgentPickerOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Change agent: ${composerAgentLabel}`}
+                      title={`Change agent: ${composerAgentLabel}`}
+                      style={{ gridArea: 'agent' }}
+                      className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: composerAgentStyle['--agent-color'] }}
+                      />
+                      <span className="truncate">{composerAgentLabel}</span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="start" collisionPadding={8} className="w-64 max-w-[calc(100vw-1rem)] p-1">
+                    <AgentPickerList
+                      agents={primaryAgents}
+                      currentAgent={currentMode}
+                      onSelect={(agentId) => {
+                        handleAgentChange(agentId)
+                        setIsAgentPickerOpen(false)
+                        textareaRef.current?.focus()
+                      }}
+                      mobile
+                    />
+                  </PopoverContent>
+                </Popover>
+              )}
+              {composerExpanded && (
+                <button
+                  type="button"
+                  aria-label={`Change model: ${composerModelName}`}
+                  title={composerModelRef ?? composerModelName}
+                  onClick={() => setIsModelPickerOpen((open) => !open)}
+                  style={{ gridArea: 'model' }}
+                  className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-medium text-foreground"
+                >
+                  <span className="truncate">{composerModelName}</span>
+                  {currentVariant ? (
+                    <span className="shrink-0 text-muted-foreground">· {currentVariant}</span>
+                  ) : null}
+                </button>
+              )}
+              <div
+                style={{ gridArea: 'actions' }}
+                className={composerExpanded ? 'flex items-center justify-self-end gap-2' : 'contents'}
+              >
+                {showVoiceMic && !isVoiceActive && !hasPromptContent && !showStopButton && (
+                  <div style={{ gridArea: 'mic' }} className="flex items-center">
+                    {renderDictationMic()}
+                  </div>
+                )}
+                {showPhoneDelivery && (
+                  <Popover open={isDeliveryMenuOpen} onOpenChange={setIsDeliveryMenuOpen}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Delivery options"
+                        title="Delivery options"
+                        style={{ gridArea: 'mic' }}
+                        className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent side="top" align="end" collisionPadding={8} className="w-48 p-1">
+                      <div role="menu" aria-label="Delivery" onKeyDown={handleMenuKeyDown}>
+                        <SessionMenuItem
+                          role="menuitem"
+                          onSelect={() => {
+                            setIsDeliveryMenuOpen(false)
+                            void handleSubmit('steer')
+                          }}
+                          className={rowClassName(true)}
+                        >
+                          Steer now
+                        </SessionMenuItem>
+                        <SessionMenuItem
+                          role="menuitem"
+                          onSelect={() => {
+                            setIsDeliveryMenuOpen(false)
+                            void handleSubmit('queue')
+                          }}
+                          className={rowClassName(true)}
+                        >
+                          Queue for later
+                        </SessionMenuItem>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+                {hasPromptContent && !phoneRequestDock && (
+                  <button
+                    data-submit-prompt
+                    onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : steerPressEnabled ? handleDeliverySend : () => handleSubmit()}
+                    onPointerDown={steerPressEnabled ? startDeliveryLongPress : undefined}
+                    onPointerUp={steerPressEnabled ? clearDeliveryLongPress : undefined}
+                    onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
+                    onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
+                    disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
+                    style={{ gridArea: 'send' }}
+                    className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
+                      hasPendingPermissionForSession
+                        ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
+                        : 'bg-primary hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed text-primary-foreground border-border/30'
+                    }`}
+                    title={submitActionTitle}
+                  >
+                    <span className="whitespace-nowrap">{submitActionLabel}</span>
+                  </button>
+                )}
+                {showPhoneStop && (
+                  <button
+                    onClick={handleStop}
+                    style={{ gridArea: 'mic' }}
+                    className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center p-1.5 px-5 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/40 ring-1 ring-destructive/20 hover:ring-destructive/30"
+                    title="Stop"
+                  >
+                    <SquareFill className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED_FILE_TYPES.join(',')}
+                className="hidden"
+                onChange={handleFileInputChange}
+              />
+            </div>
+
+            {imageAttachments.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2 px-2 py-2">
+                {imageAttachments.map((attachment) => (
+                  <div
+                    key={attachment.id}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted/80 border border-border text-xs text-muted-foreground"
+                  >
+                    <span className="max-w-[120px] truncate">{attachment.filename}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${attachment.filename}`}
+                      onClick={() => removeImageAttachment(attachment.id)}
+                      className="min-h-11 min-w-11 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {showMobileKeys && (
+            <div data-testid="composer-keys-row" className="mt-2 flex px-2">
+              {renderMobileKeys()}
+            </div>
+          )}
+          </>
+        ) : (
         <>
       <div data-testid="composer-input-row" className="relative flex items-end gap-1.5 md:gap-2">
         <ComposerActivityBar sessionID={sessionID} />
         <SessionConfigMenu
-          sessionID={sessionID}
+          sessionID={sessionLookupID ?? ''}
+          hasSession={!isDraft}
           directory={directory}
           currentAgent={currentMode}
           isBashMode={isBashMode}
@@ -1320,7 +1914,7 @@ return (
         {(hasPendingPermissionForSession || hasPromptContent) && (
           <button
             data-submit-prompt
-            onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : handleSubmit}
+            onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : () => handleSubmit()}
             disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
             className={`px-4 md:px-5 h-9 md:h-auto md:py-2 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
               hasPendingPermissionForSession
@@ -1386,37 +1980,10 @@ return (
         </div>
       )}
         </>
+        )
       )}
 
-      {!isVoiceActive && (
-        <>
-      <PromptSuggestions
-        isOpen={showSuggestions}
-        items={commandSuggestions}
-        selectedIndex={selectedCommandIndex}
-        takeover={isMobile}
-        onSelect={handleCommandSelect}
-        onSwipeRight={handleCommandSwipe}
-        onClose={() => {
-          setShowSuggestions(false)
-          setSuggestionQuery('')
-        }}
-      />
-
-      <PromptSuggestions
-        isOpen={showMentionSuggestions}
-        items={mentionSuggestions}
-        selectedIndex={selectedMentionIndex}
-        takeover={isMobile}
-        onSelect={handleMentionSelect}
-        onClose={() => {
-          setShowMentionSuggestions(false)
-          setMentionQuery('')
-          setMentionRange(null)
-        }}
-      />
-        </>
-      )}
+      {!isVoiceActive && !isMobile && renderSuggestions('overlay')}
     </div>
   )
 }))

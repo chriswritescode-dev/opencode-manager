@@ -1,12 +1,20 @@
 import { beforeAll, describe, it, expect } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation } from 'react-router-dom'
 import { GeneralSettings } from './GeneralSettings'
+import { readNewSessionDefault } from '@/components/session/newSessionDefault'
+import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { renderWithProviders } from '@/test/render'
 import { createSettingsServer } from '@/test/fixtures/settingsServer'
-import { installPointerCapture } from '@/test/browserFakes'
+import { installPointerCapture, installWindowSize } from '@/test/browserFakes'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 import type { VersionInfo } from '@/api/settings'
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <p data-testid="location">{pathname}</p>
+}
 
 const VERSION: VersionInfo = {
   currentVersion: 'v1.2.3',
@@ -27,9 +35,11 @@ const modelRoutes: FetchRoute[] = [
 interface RenderOptions {
   version?: Partial<VersionInfo>
   patch?: () => FetchRouteResult | Promise<FetchRouteResult>
+  width?: number
 }
 
 async function renderGeneral(options: RenderOptions = {}) {
+  installWindowSize(options.width ?? 1024)
   const settings = createSettingsServer(
     {
       theme: 'dark',
@@ -141,5 +151,57 @@ describe('GeneralSettings', () => {
     await user.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
 
     expect(await screen.findByText('Saving...')).toBeInTheDocument()
+  })
+
+  it('persists the new-session start preference on a phone viewport', async () => {
+    const user = userEvent.setup()
+    await renderGeneral({ width: 375 })
+
+    expect(screen.getByRole('radio', { name: 'Most recent project' })).toBeChecked()
+
+    await user.click(screen.getByRole('radio', { name: 'Default project' }))
+
+    expect(readNewSessionDefault()).toBe('default-directory')
+  })
+
+  it('hides the phone new-session start preference on desktop', async () => {
+    await renderGeneral()
+
+    expect(screen.queryByText('Choose which project the phone home opens with')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Most recent project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Default project' })).not.toBeInTheDocument()
+  })
+
+  it('links to all schedules on the local server', async () => {
+    const user = userEvent.setup()
+    const settings = createSettingsServer({})
+    renderWithProviders(
+      <>
+        <GeneralSettings />
+        <LocationProbe />
+      </>,
+      {
+        auth: false,
+        theme: false,
+        tts: false,
+        fetchRoutes: [
+          ...settings.routes,
+          { method: 'GET', path: '/api/health/version', respond: () => ({ json: VERSION }) },
+          ...modelRoutes,
+        ],
+      },
+    )
+    await screen.findByRole('heading', { name: 'General Preferences' })
+
+    await user.click(screen.getByRole('button', { name: /All schedules/ }))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/schedules')
+  })
+
+  it('hides the all schedules link on a linked server', async () => {
+    useSidebarServerStore.setState({ serverId: 'srv_remote' })
+    await renderGeneral()
+
+    expect(screen.queryByRole('button', { name: /All schedules/ })).not.toBeInTheDocument()
   })
 })

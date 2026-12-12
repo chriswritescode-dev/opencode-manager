@@ -26,6 +26,7 @@ import { RepoSkillsDialog } from '@/components/repo/RepoSkillsDialog'
 import { RemoteSourceControlPanel } from '@/components/source-control/RemoteSourceControlContent'
 import { TerminalPanel } from '@/components/terminal/TerminalPanel'
 import { ToolSidePanel } from '@/components/navigation/ToolSidePanel'
+import { DrawerTriggerButton } from '@/components/navigation/DrawerTriggerButton'
 
 function RemoteProjectContent({ serverId, directory }: { serverId: string; directory?: string }) {
   const navigate = useNavigate()
@@ -74,7 +75,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
 
   return (
     <div className="flex h-full max-h-full min-w-0">
-      <div className="flex h-full max-h-full min-w-0 flex-1 flex-col overflow-hidden bg-gradient-to-br from-background via-background to-background pb-[calc(env(safe-area-inset-bottom)+56px)] sm:pb-0">
+      <div className="flex h-full max-h-full min-w-0 flex-1 flex-col overflow-hidden bg-gradient-to-br from-background via-background to-background pb-safe sm:pb-0">
         <Header className="@container">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Header.BackButton to="/" />
@@ -91,6 +92,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
             ) : null}
           </div>
           <Header.Actions className="shrink-0 gap-1 pl-2 sm:gap-2">
+            <DrawerTriggerButton className="md:hidden" />
             {directory ? (
               <>
                 <RemoteSchedulesButton serverId={serverId} directory={directory} />

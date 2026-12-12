@@ -177,7 +177,7 @@ describe('SessionDetail command actions', () => {
     await waitFor(() => expect(capturedSearch.current).toContain('panel=sessions'))
   })
 
-  it('opens the mobile sessions sheet instead of the panel from the sessions command', async () => {
+  it('opens the mobile sessions drawer instead of the panel from the sessions command', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 480 })
     installMatchMedia(true)
     const { capturedSearch } = renderSessionPage({ session: baseSession() })
@@ -185,7 +185,7 @@ describe('SessionDetail command actions', () => {
 
     submitComposer('/sessions')
 
-    await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=sessions'))
+    await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=drawer'))
   })
 
   it('lists the full session history when forking', async () => {

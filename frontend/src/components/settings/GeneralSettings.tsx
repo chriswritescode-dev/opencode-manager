@@ -1,14 +1,20 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useMobile } from '@/hooks/useMobile'
 import { useSettings } from '@/hooks/useSettings'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
+import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { MANAGER_COLOR_THEME_ID, OPENCODE_THEMES, isColorThemeId } from '@opencode-manager/shared/themes'
-import { UserPreferencesSchema } from '@opencode-manager/shared/schemas'
+import { UserPreferencesSchema, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { readNewSessionDefault, writeNewSessionDefault, type NewSessionDefaultMode } from '@/components/session/newSessionDefault'
 
 const themePreferenceSchema = UserPreferencesSchema.pick({ theme: true })
 const fontSizePreferenceSchema = UserPreferencesSchema.pick({ fontSize: true })
-import { Loader2 } from 'lucide-react'
+import { ChevronRight, Loader2 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { RadioOptionGroup } from '@/components/ui/radio-option-group'
 import { SessionAutomationSettings } from './SessionAutomationSettings'
 import { WalkthroughSettings } from './WalkthroughSettings'
 import { ActivitySettings } from './ActivitySettings'
@@ -16,6 +22,20 @@ import { ActivitySettings } from './ActivitySettings'
 export function GeneralSettings() {
   const { preferences, isLoading, updateSettings, isUpdating } = useSettings()
   const { data: versionInfo, isLoading: isVersionLoading } = useVersionCheck()
+  const navigate = useNavigate()
+  const [serverId] = useSidebarServerSelection()
+  const [newSessionDefault, setNewSessionDefault] = useState<NewSessionDefaultMode>(readNewSessionDefault)
+  const isLocalServer = serverId === LOCAL_OPENCODE_SERVER_ID
+  const isMobile = useMobile()
+
+  const handleNewSessionDefault = (mode: NewSessionDefaultMode) => {
+    writeNewSessionDefault(mode)
+    setNewSessionDefault(mode)
+  }
+
+  const openAllSchedules = () => {
+    navigate('/schedules')
+  }
 
   if (isLoading) {
     return (
@@ -135,6 +155,28 @@ export function GeneralSettings() {
         </Select>
       </div>
 
+      {isMobile && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="min-w-0 space-y-0.5">
+            <Label>Start new sessions in</Label>
+            <p className="text-sm text-muted-foreground">
+              Choose which project the phone home opens with
+            </p>
+          </div>
+          <div className="shrink-0">
+            <RadioOptionGroup
+              name="new-session-default"
+              value={newSessionDefault}
+              onChange={handleNewSessionDefault}
+              options={[
+                { value: 'recent-project', label: 'Most recent project' },
+                { value: 'default-directory', label: 'Default project' },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="divide-y divide-border">
         <div className="flex items-start justify-between gap-4 py-3">
           <div className="min-w-0 space-y-0.5">
@@ -222,6 +264,22 @@ export function GeneralSettings() {
               />
             </div>
           </>
+        )}
+
+        {isLocalServer && (
+          <button
+            type="button"
+            onClick={openAllSchedules}
+            className="flex w-full items-center justify-between gap-4 py-3 text-left"
+          >
+            <span className="min-w-0 space-y-0.5">
+              <span className="block text-sm font-medium text-foreground">All schedules</span>
+              <span className="block text-sm text-muted-foreground">
+                Manage scheduled jobs across repositories
+              </span>
+            </span>
+            <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          </button>
         )}
       </div>
 

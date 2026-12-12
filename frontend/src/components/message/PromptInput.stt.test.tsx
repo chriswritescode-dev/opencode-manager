@@ -1,14 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { DEFAULT_STT_CONFIG, DEFAULT_TTS_CONFIG } from '@/api/types/settings'
 import type { UseVoiceConversationInput, VoiceConversationController } from '@/hooks/useVoiceConversation'
+import { useTTS } from '@/hooks/useTTS'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import type { VoiceConversationFactory } from './VoiceConversation'
+import { useDictation } from './useDictation'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
+import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { createVoiceConversationControllerMock } from '@/test/test-utils'
-import { promptTextarea, renderPromptInput } from '@/test/promptInput'
+import { promptTextarea, renderPromptInput, type PromptInputNavigateRef } from '@/test/promptInput'
+import { installAudio, installAudioRecorder, installObjectUrl, installPointerCapture, installSpeechRecognition } from '@/test/browserFakes'
+import { makeSettingsResponse, makeUserPreferences, makeSession } from '@/test/fixtures/api'
+import { renderHookWithProviders } from '@/test/render'
 import type { FetchRouteResult } from '@/test/fetchFake'
+
+const externalStt = {
+  ...DEFAULT_STT_CONFIG,
+  enabled: true,
+  provider: 'external' as const,
+  endpoint: 'https://api.openai.com',
+  apiKey: 'test-key',
+  model: 'whisper-1',
+}
 
 interface VoiceHarness {
   factory: VoiceConversationFactory
@@ -66,11 +82,19 @@ function promptInboxBody(sessionID: string) {
 
 describe('PromptInput voice conversation', () => {
   describe('microphone availability', () => {
-    it.each([true, false])('shows the microphone when speech-to-text is enabled (mobile: %s)', async (mobile) => {
+    it('shows the voice microphone on desktop when speech-to-text is enabled', async () => {
       const voice = voiceHarness()
-      await renderPromptInput({ mobile, voiceConversation: voice.factory })
+      await renderPromptInput({ voiceConversation: voice.factory })
 
       expect(screen.getByRole('button', { name: 'Start voice conversation' })).toBeInTheDocument()
+    })
+
+    it('shows the dictation microphone on phones instead of the voice conversation', async () => {
+      const voice = voiceHarness()
+      await renderPromptInput({ mobile: true, voiceConversation: voice.factory })
+
+      expect(screen.getByRole('button', { name: 'Start dictation' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Start voice conversation' })).toBeNull()
     })
 
     it('hides the microphone when speech-to-text is disabled', async () => {
@@ -108,6 +132,130 @@ describe('PromptInput voice conversation', () => {
 
     expect(voice.input().messages).toHaveLength(1)
     expect(voice.input().status).toBe('busy')
+  })
+
+  describe('voice requests from the drawer', () => {
+    it('starts voice mode once for every request', async () => {
+      const voice = voiceHarness()
+      const controller = createVoiceConversationControllerMock()
+      voice.setController(controller)
+      await renderPromptInput({ mobile: true, voiceConversation: voice.factory })
+
+      expect(controller.start).not.toHaveBeenCalled()
+
+      act(() => {
+        useVoiceRequestStore.getState().request()
+      })
+      expect(controller.start).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        useVoiceRequestStore.getState().request()
+      })
+      expect(controller.start).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the phone composer visible with its microphone hidden while voice runs', async () => {
+      const voice = voiceHarness()
+      const { rerenderWith } = await renderPromptInput({ mobile: true, voiceConversation: voice.factory })
+
+      voice.setController({
+        isActive: true,
+        phase: 'listening',
+        label: 'Listening',
+        hint: 'Speak what you want the agent to do',
+      })
+      await rerenderWith()
+
+      expect(promptTextarea()).toBeInTheDocument()
+      expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Start dictation' })).toBeNull()
+      expect(screen.queryByText('Speak what you want the agent to do')).toBeNull()
+
+      voice.setController({})
+      await rerenderWith()
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Start dictation' })).toBeInTheDocument()
+    })
+
+    it('hands voice mode to the session created by the first draft turn', async () => {
+      const onCreated = vi.fn()
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening' })
+      const { fetchFake } = await renderPromptInput({
+        sessionID: 'new-session:local',
+        mobile: true,
+        newSession: { directory: '/test', serverId: 'local', onCreated },
+        createSession: () => ({
+          json: { data: makeSession({ id: 'ses_new', location: { directory: '/test' } }) },
+        }),
+        voiceConversation: voice.factory,
+      })
+
+      await act(async () => {
+        await voice.input().sendTurn('hello there', { busy: false })
+      })
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' })))
+      expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(1)
+      expect(useVoiceRequestStore.getState().requested).toBe(true)
+    })
+
+    it('renders no orb while the sessions drawer URL state is open', async () => {
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening' })
+      const navigateRef: PromptInputNavigateRef = { current: null }
+      await renderPromptInput({
+        mobile: true,
+        route: '/repos/1/sessions/ses_1?mobileTab=drawer',
+        voiceConversation: voice.factory,
+        navigateRef,
+      })
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
+
+      expect(screen.getByTestId('floating-voice-orb')).toBeInTheDocument()
+    })
+
+    it('restores the orb position and expanded card after the drawer closes', async () => {
+      installPointerCapture()
+      const voice = voiceHarness()
+      voice.setController({ isActive: true, phase: 'listening', label: 'Listening', orbLabel: 'Send now' })
+      const navigateRef: PromptInputNavigateRef = { current: null }
+      await renderPromptInput({
+        mobile: true,
+        route: '/repos/1/sessions/ses_1',
+        voiceConversation: voice.factory,
+        navigateRef,
+      })
+
+      const orb = screen.getByTestId('floating-voice-orb')
+      fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+      fireEvent.pointerDown(orb, { clientX: 240, clientY: 640, pointerId: 1 })
+      fireEvent.pointerMove(orb, { clientX: 300, clientY: 560, pointerId: 1 })
+      fireEvent.pointerUp(orb, { clientX: 300, clientY: 560, pointerId: 1 })
+
+      const left = orb.style.left
+      const top = orb.style.top
+      expect(left).not.toBe('')
+      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1?mobileTab=drawer'))
+
+      expect(screen.queryByTestId('floating-voice-orb')).toBeNull()
+      expect(screen.queryByTestId('floating-voice-card')).toBeNull()
+
+      act(() => navigateRef.current?.('/repos/1/sessions/ses_1'))
+
+      const restored = screen.getByTestId('floating-voice-orb')
+      expect(restored.style.left).toBe(left)
+      expect(restored.style.top).toBe(top)
+      expect(screen.getByTestId('floating-voice-card')).toBeInTheDocument()
+      expect(voice.input().sessionID).toBe('test-session')
+    })
   })
 
   describe('while a conversation is active', () => {
@@ -222,6 +370,116 @@ describe('PromptInput voice conversation', () => {
       })
 
       await expect(voice.input().sendTurn('add a retry', { busy: false })).rejects.toThrow()
+    })
+  })
+})
+
+describe('PromptInput phone dictation', () => {
+  async function renderPhoneDictation() {
+    const recorder = installAudioRecorder()
+    const result = await renderPromptInput({ mobile: true, settings: { stt: externalStt } })
+    return { ...result, recorder }
+  }
+
+  function dictationMic() {
+    return screen.getByRole('button', { name: 'Start dictation' })
+  }
+
+  it('sends the transcript when the microphone is held and released', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation()
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 280))
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    await waitFor(() => expect(recorder.instances).toHaveLength(1))
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+      text: 'dictated words',
+    }))
+    expect(promptTextarea()).toHaveValue('')
+  })
+
+  it('locks on a tap and inserts the transcript without sending', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation()
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    expect(promptTextarea()).toHaveValue('')
+
+    await waitFor(() => expect(recorder.instances).toHaveLength(1))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop dictation and insert text' }))
+
+    await waitFor(() => expect(promptTextarea()).toHaveValue('dictated words'))
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+  })
+
+  it('cancels on a left swipe without inserting or sending', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation()
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 200, clientY: 200, pointerId: 1 })
+      fireEvent.pointerMove(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    await waitFor(() => expect(recorder.getUserMedia).toHaveBeenCalled())
+    expect(screen.queryByTestId('dictation-scope-bar')).toBeNull()
+    expect(promptTextarea()).toHaveValue('')
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+  })
+})
+
+describe('useDictation audio arbitration', () => {
+  it('stops read-aloud playback before dictation starts', async () => {
+    const audio = installAudio()
+    installAudioRecorder()
+    installObjectUrl()
+    installSpeechRecognition()
+    const settings = makeSettingsResponse({
+      preferences: makeUserPreferences({
+        stt: externalStt,
+        tts: {
+          ...DEFAULT_TTS_CONFIG,
+          enabled: true,
+          provider: 'external',
+          apiKey: 'test-key',
+          voice: 'alloy',
+          model: 'tts-1',
+        },
+      }),
+    })
+    const { result } = renderHookWithProviders(() => ({ dictation: useDictation(), tts: useTTS() }), {
+      tts: true,
+      fetchRoutes: [
+        { method: 'GET', path: '/api/settings', respond: () => ({ json: settings }) },
+        { method: 'POST', path: '/api/tts/synthesize', respond: () => ({ blob: new Blob(['audio']), headers: { 'Content-Type': 'audio/mpeg' } }) },
+      ],
+    })
+
+    await waitFor(() => expect(result.current.tts.isEnabled).toBe(true))
+    let speech: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      speech = result.current.tts.speak('read this aloud')
+    })
+    await waitFor(() => expect(result.current.tts.state).toBe('playing'))
+
+    await act(async () => {
+      await result.current.dictation.start()
+    })
+
+    expect(result.current.tts.state).toBe('idle')
+    expect(audio.pause).toHaveBeenCalled()
+    await act(async () => {
+      await speech
     })
   })
 })

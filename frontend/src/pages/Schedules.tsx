@@ -7,6 +7,7 @@ import { RepoSchedulesContent } from '@/components/schedules/RepoSchedulesConten
 import { Header } from '@/components/ui/header'
 import { Button } from '@/components/ui/button'
 import { getReturnToPath } from '@/lib/navigation'
+import { DrawerTriggerButton } from '@/components/navigation/DrawerTriggerButton'
 import { Loader2, Plus } from 'lucide-react'
 
 export function Schedules() {
@@ -49,6 +50,7 @@ export function Schedules() {
         </div>
         <div className="flex items-center gap-2">
           <Header.Actions>
+            <DrawerTriggerButton className="md:hidden" />
             <Button onClick={openNewJob} size="sm" className="hidden sm:flex">
               <Plus className="w-4 h-4 mr-2" />
               New Schedule

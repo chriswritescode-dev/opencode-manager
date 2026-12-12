@@ -1,7 +1,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createBrowserRouter, RouterProvider, Outlet, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
-import { useEffect, useRef, useCallback, type ReactNode } from 'react'
+import { createBrowserRouter, RouterProvider, Outlet, useNavigate, useParams, Navigate } from 'react-router-dom'
+import { useEffect, type ReactNode } from 'react'
 import { DEVICE_PAIRING_PATH, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { Toaster } from 'sonner'
 import { Repos } from './pages/Repos'
@@ -9,6 +9,7 @@ import { RepoDetail } from './pages/RepoDetail'
 import { LinkedServerRedirect } from './pages/LinkedServerRedirect'
 import { RemoteProject } from './pages/RemoteProject'
 import { SessionDetail } from './pages/SessionDetail'
+import { NewSessionDraft } from './components/session/NewSessionDraft'
 import { Schedules } from './pages/Schedules'
 import { GlobalSchedules } from './pages/GlobalSchedules'
 import { Login } from './pages/Login'
@@ -20,12 +21,12 @@ import { SettingsDialog } from './components/settings/SettingsDialog'
 import { VersionNotifier } from './components/VersionNotifier'
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
 import { MobileTabBar } from '@/components/navigation/MobileTabBar'
-import { MobileSheetHost } from '@/components/navigation/MobileSheetHost'
+import { MobileDrawerShell } from '@/components/navigation/MobileDrawerShell'
+import { CatchUpOverlay } from '@/components/navigation/CatchUpOverlay'
 import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
 import { NotFoundState } from '@/components/ui/not-found-state'
 import { DesktopSidebar } from '@/components/navigation/DesktopSidebar'
-import { useRightEdgeSwipe, useSwipeBack } from './hooks/useMobile'
-import { useMobileTabBar } from '@/hooks/useMobileTabBar'
+
 import { TTSProvider } from './contexts/TTSContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { useThemeMode } from './contexts/theme-context'
@@ -37,10 +38,8 @@ import { useEventContext } from '@/contexts/event-context'
 import { OpenCodeServerProvider } from '@/contexts/OpenCodeServerContext'
 import { RepoWorktreesProvider } from '@/contexts/RepoWorktreesContext'
 import { SwipeNavigationProvider } from '@/contexts/SwipeNavigationContext'
-import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
 import { SSHHostKeyDialog } from './components/ssh/SSHHostKeyDialog'
 import { loginLoader, setupLoader, registerLoader, protectedLoader } from './lib/auth-loaders'
-import { getSwipeBackTarget, isSessionDetailRoute } from '@/lib/navigation'
 import { onNotificationClick } from '@/lib/serviceWorker'
 import { applyPersistedQueryDefaults } from '@/lib/queryPersistence'
 import { useAuth } from '@/hooks/useAuth'
@@ -49,6 +48,7 @@ import { useOpenCodeServerActions } from '@/hooks/useOpenCodeServerActions'
 import { useGlobalShortcutActions } from '@/hooks/useGlobalShortcutActions'
 import { useSidebarServerRouteSync } from '@/hooks/useSidebarServerSelection'
 import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessionSync'
+import { useMobile } from '@/hooks/useMobile'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
 
@@ -127,6 +127,17 @@ function PushSubscriptionSessionSync() {
   return null
 }
 
+function PhoneCatchUpOverlay() {
+  const isMobile = useMobile()
+  if (!isMobile) return null
+  return <CatchUpOverlay />
+}
+
+export function HomeRoute() {
+  const isMobile = useMobile()
+  return isMobile ? <NewSessionDraft /> : <Repos />
+}
+
 function ServerScope({ children }: { children: ReactNode }) {
   const { serverId } = useParams<{ serverId: string }>()
 
@@ -155,63 +166,6 @@ function RootLayout() {
 
 export function AppShell() {
   const navigate = useNavigate()
-  const location = useLocation()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const { openSheet, open } = useMobileTabBar()
-
-  const swipeNav = useSwipeNavigation()
-
-  const getRouteSwipeBackTarget = useCallback(
-    () => swipeNav?.backTarget() ?? getSwipeBackTarget(location.pathname, location.search),
-    [swipeNav, location.pathname, location.search]
-  )
-
-  const canSwipeBack = useCallback(
-    () => !swipeNav?.isSuspended() && getRouteSwipeBackTarget() !== null,
-    [swipeNav, getRouteSwipeBackTarget]
-  )
-
-  const handleSwipeBack = useCallback(() => {
-    const target = getRouteSwipeBackTarget()
-    if (target) navigate(target)
-  }, [getRouteSwipeBackTarget, navigate])
-
-  const { bind: bindRouteSwipe } = useSwipeBack(
-    () => {},
-    {
-      enabled: true,
-      suspendsRouteSwipe: false,
-      canBack: canSwipeBack,
-      onBack: handleSwipeBack,
-    }
-  )
-
-  const canOpenMoreWithSwipe = () => {
-    return isSessionDetailRoute(location.pathname) && !openSheet
-  }
-
-  const { bind: bindMoreSwipe } = useRightEdgeSwipe(
-    () => open('more'),
-    {
-      enabled: canOpenMoreWithSwipe(),
-      edgeWidth: 32,
-      threshold: 60,
-    }
-  )
-
-  useEffect(() => {
-    const cleanup = bindRouteSwipe(rootRef.current)
-    return () => {
-      cleanup?.()
-    }
-  }, [bindRouteSwipe])
-
-  useEffect(() => {
-    const cleanup = bindMoreSwipe(rootRef.current)
-    return () => {
-      cleanup?.()
-    }
-  }, [bindMoreSwipe])
 
   useEffect(
     () =>
@@ -230,15 +184,17 @@ export function AppShell() {
           <PushSubscriptionSessionSync />
           <div className="flex h-dvh w-full min-w-0 flex-col">
             <PwaUpdatePrompt />
-            <div ref={rootRef} className="flex flex-1 min-h-0 w-full min-w-0">
+            <div className="flex flex-1 min-h-0 w-full min-w-0">
               <DesktopSidebar />
-              <main className="flex-1 min-w-0 min-h-0 flex flex-col">
-                <Outlet />
-              </main>
+              <MobileDrawerShell>
+                <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+                  <Outlet />
+                </main>
+              </MobileDrawerShell>
             </div>
           </div>
           <MobileTabBar />
-          <MobileSheetHost />
+          <PhoneCatchUpOverlay />
           <PermissionDialogWrapper />
           <SSHHostKeyDialogWrapper />
           <SettingsDialog />
@@ -280,6 +236,11 @@ const router = createBrowserRouter([
         children: [
           {
             path: '/',
+            element: <HomeRoute />,
+            loader: protectedLoader,
+          },
+          {
+            path: '/repos',
             element: <Repos />,
             loader: protectedLoader,
           },

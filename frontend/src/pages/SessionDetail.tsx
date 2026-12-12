@@ -5,7 +5,7 @@ import { repoQueryOptions } from "@/lib/repoQuery";
 import { MessageThread } from "@/components/message/MessageThread";
 import { PromptInput, type PromptInputHandle } from "@/components/message/PromptInput";
 import { FloatingTTSButton } from '@/components/message/FloatingTTSButton'
-import { X, CornerUpLeft, GitBranch, ArrowDown, Server } from "lucide-react";
+import { X, CornerUpLeft, GitBranch, ArrowDown, Server, Images } from "lucide-react";
 import { Header } from "@/components/ui/header";
 import { Badge } from "@/components/ui/badge";
 import { getServerProjectPath, getSessionListPath, getSessionPath } from '@/lib/navigation'
@@ -14,6 +14,7 @@ import { FetchError } from '@/api/fetchWrapper'
 import { FileBrowserSheet } from "@/components/file-browser/FileBrowserSheet";
 import { NotFoundState } from "@/components/ui/not-found-state";
 import { useSession, useInterruptSession, useUpdateSession, useCreateSession } from "@/hooks/useOpenCode";
+import { useSessionLifecycleActions } from "@/hooks/useSessionLifecycleActions";
 import { useSessionTranscript } from "@/hooks/useSessionTranscript";
 import { useAutoOpenWalkthrough } from "@/hooks/useAutoOpenWalkthrough";
 import { useRepoActivity } from "@/hooks/useRepoActivity";
@@ -27,7 +28,7 @@ import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useMobile } from "@/hooks/useMobile";
-import { useMobileTabBar } from "@/hooks/useMobileTabBar";
+import { useMobileDrawer } from "@/hooks/useMobileDrawer";
 import { useToolPanelLayout } from "@/hooks/useToolPanelLayout";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import { useTTS } from "@/hooks/useTTS";
@@ -35,6 +36,7 @@ import { getAssistantText, getLatestPlayableAssistantMessage, useAutoPlayLastRes
 import { useEffect, useRef, useCallback, useMemo } from "react";
 import { MessageSkeleton } from "@/components/message/MessageSkeleton";
 import { exportSession, downloadMarkdown } from "@/lib/exportSession";
+import { saveFile } from "@/lib/download";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { getMessagesContentVersion } from "./sessionContentVersion";
 import { useSpeakVisibleMessages } from "@/hooks/useSpeakVisibleMessages";
@@ -54,6 +56,7 @@ import { useSwipeNavigation } from "@/contexts/swipe-navigation-context";
 import { useOpenCodeServers, useOpenCodeServerStatuses } from "@/hooks/useOpenCodeServers";
 import { serverScopedKey } from "@/lib/serverScope";
 import { useSessionStatus } from "@/stores/sessionStatusStore";
+import { useSessionAttentionStore } from "@/stores/sessionAttentionStore";
 import type { PageCommandActions } from "@/lib/builtinCommands";
 import { useRedoMessage, useUndoMessage } from "@/hooks/useUndoMessage";
 import { usePermissions, useForms } from "@/contexts/event-context";
@@ -62,6 +65,7 @@ import type { FormInfo, SessionMessageInfo } from "@opencode-manager/shared/open
 import type { SkillFileInfo } from "@opencode-manager/shared";
 import { formatOpenCodeModelRef } from "@opencode-manager/shared/opencode";
 import { FormPrompt } from "@/components/session/FormPrompt";
+import { ComposerRequestDock } from "@/components/session/ComposerRequestDock";
 import { clearFormDraft } from "@/lib/formDrafts";
 import { MinimizedFormIndicator } from "@/components/session/MinimizedFormIndicator";
 import { PendingActionsGroup } from "@/components/notifications/PendingActionsGroup";
@@ -71,32 +75,34 @@ import { PreviewPanel } from "@/components/preview/PreviewPanel";
 import { SessionSendErrorBanner } from "@/components/session/SessionSendErrorBanner";
 import { ReconnectingBanner } from "@/components/session/ReconnectingBanner";
 import { SessionDetailsSheet } from "@/components/session/SessionDetailsSheet";
+import { SessionWorkspaceTools } from "@/components/session/details/SessionWorkspaceTools";
+import { SessionMediaSheet } from "@/components/session/media/SessionMediaSheet";
+import { applyRevertBoundary } from "@/lib/sessionRevert";
+import { MultiRunSheet } from "@/components/repo/MultiRunSheet";
+import { RemoteMultiRun } from "@/components/repo/RemoteMultiRunButton";
+import { RepoSecretsDialog } from "@/components/secrets/RepoSecretsDialog";
+import { ServerSchedulesDialog } from "@/components/schedules/ServerSchedulesDialog";
 import { BackgroundWorkBar } from "@/components/session/BackgroundWorkBar";
+import { ComposerPillRows } from "@/components/session/ComposerPillRows";
+import { TextToSpeechMiniBar } from "@/components/message/TextToSpeechMiniBar";
 import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
-import { SessionMoreButton } from "@/components/navigation/SessionMoreButton";
+import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
+import { MobileSessionHeader } from "@/components/session/MobileSessionHeader";
+import { SessionMoreMenu } from "@/components/session/SessionMoreMenu";
+import type { SessionActions } from "@/components/session/sessionActions";
 import { SideQuestionDialog } from "@/components/session/SideQuestionDialog";
 import { SessionMessagePickerDialog } from "@/components/session/SessionMessagePickerDialog";
 import { ChangesWalkthroughSheet, type WalkthroughSourceRequest } from "@/components/session/ChangesWalkthroughSheet";
 import { ToolSidePanel } from "@/components/navigation/ToolSidePanel";
-import type { WalkthroughSource } from "@opencode-manager/shared/schemas";
+import type { MultiRunTarget, WalkthroughSource } from "@opencode-manager/shared/schemas";
 import { useToolPanel } from "@/hooks/useToolPanel";
 
 const OLDER_HISTORY_SCROLL_THRESHOLD_PX = 200
 
 const PENDING_ACTION_SYNC_INTERVAL_MS = 30000
 const PROMPT_OVERLAY_CLEARANCE_PX = 16
-
-function applyRevertBoundary(
-  messages: SessionMessageInfo[],
-  revertMessageID: string | undefined,
-): SessionMessageInfo[] {
-  if (!revertMessageID) return messages
-  const revertIndex = messages.findIndex((message) => message.id === revertMessageID)
-  if (revertIndex < 0) return messages
-  return messages.slice(0, revertIndex)
-}
 
 async function fetchCompleteSessionHistory(sessionID: string, serverId?: string): Promise<SessionMessageInfo[]> {
   const pagesNewestFirst: SessionMessageInfo[][] = []
@@ -129,6 +135,10 @@ export function SessionDetail() {
   const swipeNav = useSwipeNavigation();
   const repoId = Number(id) || 0;
   const isAssistantSession = new URLSearchParams(location.search).get('assistant') === '1';
+  const multiRunTarget = useMemo<MultiRunTarget | undefined>(
+    () => (isRemoteServer || isAssistantSession || repoId <= 0 ? undefined : { kind: 'repo', repoId }),
+    [isRemoteServer, isAssistantSession, repoId],
+  );
   const { preferences, updateSettings } = useSettings();
   const { open: openSettings, openTab: openSettingsTab } = useSettingsDialog();
   const messageContainerRef = useRef<HTMLDivElement>(null);
@@ -144,6 +154,10 @@ export function SessionDetail() {
   const [previewOpen, setPreviewOpen] = useDialogParam('preview');
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions');
   const [walkthroughOpen, setWalkthroughOpen] = useDialogParam('walkthrough');
+  const [mediaOpen, setMediaOpen] = useDialogParam('media');
+  const [multiRunsOpen, setMultiRunsOpen] = useDialogParam('multiRuns');
+  const [secretsOpen, setSecretsOpen] = useDialogParam('secrets');
+  const [serverSchedulesOpen, setServerSchedulesOpen] = useDialogParam('serverSchedules');
   const [requestedWalkthroughSource, setRequestedWalkthroughSource] = useState<WalkthroughSourceRequest | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>();
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -157,7 +171,7 @@ export function SessionDetail() {
   const [forkPickerLoading, setForkPickerLoading] = useState(false);
 
   const isMobile = useMobile();
-  const { open: openMobileSheet } = useMobileTabBar();
+  const { openDrawer } = useMobileDrawer();
   const { docked, showRail } = useToolPanelLayout();
   const sidePanel = useToolPanel(showRail);
   const { activeTool: activePanelTool, toggleTool: togglePanelTool } = sidePanel;
@@ -202,14 +216,6 @@ export function SessionDetail() {
     ? getServerProjectPath(serverId, sessionDirectory)
     : '/';
 
-  useEffect(() => {
-    if (!isRemoteServer) return;
-    swipeNav?.setBackTarget(remoteProjectBackPath);
-    return () => {
-      swipeNav?.setBackTarget(null);
-    };
-  }, [isRemoteServer, remoteProjectBackPath, swipeNav]);
-
   const { data: repoSiblings } = useRepoSiblings(!isAssistantSession && !isRemoteServer && repo && !repo.isWorktree ? repoId : undefined);
 
   const { servers: linkedServers } = useOpenCodeServers({ enabled: isRemoteServer });
@@ -235,6 +241,18 @@ export function SessionDetail() {
     sessionId,
     sessionDirectory,
   );
+  const sessionLifecycle = useSessionLifecycleActions(session, serverId);
+
+  const parentSessionPath = session?.parentID
+    ? getSessionPath(repoId, session.parentID, { serverId })
+    : null;
+
+  useEffect(() => {
+    swipeNav?.setBackTarget(parentSessionPath);
+    return () => {
+      swipeNav?.setBackTarget(null);
+    };
+  }, [parentSessionPath, swipeNav]);
 
   useEffect(() => {
     const directory = session?.location.directory;
@@ -245,6 +263,12 @@ export function SessionDetail() {
         : { sessionId, directory }
     ));
   }, [sessionId, session?.location.directory]);
+
+  useEffect(() => {
+    if (!sessionId || !session) return;
+    if (document.visibilityState !== 'visible') return;
+    useSessionAttentionStore.getState().markViewed(serverId, sessionId, Date.now());
+  }, [serverId, sessionId, session?.time.updated, session]);
 
   const { isConnected, isReconnecting } = useSSE(sessionDirectory, sessionId);
   const { statusById } = useOpenCodeServerStatuses({ enabled: isRemoteServer });
@@ -339,7 +363,6 @@ export function SessionDetail() {
   const currentForm = sessionId ? getFormForSession(sessionId) : null;
   const minimizedForm = currentForm && currentForm.id === minimizedFormId ? currentForm : null;
   const isFormOpen = !!currentForm && !minimizedForm;
-  const isFormSheetOpen = isMobile && isFormOpen;
 
   useEffect(() => {
     if (!sessionId) return;
@@ -369,11 +392,11 @@ export function SessionDetail() {
 
   const handleShowSessionsDialog = useCallback(() => {
     if (isMobile) {
-      openMobileSheet('sessions');
+      openDrawer();
       return;
     }
     if (activePanelTool !== 'sessions') togglePanelTool('sessions');
-  }, [isMobile, openMobileSheet, activePanelTool, togglePanelTool]);
+  }, [isMobile, openDrawer, activePanelTool, togglePanelTool]);
   const handleShowMcpDialog = useCallback(() => setMcpDialogOpen(true), [setMcpDialogOpen]);
   const handleShowSkillsDialog = useCallback(() => setSkillsDialogOpen(true), [setSkillsDialogOpen]);
   const handleShowWalkthrough = useCallback((source?: WalkthroughSource) => {
@@ -640,6 +663,72 @@ export function SessionDetail() {
     }
   }, [buildSessionExport]);
 
+  const handleExportSessionJson = useCallback(async () => {
+    if (!session || !sessionId) {
+      showToast.error('No session data to export')
+      return
+    }
+    try {
+      const history = await fetchCompleteSessionHistory(sessionId, serverId)
+      const filename = `${session.id}.json`
+      const saved = await saveFile(
+        new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' }),
+        filename,
+      )
+      if (saved) showToast.success(`Exported to ${filename}`)
+    } catch {
+      showToast.error('Failed to export session')
+    }
+  }, [session, sessionId, serverId]);
+
+  const handleShareSession = useCallback(async () => {
+    const result = await buildSessionExport().catch(() => null)
+    if (!result) {
+      showToast.error('Failed to export session')
+      return
+    }
+    const file = new File([result.content], result.filename, { type: 'text/markdown' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] })
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          showToast.error('Failed to share session')
+        }
+      }
+      return
+    }
+    if (await downloadMarkdown(result.content, result.filename)) {
+      showToast.success(`Exported to ${result.filename}`)
+    }
+  }, [buildSessionExport]);
+
+  const sessionActions = useMemo<SessionActions>(() => ({
+    rename: () => setSessionDetailsOpen(true),
+    autoRename: () => handleRenameSession(''),
+    compact: () => {
+      void handleCompact()
+    },
+    fork: openForkPicker,
+    exportMarkdown: () => {
+      void handleExportSession()
+    },
+    exportJson: handleExportSessionJson,
+    share: handleShareSession,
+    openMedia: () => setMediaOpen(true),
+    openInfo: () => setSessionDetailsOpen(true),
+    lifecycle: sessionLifecycle,
+  }), [
+    sessionLifecycle,
+    handleRenameSession,
+    handleCompact,
+    openForkPicker,
+    handleExportSession,
+    handleExportSessionJson,
+    handleShareSession,
+    setMediaOpen,
+  ]);
+
   const handleAskSideQuestion = useCallback((question: string) => {
     setSideQuestion({ id: Date.now(), question });
   }, []);
@@ -727,7 +816,7 @@ export function SessionDetail() {
   }, []);
 
   const composerTrailingAction = ttsEnabled && !isMobile && !isVoiceConversationActive
-    ? !isFormSheetOpen && !hasPromptContent && !isSessionActive && latestPlayableAssistant
+    ? !hasPromptContent && !isSessionActive && latestPlayableAssistant
       ? (
         <FloatingTTSButton
           messageId={latestPlayableAssistant.messageId}
@@ -811,6 +900,7 @@ export function SessionDetail() {
     <div
       className="h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col"
     >
+      {!isMobile && (
       <div
         data-testid="session-header-region"
         className="flex-shrink-0 overflow-hidden bg-background max-h-72 sm:max-h-80"
@@ -875,15 +965,41 @@ export function SessionDetail() {
               )}
               <PendingActionsGroup showScheduleReports={!isRemoteServer} />
             </div>
-            <SessionMoreButton />
+            <DrawerTriggerButton className="md:hidden" />
           </Header.Actions>
         </Header>
         <ReconnectingBanner key={sessionId} connected={streamConnected} />
       </div>
+      )}
 
       <div className="flex flex-1 min-h-0">
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
-        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]" style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
+        {isMobile && sessionId && (
+          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30 pt-safe">
+            <MobileSessionHeader
+              sessionId={sessionId}
+              title={session?.title}
+              projectName={projectDisplayName}
+              isBusy={isSessionActive}
+              parentID={session?.parentID}
+              repoId={repoId}
+              serverId={serverId}
+              onOpenDetails={() => setSessionDetailsOpen(true)}
+              onBackToParent={handleParentSessionClick}
+              trailingAction={
+                <SessionMoreMenu
+                  actions={sessionActions}
+                  sessionID={sessionId}
+                  directory={sessionDirectory}
+                  revertMessageID={revertMessageID}
+                  isChild={Boolean(session?.parentID)}
+                  onDeleted={() => navigate('/')}
+                />
+              }
+            />
+          </div>
+        )}
+        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn("flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]", isMobile && "pt-[calc(var(--safe-area-top)_+_3.25rem)]")} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
           {isTranscriptLoading ? (
             <MessageSkeleton />
           ) : sessionDirectory ? (
@@ -908,7 +1024,7 @@ export function SessionDetail() {
             data-testid="prompt-overlay"
             className={cn(
               "@container/composer absolute left-0 right-0 flex justify-center",
-              isFormOpen ? "top-0 flex-col items-center justify-end pointer-events-none md:pt-3" : "border-t border-border/50 bg-background",
+              isFormOpen && !isMobile ? "top-0 flex-col items-center justify-end pointer-events-none md:pt-3" : "border-t border-border/50 bg-background",
             )}
             style={{ bottom: inputBottomOffset }}
           >
@@ -917,31 +1033,27 @@ export function SessionDetail() {
               className={cn(
                 "relative",
                 isFormOpen && "pointer-events-auto",
-                isFormSheetOpen
-                  ? "flex w-full flex-1 min-h-0 flex-col"
-                  : cn("w-full md:w-[94%] md:max-w-4xl", isFormOpen && "flex max-h-full min-h-0 flex-col"),
+                cn("w-full md:w-[94%] md:max-w-4xl", isFormOpen && !isMobile && "flex max-h-full min-h-0 flex-col"),
               )}
             >
-              {!isFormSheetOpen && (
-                <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
-                  {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
-                    <button
-                      onMouseDown={(e) => e.preventDefault()}
-                      onTouchEnd={(e) => {
-                        e.preventDefault()
-                        handleClearPrompt()
-                      }}
-                      onClick={handleClearPrompt}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/50 backdrop-blur-md transition-all duration-200 active:scale-95 hover:scale-105 ring-1 ring-destructive/20 hover:ring-destructive/40"
-                      aria-label="Clear"
-                    >
-                      <X className="w-5 h-5" />
-                      <span className="text-sm font-medium hidden sm:inline">Clear</span>
-                    </button>
-                  )}
-                </div>
-              )}
-              {showScrollButton && !isFormSheetOpen && (
+              <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
+                {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
+                  <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onTouchEnd={(e) => {
+                      e.preventDefault()
+                      handleClearPrompt()
+                    }}
+                    onClick={handleClearPrompt}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/50 backdrop-blur-md transition-all duration-200 active:scale-95 hover:scale-105 ring-1 ring-destructive/20 hover:ring-destructive/40"
+                    aria-label="Clear"
+                  >
+                    <X className="w-5 h-5" />
+                    <span className="text-sm font-medium hidden sm:inline">Clear</span>
+                  </button>
+                )}
+              </div>
+              {showScrollButton && !isMobile && (
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -955,11 +1067,12 @@ export function SessionDetail() {
               {minimizedForm && (
                 <MinimizedFormIndicator
                   form={minimizedForm}
+                  variant={isMobile ? 'slim' : 'bar'}
                   onRestore={handleRestoreForm}
                   onDismiss={handleDismissMinimizedForm}
                 />
               )}
-              {currentForm && !minimizedForm && (
+              {currentForm && !isMobile && !minimizedForm && (
                 <FormPrompt
                   key={currentForm.id}
                   form={currentForm}
@@ -969,17 +1082,46 @@ export function SessionDetail() {
                   onAskSideQuestion={() => handleAskSideQuestion('')}
                 />
               )}
-              <div className={cn(isFormOpen && "bg-background", isFormSheetOpen && "shrink-0 px-[3%]")}>
-                <div className={cn(!isFormSheetOpen && "px-[3%] md:px-0")}>
+              {currentForm && isMobile && (
+                <div hidden={Boolean(minimizedForm)}>
+                  <ComposerRequestDock
+                    key={currentForm.id}
+                    form={currentForm}
+                    onReply={replyToForm}
+                    onCancel={cancelForm}
+                    onMinimize={() => handleMinimizeForm(currentForm)}
+                    onAskSideQuestion={() => handleAskSideQuestion('')}
+                    suspended={Boolean(minimizedForm)}
+                  />
+                </div>
+              )}
+              <div className={cn(isFormOpen && "bg-background")}>
+                <div className="px-[3%] md:px-0">
                   <SessionSendErrorBanner sessionId={sessionId} isConnected={streamConnected} isReconnecting={streamReconnecting} />
                   <SessionGoalBar sessionID={sessionId} directory={resolvedDirectory} />
-                  <BackgroundWorkBar
-                    sessionID={sessionId}
-                    directory={sessionDirectory}
-                    messages={messages}
-                    isSessionActive={isSessionActive}
-                    onChildSessionClick={handleChildSessionClick}
-                  />
+                  {isMobile ? (
+                    <ComposerPillRows
+                      sessionID={sessionId}
+                      directory={sessionDirectory}
+                      messages={messages}
+                      isSessionActive={isSessionActive}
+                      pending={pendingPrompts}
+                      connected={streamConnected}
+                      showScrollButton={showScrollButton}
+                      onScrollToBottom={scrollToBottom}
+                      onChildSessionClick={handleChildSessionClick}
+                      multiRunTarget={multiRunTarget}
+                      ttsSlot={<TextToSpeechMiniBar />}
+                    />
+                  ) : (
+                    <BackgroundWorkBar
+                      sessionID={sessionId}
+                      directory={sessionDirectory}
+                      messages={messages}
+                      isSessionActive={isSessionActive}
+                      onChildSessionClick={handleChildSessionClick}
+                    />
+                  )}
                 </div>
                 <SessionTranscriptContext.Provider value={transcriptSnapshot}>
                   <PromptInput
@@ -1033,7 +1175,40 @@ export function SessionDetail() {
         branch={headerBranch}
         directory={sessionDirectory}
         onRename={renameSession}
+        sessionId={sessionId}
+        actions={sessionActions}
+        isChild={Boolean(session?.parentID)}
+        mediaSlot={
+          <button
+            type="button"
+            onClick={() => {
+              setSessionDetailsOpen(false);
+              setMediaOpen(true);
+            }}
+            className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Images aria-hidden="true" className="size-4" />
+            <span className="flex flex-col">
+              <span>Media</span>
+              <span className="text-xs text-muted-foreground">Files and Links</span>
+            </span>
+          </button>
+        }
+        toolsSlot={<SessionWorkspaceTools onClose={() => setSessionDetailsOpen(false)} />}
+        onOpenModelPicker={handleOpenModelDialog}
+        onDeleted={() => navigate('/')}
       />
+
+      {isMobile && sessionId && mediaOpen && (
+        <SessionMediaSheet
+          open
+          onClose={() => setMediaOpen(false)}
+          sessionId={sessionId}
+          directory={sessionDirectory ?? ''}
+          revertMessageID={revertMessageID}
+          onOpenPath={isRemoteServer ? undefined : handleFileClick}
+        />
+      )}
 
       {sideQuestion && sessionId && (
         <SideQuestionDialog
@@ -1149,6 +1324,38 @@ export function SessionDetail() {
           onOpenChange={setResetPermissionsOpen}
           repoId={repoId}
         />
+      )}
+
+      {isMobile && (
+        <>
+          {isRemoteServer
+            ? sessionDirectory && (
+              <RemoteMultiRun
+                serverId={serverId}
+                directory={sessionDirectory}
+                open={multiRunsOpen}
+                onOpenChange={setMultiRunsOpen}
+              />
+            )
+            : (
+              <MultiRunSheet
+                target={{ kind: 'repo', repoId }}
+                directory={sessionDirectory}
+                open={multiRunsOpen}
+                onOpenChange={setMultiRunsOpen}
+              />
+            )}
+          {!isRemoteServer && (
+            <RepoSecretsDialog open={secretsOpen} onOpenChange={setSecretsOpen} repoId={repoId} />
+          )}
+          {isRemoteServer && sessionDirectory && (
+            <ServerSchedulesDialog
+              open={serverSchedulesOpen}
+              onOpenChange={setServerSchedulesOpen}
+              target={{ serverId, directory: sessionDirectory }}
+            />
+          )}
+        </>
       )}
     </div>
   );

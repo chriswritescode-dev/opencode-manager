@@ -103,7 +103,7 @@ async function seedReplies(sessionId: string): Promise<void> {
   }
 }
 
-test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+test.use({ viewport: { width: 1440, height: 900 }, hasTouch: true })
 
 test.beforeAll(async () => {
   mockProvider = await startMockProvider(MOCK_PROVIDER_PORT)

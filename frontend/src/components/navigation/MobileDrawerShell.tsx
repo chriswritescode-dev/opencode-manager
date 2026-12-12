@@ -1,0 +1,184 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { cn } from '@/lib/utils'
+import { useMobile } from '@/hooks/useMobile'
+import { useMobileDrawer } from '@/hooks/useMobileDrawer'
+import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
+import { hasOpenOverlay } from '@/lib/overlayFocus'
+import {
+  drawerGestureReducer,
+  drawerWidth,
+  initialDrawerGesture,
+  type DrawerGestureEvent,
+} from './drawerGesture'
+import { MobileSessionDrawer } from './MobileSessionDrawer'
+
+function isInsideIgnoredRegion(target: Element): boolean {
+  return target.closest('[data-drawer-gesture="ignore"]') !== null
+}
+
+function hasScrolledHorizontalAncestor(target: Element, boundary: Element | null): boolean {
+  let node: Element | null = target
+  while (node && node !== boundary) {
+    if (node.scrollWidth > node.clientWidth) {
+      const style = window.getComputedStyle(node)
+      if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && node.scrollLeft > 0) return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
+
+function hasActiveSelection(): boolean {
+  if (!('window' in globalThis)) return false
+  const selection = window.getSelection()
+  return selection !== null && !selection.isCollapsed
+}
+
+function getDrawerWidth(): number {
+  return drawerWidth(window.innerWidth)
+}
+
+interface MobileDrawerShellBodyProps {
+  children: ReactNode
+}
+
+function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
+  const navigate = useNavigate()
+  const swipeNav = useSwipeNavigation()
+  const { isDrawerOpen, openDrawer, close } = useMobileDrawer()
+  const cardRef = useRef<HTMLDivElement>(null)
+  const gestureRef = useRef(initialDrawerGesture)
+  const draggingRef = useRef(false)
+  const suppressScrimClickRef = useRef(false)
+  const [gesture, setGesture] = useState(initialDrawerGesture)
+
+  const send = (event: DrawerGestureEvent) => {
+    const next = drawerGestureReducer(gestureRef.current, event)
+    gestureRef.current = next
+    setGesture(next)
+    return next
+  }
+
+  useEffect(() => {
+    if (!isDrawerOpen) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      close()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isDrawerOpen, close])
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    suppressScrimClickRef.current = false
+    draggingRef.current = false
+
+    if (event.button !== 0) return
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (!isDrawerOpen && hasOpenOverlay()) return
+    if (swipeNav?.isSuspended()) return
+    if (isInsideIgnoredRegion(target)) return
+    if (hasScrolledHorizontalAncestor(target, cardRef.current)) return
+    if (hasActiveSelection()) return
+
+    send({
+      type: 'start',
+      x: event.clientX,
+      y: event.clientY,
+      t: event.timeStamp,
+      open: isDrawerOpen,
+      width: getDrawerWidth(),
+    })
+  }
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const next = send({ type: 'move', x: event.clientX, y: event.clientY, t: event.timeStamp })
+    if (next.axis !== 'horizontal' || next.phase !== 'tracking') return
+    draggingRef.current = true
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+  }
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const next = send({ type: 'end', t: event.timeStamp })
+    if (draggingRef.current) {
+      suppressScrimClickRef.current = true
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
+    }
+    draggingRef.current = false
+
+    if (next.intent === 'open') {
+      const backTarget = swipeNav?.backTarget()
+      if (backTarget) navigate(backTarget)
+      else openDrawer()
+    } else if (next.intent === 'close') {
+      close()
+    }
+  }
+
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    send({ type: 'cancel' })
+    draggingRef.current = false
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+  }
+
+  const handleScrimClick = () => {
+    if (suppressScrimClickRef.current) {
+      suppressScrimClickRef.current = false
+      return
+    }
+    close()
+  }
+
+  const isTracking = gesture.phase === 'tracking'
+  const width = isTracking ? gesture.width : getDrawerWidth()
+  const offset = isTracking ? gesture.offset : isDrawerOpen ? width : 0
+  const progress = width > 0 ? Math.min(offset / width, 1) : 0
+
+  return (
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+    >
+      <MobileSessionDrawer isOpen={isDrawerOpen} progress={progress} onClose={close} />
+      <div
+        ref={cardRef}
+        data-drawer-card=""
+        inert={isDrawerOpen}
+        className={cn(
+          'relative z-10 flex h-full w-full min-w-0 flex-col touch-pan-y bg-background',
+          offset > 0 && 'overflow-hidden rounded-2xl',
+        )}
+        style={{
+          transform: `translateX(${offset}px)`,
+          transition: isTracking ? undefined : 'transform 200ms ease-out',
+        }}
+      >
+        {children}
+      </div>
+      {offset > 0 && (
+        <div
+          data-drawer-scrim=""
+          aria-hidden="true"
+          onClick={handleScrimClick}
+          className="absolute inset-y-0 right-0 z-30 touch-pan-y bg-black/40"
+          style={{ left: offset, transition: isTracking ? undefined : 'left 200ms ease-out' }}
+        />
+      )}
+    </div>
+  )
+}
+
+export function MobileDrawerShell({ children }: { children: ReactNode }) {
+  const isMobile = useMobile()
+
+  if (!isMobile) return <>{children}</>
+
+  return <MobileDrawerShellBody>{children}</MobileDrawerShellBody>
+}

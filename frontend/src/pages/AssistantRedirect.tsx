@@ -18,6 +18,7 @@ import { PreviewPanel } from "@/components/preview/PreviewPanel"
 import { ResetPermissionsDialog } from "@/components/repo/ResetPermissionsDialog"
 import { PendingActionsGroup } from "@/components/notifications/PendingActionsGroup"
 import { ToolSidePanel } from "@/components/navigation/ToolSidePanel"
+import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton"
 import { useToolPanelLayout } from "@/hooks/useToolPanelLayout"
 import { useToolPanel } from "@/hooks/useToolPanel"
 import { Plus } from "lucide-react"
@@ -54,11 +55,12 @@ export function AssistantRedirect() {
 
   return (
     <div className="flex h-full max-h-full min-w-0">
-    <div className="flex-1 min-w-0 h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col pb-[calc(env(safe-area-inset-bottom)+56px)] sm:pb-0">
+    <div className="flex-1 min-w-0 h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col pb-safe sm:pb-0">
       <Header>
         <Header.BackButton to="/" />
         <Header.Title>Assistant</Header.Title>
         <Header.Actions>
+          <DrawerTriggerButton className="md:hidden" />
           <div className="flex items-center gap-1">
             <PendingActionsGroup />
           </div>

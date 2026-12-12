@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { promptTextarea, renderPromptInput } from '@/test/promptInput'
+import { makeSession } from '@/test/fixtures/api'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
 const commandFixtures = [
@@ -14,6 +15,17 @@ async function attachImage(container: HTMLElement) {
   if (!(fileInput instanceof HTMLInputElement)) throw new Error('file input is missing')
   fireEvent.change(fileInput, { target: { files: [new File(['img'], 'pic.png', { type: 'image/png' })] } })
   await screen.findByText('pic.png')
+}
+
+function dispatchLongPaste(text: string): Event {
+  const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(pasteEvent, 'clipboardData', {
+    value: { getData: (type: string) => (type === 'text/plain' ? text : ''), items: [] },
+  })
+  act(() => {
+    promptTextarea().dispatchEvent(pasteEvent)
+  })
+  return pasteEvent
 }
 
 function deferredRoute() {
@@ -162,5 +174,157 @@ describe('PromptInput per-session composer draft', () => {
     await attachImage(container)
 
     expect(screen.getByRole('button', { name: 'Remove pic.png' })).toBeInTheDocument()
+  })
+
+  it('turns a long phone paste into a card and sends it after the prompt', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true })
+    const longText = Array.from({ length: 13 }, (_, index) => `line ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: 'Summarize this' } })
+    dispatchLongPaste(longText)
+
+    expect(await screen.findByText('line 1')).toBeInTheDocument()
+    expect(screen.getByText('13 lines')).toBeInTheDocument()
+    expect(promptTextarea()).toHaveValue('Summarize this')
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/prompt')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/prompt')?.body).toMatchObject({
+      text: `Summarize this\n\n${longText}`,
+    })
+  })
+
+  it('keeps a long phone paste in the textarea in bash mode and sends it as the shell command', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true })
+    const longText = Array.from({ length: 13 }, (_, index) => `echo line ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(screen.getByPlaceholderText('Enter bash command...')).toBeInTheDocument()
+
+    const pasteEvent = dispatchLongPaste(longText)
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    fireEvent.change(promptTextarea(), { target: { value: `!${longText}` } })
+
+    expect(promptTextarea()).toHaveValue(`!${longText}`)
+    expect(screen.queryByRole('button', { name: 'View pasted text 1' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/shell')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/shell')?.body).toMatchObject({
+      command: longText,
+    })
+  })
+
+  it('keeps a long phone paste in the textarea for a slash command', async () => {
+    const { fetchFake } = await renderPromptInput({ sessionID: 'session-a', mobile: true, commands: commandFixtures })
+    const longText = Array.from({ length: 13 }, (_, index) => `argument ${index + 1}`).join('\n')
+
+    fireEvent.change(promptTextarea(), { target: { value: '/alpha ' } })
+
+    const pasteEvent = dispatchLongPaste(longText)
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    fireEvent.change(promptTextarea(), { target: { value: `/alpha ${longText}` } })
+
+    expect(screen.queryByRole('button', { name: 'View pasted text 1' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/command')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/session-a/command')?.body).toMatchObject({
+      name: 'alpha',
+      text: longText,
+    })
+  })
+})
+
+describe('PromptInput new-session draft', () => {
+  const draftSessionID = 'new-session:local'
+  const draftSession = { directory: '/test', serverId: 'local', onCreated: () => {} }
+
+  it('does not create a session before the first send', async () => {
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: draftSession,
+    })
+
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
+  })
+
+  it('creates the session once for two rapid submits and sends both to it', async () => {
+    const onCreated = vi.fn()
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: { ...draftSession, onCreated },
+      createSession: () => ({
+        json: { data: makeSession({ id: 'ses_new', location: { directory: '/test' } }) },
+      }),
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
+    const send = screen.getByTitle('Send')
+    fireEvent.click(send)
+    fireEvent.click(send)
+
+    await waitFor(() =>
+      expect(fetchFake.findRequests('POST', '/api/opencode/api/session/ses_new/prompt')).toHaveLength(2),
+    )
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(1)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' }))
+  })
+
+  it('starts expanded and keeps command and shell triggers unavailable', async () => {
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      mobile: true,
+      newSession: draftSession,
+      commands: commandFixtures,
+    })
+
+    expect(screen.getByTestId('composer-keys-row')).toBeInTheDocument()
+
+    fireEvent.change(promptTextarea(), { target: { value: '/al', selectionStart: 3 } })
+
+    await screen.findByText('Available after the first message')
+    expect(screen.queryByTestId('prompt-suggestions')).not.toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
+
+    fireEvent.change(promptTextarea(), { target: { value: '' } })
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(promptTextarea()).not.toHaveValue('!')
+  })
+
+  it('reports composer focus changes', async () => {
+    const onFocusChange = vi.fn()
+    await renderPromptInput({
+      sessionID: draftSessionID,
+      newSession: draftSession,
+      onFocusChange,
+    })
+
+    fireEvent.focus(promptTextarea())
+    expect(onFocusChange).toHaveBeenLastCalledWith(true)
+
+    fireEvent.blur(promptTextarea())
+    await waitFor(() => expect(onFocusChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('shows an externally enqueued attachment once and clears the queue', async () => {
+    await renderPromptInput({ sessionID: 'session-a' })
+
+    act(() => {
+      useComposerDraftStore.getState().enqueueAttachment('session-a', {
+        id: 'annotated-1',
+        filename: 'annotated-image.png',
+        mime: 'image/png',
+        dataUrl: 'data:image/png;base64,AAAA',
+      })
+    })
+
+    expect(await screen.findByText('annotated-image.png')).toBeInTheDocument()
+    expect(screen.getAllByText('annotated-image.png')).toHaveLength(1)
+    expect(useComposerDraftStore.getState().incoming['session-a']).toBeUndefined()
   })
 })

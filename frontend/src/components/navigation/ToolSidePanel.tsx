@@ -23,7 +23,7 @@ import { RepoSecretsContent } from '@/components/secrets/RepoSecretsDialog'
 import { RepoSchedulesContent } from '@/components/schedules/RepoSchedulesContent'
 import type { SkillFileInfo } from '@opencode-manager/shared'
 import type { ModelRef } from '@opencode-manager/shared/opencode'
-import { buildToolItems, toolKeyOf, type MoreDrawerItem } from '@/components/navigation/moreDrawerItems'
+import { buildToolItems, toolKeyOf, type NavItem } from '@/components/navigation/moreDrawerItems'
 import { isPanelTool, type ToolPanelState, type PanelTool } from '@/hooks/useToolPanel'
 import { useOpenNavItem } from '@/hooks/useOpenNavItem'
 import { ActivityCountPill } from '@/components/activity/ActivityCountPill'
@@ -215,7 +215,7 @@ interface ToolSidePanelProps {
 }
 
 interface RailButtonProps {
-  item: MoreDrawerItem
+  item: NavItem
   active: boolean
   onClick: () => void
   indicator?: ReactNode
@@ -307,11 +307,12 @@ export function ToolSidePanel({
     }
   }, [activeTool])
 
-  const panelTools: Array<{ item: MoreDrawerItem; tool: PanelTool }> = []
-  const actionItems: MoreDrawerItem[] = []
+  const panelTools: Array<{ item: NavItem; tool: PanelTool }> = []
+  const actionItems: NavItem[] = []
   const terminalWorkspaceTarget: TerminalTarget | undefined =
     terminalTarget ?? (repoId === undefined ? undefined : { kind: 'repo', repoId })
   for (const item of buildToolItems(location.pathname)) {
+    if (item.surface === 'mobile') continue
     if (isRemoteRoute && !REMOTE_TOOL_KEYS.has(item.key)) continue
     const tool = toolKeyOf(item)
     if (isPanelTool(tool)) panelTools.push({ item, tool })

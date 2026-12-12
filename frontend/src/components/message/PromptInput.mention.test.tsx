@@ -120,4 +120,30 @@ describe('PromptInput agent mention submission', () => {
     expect(labels[0]).toContain('explore')
     expect(labels[1]).toContain('general')
   })
+
+  it('removes a whole file mention on Backspace at its end and drops the attachment', async () => {
+    const { fetchFake } = await renderPromptInput({ mobile: true, files: ['src/file.ts'] })
+
+    fireEvent.change(promptTextarea(), { target: { value: '@f', selectionStart: 2 } })
+    const list = await screen.findByTestId('prompt-suggestions', undefined, { timeout: 2000 })
+    const fileRow = Array.from(list.querySelectorAll('button')).find((button) => button.textContent?.includes('file.ts'))
+    if (!fileRow) throw new Error('file suggestion is missing')
+    fireEvent.click(fileRow)
+
+    await waitFor(() => expect(promptTextarea()).toHaveValue('@file.ts '))
+
+    promptTextarea().setSelectionRange(8, 8)
+    fireEvent.keyDown(promptTextarea(), { key: 'Backspace' })
+
+    await waitFor(() => expect(promptTextarea()).toHaveValue(' '))
+
+    fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+      text: 'hello',
+      files: [],
+    })
+  })
 })

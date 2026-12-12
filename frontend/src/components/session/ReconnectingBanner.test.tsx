@@ -99,4 +99,17 @@ describe('ReconnectingBanner', () => {
 
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('renders the reconnect message as a pill in the composer variant', () => {
+    vi.useFakeTimers()
+    render(<ReconnectingBanner connected={false} variant="pill" />)
+
+    act(() => {
+      vi.advanceTimersByTime(GRACE_PERIOD_MS)
+    })
+
+    const pill = screen.getByRole('status')
+    expect(pill).toHaveTextContent('Not connected — live updates unavailable')
+    expect(pill).toHaveClass('rounded-full')
+  })
 })

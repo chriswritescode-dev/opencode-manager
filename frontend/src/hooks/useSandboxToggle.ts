@@ -27,5 +27,5 @@ export function useSandboxToggle(sessionID: string, options: { enabled?: boolean
     setSandbox.mutate({ sandboxed: !isSandboxed })
   }
 
-  return { isSandboxed, available, disabled, label, toggle, lockedReason, resources, effectiveResources }
+  return { isSandboxed, available, disabled, label, toggle, lockedReason, resources, effectiveResources, loaded }
 }

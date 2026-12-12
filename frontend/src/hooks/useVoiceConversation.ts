@@ -37,6 +37,7 @@ import { useVoiceConversationStore } from '@/stores/voiceConversationStore'
 export interface UseVoiceConversationInput {
   sessionID: string
   serverId?: string
+  sessionExists?: boolean
   messages: SessionMessageInfo[]
   pending: SessionInboxInfo[]
   status: VoiceSessionStatus
@@ -74,6 +75,7 @@ export interface VoiceConversationController {
 interface VoiceConversationLatest {
   sessionID: string
   serverId?: string
+  sessionExists: boolean
   messages: SessionMessageInfo[]
   status: VoiceSessionStatus
   sendTurn: (text: string, options: { busy: boolean }) => Promise<void>
@@ -223,6 +225,7 @@ export function useVoiceConversation(
   const {
     sessionID,
     serverId,
+    sessionExists = true,
     messages,
     pending,
     status,
@@ -254,6 +257,7 @@ export function useVoiceConversation(
   const previousPhaseRef = useRef<VoicePhase>('off')
   const previousSttErrorRef = useRef(false)
   const activeSessionIDRef = useRef<string | null>(null)
+  const activeSessionExistsRef = useRef(false)
   const endTurnInFlightRef = useRef(false)
   const turnGenerationRef = useRef(0)
   const instructionPutRef = useRef<Promise<void> | null>(null)
@@ -281,6 +285,7 @@ export function useVoiceConversation(
   const latestRef = useRef<VoiceConversationLatest>({
     sessionID,
     serverId,
+    sessionExists,
     messages,
     status,
     sendTurn,
@@ -313,6 +318,7 @@ export function useVoiceConversation(
     latestRef.current = {
       sessionID,
       serverId,
+      sessionExists,
       messages,
       status,
       sendTurn,
@@ -736,18 +742,21 @@ export function useVoiceConversation(
     spokenIdsRef.current.clear()
     speakingIdRef.current = null
     activeSessionIDRef.current = latest.sessionID
+    activeSessionExistsRef.current = latest.sessionExists
     setNotice(null)
     dispatch({
       type: 'start',
       busy: latest.status !== 'idle',
       baselineId: currentTurnBaseline(latest.messages),
     })
-    instructionPutRef.current = putInstruction(
-      latest.sessionID,
-      VOICE_MODE_INSTRUCTION_KEY,
-      VOICE_MODE_INSTRUCTIONS,
-      latest.serverId,
-    ).catch(() => setNotice(VOICE_INSTRUCTIONS_NOTICE))
+    instructionPutRef.current = latest.sessionExists
+      ? putInstruction(
+          latest.sessionID,
+          VOICE_MODE_INSTRUCTION_KEY,
+          VOICE_MODE_INSTRUCTIONS,
+          latest.serverId,
+        ).catch(() => setNotice(VOICE_INSTRUCTIONS_NOTICE))
+      : null
   }, [canStart, invalidateTurn, putInstruction])
 
   const requestPause = useCallback(
@@ -802,13 +811,15 @@ export function useVoiceConversation(
         latest.tts.stop()
       }
       const capturedSessionID = activeSessionIDRef.current
+      const capturedSessionExists = activeSessionExistsRef.current
       const capturedEpoch = instructionEpochRef.current
       activeSessionIDRef.current = null
+      activeSessionExistsRef.current = false
       dispatch({ type: 'exit' })
       exitInFlightRef.current = false
       setNotice(null)
       if (capturedSessionID && draftText) latest.onEditInTextBox(draftText)
-      if (!capturedSessionID) return
+      if (!capturedSessionID || !capturedSessionExists) return
       const pendingPut = instructionPutRef.current
       instructionPutRef.current = null
       removeVoiceInstructionAfterInstall(
@@ -1033,6 +1044,7 @@ export function useVoiceConversation(
   ])
 
   useEffect(() => {
+    if (!sessionExists) return undefined
     let cancelled = false
     void listInstructionKeys(sessionID, serverId)
       .then((keys) => {
@@ -1045,7 +1057,7 @@ export function useVoiceConversation(
     return () => {
       cancelled = true
     }
-  }, [listInstructionKeys, removeInstruction, sessionID, serverId])
+  }, [listInstructionKeys, removeInstruction, sessionExists, sessionID, serverId])
 
   useEffect(() => {
     const handleVisibilityChange = () => {

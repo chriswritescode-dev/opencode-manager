@@ -1,8 +1,14 @@
 import { useState } from 'react'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
+import type { SessionSandboxState } from '@opencode-manager/shared/schemas'
 import { installWindowSize } from '@/test/browserFakes'
+import { renderWithProviders } from '@/test/render'
+import { appRoutes } from '@/test/fixtures/appRoutes'
+import { makeSession } from '@/test/fixtures/api'
+import type { FetchRoute } from '@/test/fetchFake'
+import type { SessionActions } from './sessionActions'
 import { SessionDetailsSheet, type SessionDetailsSheetProps } from './SessionDetailsSheet'
 
 const baseProps: SessionDetailsSheetProps = {
@@ -236,5 +242,178 @@ describe('SessionDetailsSheet', () => {
 
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Session details')
     expect(screen.getByText('feat/header')).toBeInTheDocument()
+  })
+})
+
+const phoneSession = makeSession({
+  id: 'ses_phone',
+  title: 'Fix the header',
+  location: { directory: '/workspace/oc-manager' },
+  cost: 0.1,
+})
+
+function makeActions(): SessionActions {
+  return {
+    rename: vi.fn(),
+    autoRename: vi.fn(() => Promise.resolve()),
+    compact: vi.fn(),
+    fork: vi.fn(),
+    exportMarkdown: vi.fn(),
+    exportJson: vi.fn(() => Promise.resolve()),
+    share: vi.fn(() => Promise.resolve()),
+    openMedia: vi.fn(),
+    openInfo: vi.fn(),
+    lifecycle: {
+      canPin: true,
+      isPinned: false,
+      togglePin: vi.fn(),
+      isUnread: false,
+      toggleUnread: vi.fn(),
+      isMuted: false,
+      toggleMuted: vi.fn(),
+      isHidden: false,
+      toggleHidden: vi.fn(),
+      isArchived: false,
+      toggleArchived: vi.fn(() => Promise.resolve()),
+      copyId: vi.fn(() => Promise.resolve()),
+      remove: vi.fn(() => Promise.resolve()),
+    },
+  }
+}
+
+interface PhoneSheetOptions {
+  sandboxAvailable?: boolean
+  mode?: 'ask' | 'auto'
+}
+
+function sandboxState(available: boolean): SessionSandboxState {
+  return {
+    sessionId: phoneSession.id,
+    rootSessionId: phoneSession.id,
+    sandboxed: false,
+    source: 'default',
+    resources: null,
+    effectiveResources: { cpus: 2, memoryMib: 2048 },
+    lockedReason: null,
+    available,
+  }
+}
+
+function phoneRoutes(options: PhoneSheetOptions = {}): FetchRoute[] {
+  let currentMode = options.mode ?? 'ask'
+  let writes = 0
+  const permissionState = () => ({
+    sessionId: phoneSession.id,
+    rootSessionId: phoneSession.id,
+    mode: currentMode,
+    lockedReason: null,
+  })
+  return [
+    ...appRoutes({ sessionDetails: [phoneSession] }),
+    { method: 'GET', path: '/api/opencode/api/agent', respond: () => ({ json: { data: [] } }) },
+    { method: 'GET', path: '/api/opencode/api/provider', respond: () => ({ json: { data: [] } }) },
+    { method: 'GET', path: '/api/opencode/api/model', respond: () => ({ json: { data: [] } }) },
+    { method: 'GET', path: '/api/opencode/api/config', respond: () => ({ json: {} }) },
+    { method: 'GET', path: '/api/providers/model-state', respond: () => ({ json: {} }) },
+    {
+      method: 'GET',
+      path: '/api/session-permission-modes/:sessionId',
+      respond: () => ({ json: permissionState() }),
+    },
+    {
+      method: 'PUT',
+      path: '/api/session-permission-modes/:sessionId',
+      respond: () => {
+        writes += 1
+        currentMode = writes % 2 === 1 ? 'auto' : 'ask'
+        return { json: permissionState() }
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/session-sandbox/:sessionId',
+      respond: () => ({ json: sandboxState(options.sandboxAvailable ?? true) }),
+    },
+  ]
+}
+
+function renderPhoneSheet(
+  overrides: Partial<SessionDetailsSheetProps> = {},
+  options: PhoneSheetOptions = {},
+) {
+  installWindowSize(500, 800)
+  return renderWithProviders(
+    <SessionDetailsSheet
+      {...baseProps}
+      title="Fix the header"
+      project="oc-manager"
+      directory="/workspace/oc-manager"
+      branch="feat/header"
+      sessionId="ses_phone"
+      actions={makeActions()}
+      isChild={false}
+      {...overrides}
+    />,
+    {
+      route: '/repos/1/sessions/ses_phone',
+      events: true,
+      tts: true,
+      fetchRoutes: phoneRoutes(options),
+    },
+  )
+}
+
+describe('SessionDetailsSheet phone details', () => {
+  it('closes the sheet and opens the composer model picker from the model row', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const onOpenModelPicker = vi.fn()
+    renderPhoneSheet({ onOpenChange, onOpenModelPicker })
+
+    await user.click(await screen.findByRole('button', { name: 'Model' }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenModelPicker).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles the permission mode between ask and auto for a root session', async () => {
+    const user = userEvent.setup()
+    const { fetchFake } = renderPhoneSheet()
+
+    const modeSwitch = await screen.findByRole('switch', { name: 'Permission mode' })
+    expect(modeSwitch).not.toBeChecked()
+
+    await user.click(modeSwitch)
+    await waitFor(() => expect(modeSwitch).toBeChecked())
+    await waitFor(() => expect(modeSwitch).not.toBeDisabled())
+    expect(fetchFake.lastRequest('PUT', '/api/session-permission-modes/:sessionId')?.body).toMatchObject({
+      mode: 'auto',
+    })
+
+    await user.click(modeSwitch)
+    await waitFor(() => expect(modeSwitch).not.toBeChecked())
+    expect(fetchFake.lastRequest('PUT', '/api/session-permission-modes/:sessionId')?.body).toMatchObject({
+      mode: 'ask',
+    })
+  })
+
+  it('hides the permission mode row for a child session', async () => {
+    renderPhoneSheet({ isChild: true })
+
+    await screen.findByRole('button', { name: 'Model' })
+    expect(screen.queryByRole('switch', { name: 'Permission mode' })).not.toBeInTheDocument()
+  })
+
+  it('hides the sandbox row when sandboxing is unavailable', async () => {
+    renderPhoneSheet({}, { sandboxAvailable: false })
+
+    await screen.findByRole('button', { name: 'Model' })
+    expect(screen.queryByText('Sandbox')).not.toBeInTheDocument()
+  })
+
+  it('shows the sandbox row when sandboxing is available on the local server', async () => {
+    renderPhoneSheet({}, { sandboxAvailable: true })
+
+    expect(await screen.findByText('Sandbox')).toBeInTheDocument()
   })
 })

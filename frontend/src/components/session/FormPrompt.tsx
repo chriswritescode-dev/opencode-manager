@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { X, ChevronDown, ChevronUp, Check, Loader2, MessageCircleQuestion } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { DictationButton } from '@/components/message/DictationButton'
 import { ExternalFieldCard } from '@/components/ui/external-field-card'
 import { readJsonNumber, readJsonString } from '@/components/jsonValue'
 import type { FormAnswer, FormField, FormInfo } from '@opencode-manager/shared/opencode'
@@ -12,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
 import { useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
 import { useMobile, useSwipeDismiss } from '@/hooks/useMobile'
+import { formPages } from './formPaging'
 
 type AnswerableFormField = Exclude<FormField, { type: 'external' }>
 
@@ -66,13 +68,25 @@ interface FormPromptProps {
   onCancel: (formID: string) => Promise<void>
   onMinimize?: () => void
   onAskSideQuestion?: () => void
+  variant?: 'sheet' | 'dock'
+  suspended?: boolean
 }
 
-export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuestion }: FormPromptProps) {
+export function FormPrompt({
+  form,
+  onReply,
+  onCancel,
+  onMinimize,
+  onAskSideQuestion,
+  variant = 'sheet',
+  suspended = false,
+}: FormPromptProps) {
+  const isDock = variant === 'dock'
   const candidateFields = form.fields.filter(isAnswerableField)
   const [state, setState] = useState<FormDraft>(() => loadFormDraft(form.id) ?? buildInitialState(candidateFields))
   const { answer, customValues, customDrafts } = state
   const [expandedCustom, setExpandedCustom] = useState<string | null>(null)
+  const [page, setPage] = useState(0)
   const [isMinimized, setIsMinimized] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const draftClearedRef = useRef(false)
@@ -81,12 +95,12 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
   const isMobile = useMobile()
 
   const handleMinimize = useCallback(() => {
-    setIsMinimized(true)
+    if (!isDock) setIsMinimized(true)
     onMinimize?.()
-  }, [onMinimize])
+  }, [isDock, onMinimize])
 
   const { bind, swipeStyles } = useSwipeDismiss(handleMinimize, {
-    enabled: !isMinimized,
+    enabled: !isMinimized && !suspended,
     threshold: 96,
     suspendsRouteSwipe: false,
   })
@@ -150,11 +164,15 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
   }
 
   const renderFields = visibleFields(form.fields, effectiveAnswers)
+  const pages = formPages(renderFields)
+  const totalPages = Math.max(pages.length, 1)
+  const activePage = Math.min(page, totalPages - 1)
+  const isLastPage = activePage >= totalPages - 1
   const canSubmit = !hasMissingAnswers(form.fields, effectiveAnswers)
   const buildSubmission = (): FormAnswer => buildAnswer(form.fields, effectiveAnswers)
 
   useShortcutActions({
-    abort: !isMinimized && !expandedCustom ? handleMinimize : undefined,
+    abort: !suspended && !isMinimized && !expandedCustom ? handleMinimize : undefined,
   })
 
   const handleSubmit = async () => {
@@ -186,16 +204,15 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || suspended) return
       if (e.key === 'Escape' && !isMinimized && !expandedCustom) {
         if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return
-        setIsMinimized(true)
-        onMinimize?.()
+        handleMinimize()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isMinimized, expandedCustom, onMinimize])
+  }, [isMinimized, expandedCustom, handleMinimize, suspended])
 
   const renderField = (field: AnswerableFormField) => {
     const value = answer[field.key]
@@ -317,14 +334,110 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
     return (
       <div key={field.key} className="space-y-2">
         <FieldLabel id={inputId} label={label} description={field.description} required={required} />
-        <Textarea
-          id={inputId}
-          aria-describedby={descriptionId}
-          value={readJsonString(value) ?? ''}
-          onChange={(e) => setFieldAnswer(field.key, e.target.value)}
-          placeholder={field.placeholder ?? 'Type your answer...'}
-          className="min-h-[60px] md:min-h-[80px] text-[16px] md:text-sm resize-none border-primary/30 focus:border-primary"
-        />
+        <div className="flex items-start gap-2">
+          <Textarea
+            id={inputId}
+            aria-describedby={descriptionId}
+            value={readJsonString(value) ?? ''}
+            onChange={(e) => setFieldAnswer(field.key, e.target.value)}
+            placeholder={field.placeholder ?? 'Type your answer...'}
+            className="min-h-[60px] flex-1 resize-none border-primary/30 text-[16px] focus:border-primary md:min-h-[80px] md:text-sm"
+          />
+          <DictationButton
+            onTranscribed={(text) => {
+              const current = readJsonString(value) ?? ''
+              setFieldAnswer(field.key, current.trim() ? `${current.trim()} ${text}` : text)
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  const renderFieldEntry = (field: FormField) =>
+    field.type === 'external' ? (
+      <ExternalFieldCard key={field.key} field={field} />
+    ) : (
+      renderField(field)
+    )
+
+  if (isDock) {
+    return (
+      <div className="flex flex-col overflow-hidden rounded-xl border border-primary/40 bg-card">
+        <div ref={mobileHeaderRef} className="shrink-0 touch-pan-y border-b border-primary/25 bg-primary/10">
+          <button
+            type="button"
+            onClick={handleMinimize}
+            aria-label="Drag to minimize"
+            className="flex h-6 w-full items-center justify-center"
+          >
+            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-muted-foreground/40" />
+          </button>
+          <div className="flex h-11 items-center gap-1 px-2">
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={isSubmitting}
+              className="min-h-11 px-2 text-left text-base text-foreground disabled:opacity-50"
+            >
+              Dismiss
+            </button>
+            <div className="min-w-0 flex-1 text-center">
+              <p className="truncate text-sm font-semibold text-foreground">{form.title || 'Form'}</p>
+              <p className="text-xs text-muted-foreground" aria-live="polite">{`${activePage + 1} of ${totalPages}`}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleMinimize}
+              aria-label="Minimize form"
+              className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="max-h-[45dvh] space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-3">
+          {pages[activePage]?.map(renderFieldEntry)}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2 border-t border-primary/20 px-3 py-3">
+          {onAskSideQuestion && (
+            <button
+              type="button"
+              onClick={onAskSideQuestion}
+              disabled={isSubmitting}
+              aria-label="Ask a side question"
+              className="flex h-11 shrink-0 items-center gap-2 rounded-[14px] border border-border/60 bg-muted/60 px-3 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              <MessageCircleQuestion className="h-4 w-4" />
+              BTW
+            </button>
+          )}
+          {activePage > 0 && (
+            <Button
+              variant="outline"
+              onClick={() => setPage(activePage - 1)}
+              disabled={isSubmitting}
+              className="min-h-11 flex-1"
+            >
+              Back
+            </Button>
+          )}
+          {isLastPage ? (
+            <Button
+              onClick={handleSubmit}
+              disabled={isSubmitting || !canSubmit}
+              className="min-h-11 flex-1"
+            >
+              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Submit'}
+            </Button>
+          ) : (
+            <Button onClick={() => setPage(activePage + 1)} disabled={isSubmitting} className="min-h-11 flex-1">
+              Next
+            </Button>
+          )}
+        </div>
       </div>
     )
   }
@@ -391,13 +504,7 @@ export function FormPrompt({ form, onReply, onCancel, onMinimize, onAskSideQuest
 
       {!isMinimized && (
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-4 pb-6 space-y-7 bg-background/60 dark:bg-background/30 md:flex-initial md:p-3 md:max-h-[70vh] md:space-y-3">
-          {renderFields.map((field) =>
-            field.type === 'external' ? (
-              <ExternalFieldCard key={field.key} field={field} />
-            ) : (
-              renderField(field)
-            ),
-          )}
+          {renderFields.map(renderFieldEntry)}
         </div>
       )}
 
@@ -601,23 +708,28 @@ function CustomOption({
 
       {expanded && (
         <div className="ml-0 md:ml-7 space-y-3 md:space-y-2 animate-in slide-in-from-top-2 duration-200">
-          <Textarea
-            ref={textareaRef}
-            aria-label={`Other answer for ${fieldLabel}`}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="Type your own answer..."
-            className="min-h-[60px] md:min-h-[80px] text-[16px] md:text-sm resize-none border-primary/30 focus:border-primary"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                onCollapse()
-              }
-              if (e.key === 'Escape') {
-                onCollapse()
-              }
-            }}
-          />
+          <div className="flex items-start gap-2">
+            <Textarea
+              ref={textareaRef}
+              aria-label={`Other answer for ${fieldLabel}`}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="Type your own answer..."
+              className="min-h-[60px] flex-1 resize-none border-primary/30 text-[16px] focus:border-primary md:min-h-[80px] md:text-sm"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  onCollapse()
+                }
+                if (e.key === 'Escape') {
+                  onCollapse()
+                }
+              }}
+            />
+            <DictationButton
+              onTranscribed={(text) => onChange(value.trim() ? `${value.trim()} ${text}` : text)}
+            />
+          </div>
         </div>
       )}
 

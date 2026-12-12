@@ -144,6 +144,20 @@ describe('useSessionsAcrossDirectories', () => {
     expect(result.current.data.map((session) => session.id)).toEqual(['ses_all'])
   })
 
+  it('passes the archived filter to the session list request', async () => {
+    const { fetchFake } = renderHookWithProviders(
+      () => useSessionsAcrossDirectories([], { allDirectories: true, archived: true }),
+      {
+        ...hookProviders,
+        fetchRoutes: [sessionListRoute(() => ({ json: { data: [], cursor: {} } }))],
+      },
+    )
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('GET', SESSION_PATH)?.searchParams.get('archived')).toBe('true')
+    })
+  })
+
   it('requests root-only and include-children lists as distinct cache entries', async () => {
     const { queryClient, fetchFake } = renderHookWithProviders(
       () => ({

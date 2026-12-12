@@ -276,4 +276,32 @@ describe('useSessionSearch', () => {
     await waitFor(() => expect(result.current.isFetchNextPageError).toBe(true))
     expect(result.current.canFetchNextPage).toBe(false)
   })
+
+  it('honors a custom search debounce', async () => {
+    vi.useFakeTimers()
+    const { result, fetchFake } = renderSearch(['/w/a'], { debounceMs: 250 }, server)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    act(() => {
+      result.current.setQuery('deploy')
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+
+    expect(lastSessionRequest(fetchFake)?.searchParams.get('search')).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(lastSessionRequest(fetchFake)?.searchParams.get('search')).toBe('deploy')
+  })
 })

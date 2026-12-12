@@ -146,7 +146,7 @@ describe('RunDetailPanel read aloud', () => {
     expect(spoken).toContain('Docs')
   })
 
-  it('stops playback when this run is playing', async () => {
+  it('pauses playback when this run is playing', async () => {
     renderPanel({
       tts: true,
       settingsRoute: { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences }) }) },
@@ -154,9 +154,10 @@ describe('RunDetailPanel read aloud', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Read aloud' }))
     await waitFor(() => expect(speech.spoken.length).toBeGreaterThan(0))
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop playback' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause reading' }))
 
-    expect(speech.cancel).toHaveBeenCalled()
+    expect(speech.pause).toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: 'Resume reading' })).toBeInTheDocument()
   })
 
   it('hides the button without output', () => {

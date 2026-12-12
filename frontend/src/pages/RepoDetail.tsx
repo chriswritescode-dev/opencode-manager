@@ -36,6 +36,7 @@ import { GitBranch, Plus, Loader2, Layers, Columns3 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ResetPermissionsDialog } from "@/components/repo/ResetPermissionsDialog";
 import { PendingActionsGroup } from "@/components/notifications/PendingActionsGroup";
+import { DrawerTriggerButton } from "@/components/navigation/DrawerTriggerButton";
 import { getRepoDisplayName } from "@/lib/utils";
 import { notifyWorktreeSetup } from "@/lib/worktreeSetup";
 import { getRepoDirectoryNameError, isWorktreeSibling } from "@opencode-manager/shared/utils";
@@ -220,7 +221,7 @@ export function RepoDetail() {
   return (
     <div className="flex h-full max-h-full min-w-0">
     <div
-      className="flex-1 min-w-0 h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col pb-[calc(env(safe-area-inset-bottom)+56px)] sm:pb-0"
+      className="flex-1 min-w-0 h-full max-h-full overflow-hidden bg-gradient-to-br from-background via-background to-background flex flex-col pb-safe sm:pb-0"
     >
       <Header className="@container">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -234,6 +235,7 @@ export function RepoDetail() {
           ) : null}
         </div>
         <Header.Actions className="shrink-0 gap-1 sm:gap-2 pl-2">
+          <DrawerTriggerButton className="md:hidden" />
           <ProjectActionsMenu repoId={repoId} directory={baseDirectory} />
           <PendingActionsGroup />
           <Button

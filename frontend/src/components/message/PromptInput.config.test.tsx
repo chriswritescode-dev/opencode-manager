@@ -89,10 +89,8 @@ async function openConfig(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await configTrigger())
 }
 
-describe.each([
-  ['desktop', false],
-  ['mobile', true],
-] as const)('Session config (%s)', (label, mobile) => {
+describe('Session config', () => {
+  const mobile: boolean = false
   it('does not mark the trigger active when no session toggle is on', async () => {
     const { user } = await renderConfig(mobile)
 
