@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { installPointerCapture, installWindowSize } from '@/test/browserFakes'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createTouchEvent, installPointerCapture, installWindowSize } from '@/test/browserFakes'
 import { renderWithProviders } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
 import { appRoutes } from '@/test/fixtures/appRoutes'
@@ -63,6 +63,17 @@ function dragRight(target: Element, fromX = 100, toX = 300) {
   fireEvent.pointerDown(target, { clientX: fromX, clientY: 200, pointerId: 1, button: 0 })
   fireEvent.pointerMove(target, { clientX: toX, clientY: 200, pointerId: 1 })
   fireEvent.pointerUp(target, { clientX: toX, clientY: 200, pointerId: 1 })
+}
+
+function installStandalone(): void {
+  Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
+}
+
+function touchStartAt(target: Element, clientX: number, touchCount = 1): TouchEvent {
+  const points = Array.from({ length: touchCount }, (_, index) => ({ clientX: clientX + index, clientY: 200 }))
+  const event = createTouchEvent('touchstart', points)
+  target.dispatchEvent(event)
+  return event
 }
 
 describe('MobileDrawerShell', () => {
@@ -165,5 +176,75 @@ describe('MobileDrawerShell', () => {
 
     await waitFor(() => expect(capturedPathname.current).toBe(backTarget))
     expect(capturedSearch.current).not.toContain('mobileTab=drawer')
+  })
+
+  describe('left edge touch guard', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'standalone')
+    })
+
+    it('prevents the native back gesture on an edge touchstart in standalone mode', () => {
+      installStandalone()
+      renderShell()
+
+      const event = touchStartAt(screen.getByTestId('app-content'), 12)
+
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('opens the drawer when dragging right from the left edge in standalone mode', async () => {
+      installStandalone()
+      const { capturedSearch } = renderShell()
+      const content = screen.getByTestId('app-content')
+
+      touchStartAt(content, 12)
+      dragRight(content, 12, 300)
+
+      await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=drawer'))
+    })
+
+    it('leaves edge touchstarts alone outside standalone mode', () => {
+      renderShell()
+
+      const event = touchStartAt(screen.getByTestId('app-content'), 12)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('ignores touchstarts past the left edge', () => {
+      installStandalone()
+      renderShell()
+
+      const event = touchStartAt(screen.getByTestId('app-content'), 40)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('ignores edge touchstarts on interactive targets', () => {
+      installStandalone()
+      renderShell({ children: <button data-testid="edge-button">tap</button> })
+
+      const event = touchStartAt(screen.getByTestId('edge-button'), 12)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('ignores edge touchstarts inside ignored regions', () => {
+      installStandalone()
+      renderShell({ children: <div data-drawer-gesture="ignore" data-testid="ignored-region">content</div> })
+
+      const event = touchStartAt(screen.getByTestId('ignored-region'), 12)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('ignores multi-touch touchstarts at the left edge', () => {
+      installStandalone()
+      renderShell()
+
+      const event = touchStartAt(screen.getByTestId('app-content'), 12, 2)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
   })
 })
