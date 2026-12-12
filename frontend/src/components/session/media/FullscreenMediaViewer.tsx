@@ -135,8 +135,10 @@ export function FullscreenMediaViewer({
       if (pointers.current.size === 0) gesture.current = null
       return
     }
-    const isTap = Math.abs(event.clientX - start.x) < 10 && Math.abs(event.clientY - start.y) < 10
-    if (active.mode !== 'pinch' && isTap) {
+    const isTap = active.mode !== 'pinch'
+      && Math.abs(event.clientX - active.startX) < 10
+      && Math.abs(event.clientY - active.startY) < 10
+    if (isTap) {
       const now = Date.now()
       if (lastTap.current !== null && now - lastTap.current < DOUBLE_TAP_MS) {
         lastTap.current = null

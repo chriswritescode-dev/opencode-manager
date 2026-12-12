@@ -515,7 +515,14 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     if (isPromptSubmitPending) return
 
-    const draftSession = isDraft ? await ensureDraftSession() : null
+    let draftSession: SessionInfo | null = null
+    if (isDraft) {
+      try {
+        draftSession = await ensureDraftSession()
+      } catch {
+        return
+      }
+    }
     const targetSessionID = draftSession?.id ?? sessionID
 
     if (isBashMode) {
@@ -544,7 +551,13 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       
       if (command) {
         recordCommand(command.name)
-        const parsed = parsePromptToInput(commandPrompt.args?.trim() || '', attachedFiles, agentNames, skillIds, imageAttachments)
+        const parsed = parsePromptToInput(
+          composePromptWithPastedTexts(commandPrompt.args?.trim() || '', pastedTexts),
+          attachedFiles,
+          agentNames,
+          skillIds,
+          imageAttachments,
+        )
         const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
         void executeCommand(command, {
@@ -1370,15 +1383,15 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const sendDictatedText = useCallback((text: string) => {
     const dictated = text.trim()
     if (!dictated) return
-    void sendVoiceTurn(dictated, { busy: isStreamingResponse })
-  }, [isStreamingResponse, sendVoiceTurn])
+    void sendVoiceTurn(dictated, { busy: isStreamingResponse }).catch(() => insertDictatedText(dictated))
+  }, [insertDictatedText, isStreamingResponse, sendVoiceTurn])
 
   const completeDictation = useCallback((mode: 'send' | 'insert') => {
     applyDictationGesture({ type: 'stop' })
     void finishDictation().then((text) => {
       if (mode === 'send') sendDictatedText(text)
       else insertDictatedText(text)
-    })
+    }).catch(() => undefined)
   }, [applyDictationGesture, finishDictation, insertDictatedText, sendDictatedText])
 
   const cancelDictation = useCallback(() => {

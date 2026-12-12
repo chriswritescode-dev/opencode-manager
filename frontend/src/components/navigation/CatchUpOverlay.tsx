@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { CheckCircle2, ChevronRight, XCircle } from 'lucide-react'
@@ -37,11 +37,13 @@ interface SwipeableCardProps {
 function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableCardProps) {
   const gesture = useRef<SwipeGesture | null>(null)
   const offsetRef = useRef(0)
+  const horizontalDragRef = useRef(false)
   const [offset, setOffset] = useState(0)
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     gesture.current = { x: event.clientX, y: event.clientY, axis: 'pending' }
+    horizontalDragRef.current = false
     offsetRef.current = 0
   }
 
@@ -55,10 +57,18 @@ function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableC
       current.axis = Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical'
     }
     if (current.axis !== 'horizontal') return
+    horizontalDragRef.current = true
     event.stopPropagation()
     const nextOffset = Math.max(-SWIPE_MAX_PX, Math.min(SWIPE_MAX_PX, dx))
     offsetRef.current = nextOffset
     setOffset(nextOffset)
+  }
+
+  const handleClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!horizontalDragRef.current) return
+    horizontalDragRef.current = false
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   const handlePointerEnd = () => {
@@ -81,6 +91,7 @@ function SwipeableCard({ kind, onSwipeRight, onSwipeLeft, children }: SwipeableC
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
+      onClickCapture={handleClickCapture}
       style={{
         transform: offset === 0 ? undefined : `translateX(${offset}px)`,
         transition: offset === 0 ? 'transform 150ms ease-out' : undefined,

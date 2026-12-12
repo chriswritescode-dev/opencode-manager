@@ -104,11 +104,16 @@ export function sessionRowIndicator({ needsInput, running, unread }: SessionIndi
   return null
 }
 
+function recordRank(record: SessionAttentionRecord): number {
+  if (record.hidden || record.muted || record.manualUnread) return Number.MAX_SAFE_INTEGER
+  return record.lastViewedAt ?? -1
+}
+
 function pruneRecords(records: Record<string, SessionAttentionRecord>) {
   const keys = Object.keys(records)
   if (keys.length <= MAX_ATTENTION_RECORDS) return records
   const kept = keys
-    .sort((a, b) => (records[a].lastViewedAt ?? -1) - (records[b].lastViewedAt ?? -1))
+    .sort((a, b) => recordRank(records[a]) - recordRank(records[b]))
     .slice(keys.length - MAX_ATTENTION_RECORDS)
   return Object.fromEntries(kept.map((key) => [key, records[key]]))
 }

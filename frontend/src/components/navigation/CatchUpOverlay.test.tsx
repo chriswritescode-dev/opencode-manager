@@ -185,6 +185,20 @@ describe('CatchUpOverlay', () => {
     expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
   })
 
+  it('ignores a click that follows a horizontal drag', async () => {
+    seedUnreadSession()
+    const { capturedPathname, capturedSearch } = renderCatchUp()
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+    const before = { path: capturedPathname.current, search: capturedSearch.current }
+    dragCard(sessionCard('Alpha newest session'), 50)
+
+    fireEvent.click(screen.getByRole('button', { name: /Alpha newest session/ }))
+
+    expect(capturedPathname.current).toBe(before.path)
+    expect(capturedSearch.current).toBe(before.search)
+  })
+
   it('opens an unread session with one replace navigation', async () => {
     const goSpy = vi.spyOn(window.history, 'go')
     seedUnreadSession()

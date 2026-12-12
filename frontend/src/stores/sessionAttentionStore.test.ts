@@ -143,6 +143,22 @@ describe('sessionAttentionStore actions', () => {
     expect(records[attentionKey('srv_a', 'ses_2000')]).toBeDefined()
   })
 
+  it('keeps flagged records when pruning instead of evicting them first', () => {
+    const store = useSessionAttentionStore.getState()
+    store.setHidden('srv_a', 'ses_hidden', true)
+    store.setMuted('srv_a', 'ses_muted', true)
+    store.setUnread('srv_a', 'ses_manual', true)
+    for (let index = 0; index < 2000; index++) {
+      useSessionAttentionStore.getState().markViewed('srv_a', `ses_${index}`, index + 1)
+    }
+    const records = useSessionAttentionStore.getState().records
+    expect(Object.keys(records)).toHaveLength(2000)
+    expect(records[attentionKey('srv_a', 'ses_hidden')]).toBeDefined()
+    expect(records[attentionKey('srv_a', 'ses_muted')]).toBeDefined()
+    expect(records[attentionKey('srv_a', 'ses_manual')]).toBeDefined()
+    expect(records[attentionKey('srv_a', 'ses_0')]).toBeUndefined()
+  })
+
   it('publishes the live header summary without persisting it', () => {
     useSessionAttentionStore.getState().publishLive({
       serverId: 'srv_a',

@@ -81,6 +81,8 @@ function renderViewer(overrides: { initialIndex?: number, onClose?: () => void, 
 function swipe(fromX: number, toX: number): void {
   const surface = screen.getByRole('group', { name: 'Media viewer' })
   fireEvent.pointerDown(surface, { clientX: fromX, clientY: 100, pointerId: 1 })
+  fireEvent.pointerMove(surface, { clientX: (fromX + toX) / 2, clientY: 100, pointerId: 1 })
+  fireEvent.pointerMove(surface, { clientX: toX, clientY: 100, pointerId: 1 })
   fireEvent.pointerUp(surface, { clientX: toX, clientY: 100, pointerId: 1 })
 }
 
