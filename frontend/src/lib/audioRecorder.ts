@@ -1,4 +1,5 @@
 import type { SttEndpointingOptions, SttEndOfSpeechReason } from '@/lib/webSpeechRecognizer'
+import { LIVE_VAD_POLL_MS, SpeechActivityDetector, audioBufferHasSpeech } from '@/lib/speechActivityDetector'
 
 export type AudioRecorderState = 'idle' | 'recording' | 'stopped' | 'error'
 
@@ -21,11 +22,6 @@ const PREFERRED_MIME_TYPES = [
   'audio/mp4',
   'audio/wav',
 ]
-const SPEECH_RMS_THRESHOLD = 0.005
-const SPEECH_PEAK_THRESHOLD = 0.02
-const LIVE_VAD_POLL_MS = 80
-const LIVE_SPEECH_RMS_THRESHOLD = 0.015
-const MIN_SPEECH_DURATION_MS = 160
 
 type AudioContextConstructor = new () => AudioContext
 
@@ -82,31 +78,18 @@ function readAnalyserRms(
   return 0
 }
 
-async function blobHasSpeech(blob: Blob, AudioContextClass: AudioContextConstructor): Promise<boolean> {
+async function blobHasSpeech(
+  blob: Blob,
+  AudioContextClass: AudioContextConstructor,
+  fallbackOnDecodeError: boolean,
+): Promise<boolean> {
   let context: AudioContext | null = null
   try {
     context = new AudioContextClass()
     const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer())
-    let peak = 0
-    let sumSquares = 0
-    let sampleCount = 0
-
-    for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
-      const samples = audioBuffer.getChannelData(channel)
-      for (let i = 0; i < samples.length; i++) {
-        const sample = samples[i]
-        const amplitude = Math.abs(sample)
-        peak = Math.max(peak, amplitude)
-        sumSquares += sample * sample
-        sampleCount++
-      }
-    }
-
-    if (sampleCount === 0) return false
-    const rms = Math.sqrt(sumSquares / sampleCount)
-    return rms >= SPEECH_RMS_THRESHOLD || peak >= SPEECH_PEAK_THRESHOLD
+    return audioBufferHasSpeech(audioBuffer)
   } catch {
-    return true
+    return fallbackOnDecodeError
   } finally {
     await context?.close().catch(() => undefined)
   }
@@ -131,7 +114,11 @@ export class AudioRecorder {
   private vadContext: AudioContext | null = null
   private vadSource: MediaStreamAudioSourceNode | null = null
   private vadAnalyser: AnalyserNode | null = null
+  private vadFilters: BiquadFilterNode[] = []
   private vadTimer: ReturnType<typeof setInterval> | null = null
+  private vadActive = false
+  private vadCalibrated = false
+  private vadHasSpoken = false
 
   static isSupported(): boolean {
     return (
@@ -181,6 +168,24 @@ export class AudioRecorder {
       this.firstChunkType = ''
       this.endpointingOptions = options?.endpointing
       this.endOfSpeechHandler = options?.onEndOfSpeech
+      this.vadActive = false
+      this.vadCalibrated = false
+      this.vadHasSpoken = false
+
+      if (options?.endpointing) {
+        try {
+          const AudioContextClass = getAudioContextConstructor()
+          if (AudioContextClass) {
+            const vadContext = new AudioContextClass()
+            this.vadContext = vadContext
+            if (vadContext.state === 'suspended') {
+              void vadContext.resume?.().catch(() => undefined)
+            }
+          }
+        } catch {
+          this.vadContext = null
+        }
+      }
 
       this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
 
@@ -243,20 +248,43 @@ export class AudioRecorder {
     const stream = this.mediaStream
     if (!endpointing || !stream) return
 
-    const AudioContextClass = getAudioContextConstructor()
-    if (!AudioContextClass) return
+    let context = this.vadContext
+    if (!context) {
+      const AudioContextClass = getAudioContextConstructor()
+      if (!AudioContextClass) return
+      try {
+        context = new AudioContextClass()
+      } catch {
+        return
+      }
+      this.vadContext = context
+    }
+    const vadContext = context
 
     let analyser: AnalyserNode
     try {
-      const context = new AudioContextClass()
-      this.vadContext = context
-      if (context.state === 'suspended') {
-        void context.resume?.().catch(() => undefined)
+      if (vadContext.state === 'suspended') {
+        void vadContext.resume?.().catch(() => undefined)
       }
-      const source = context.createMediaStreamSource(stream)
-      analyser = context.createAnalyser()
+      const source = vadContext.createMediaStreamSource(stream)
+      analyser = vadContext.createAnalyser()
       analyser.fftSize = 2048
-      source.connect(analyser)
+      if (vadContext.createBiquadFilter !== undefined) {
+        const highpass = vadContext.createBiquadFilter()
+        highpass.type = 'highpass'
+        highpass.frequency.value = 300
+        highpass.Q.value = 0.707
+        const lowpass = vadContext.createBiquadFilter()
+        lowpass.type = 'lowpass'
+        lowpass.frequency.value = 3400
+        lowpass.Q.value = 0.707
+        source.connect(highpass)
+        highpass.connect(lowpass)
+        lowpass.connect(analyser)
+        this.vadFilters = [highpass, lowpass]
+      } else {
+        source.connect(analyser)
+      }
       this.vadSource = source
       this.vadAnalyser = analyser
     } catch {
@@ -264,33 +292,42 @@ export class AudioRecorder {
       return
     }
 
+    const detector = new SpeechActivityDetector({
+      pauseMs: endpointing.pauseMs,
+      noSpeechTimeoutMs: endpointing.noSpeechTimeoutMs,
+      pollIntervalMs: LIVE_VAD_POLL_MS,
+    })
+    this.vadActive = true
+
     const floatSamples = new Float32Array(analyser.fftSize)
     const byteSamples = new Uint8Array(analyser.fftSize)
-    const startedAt = Date.now()
-    let speechAccumulatedMs = 0
-    let hasSpoken = false
-    let lastSpeechAt = 0
 
     this.vadTimer = setInterval(() => {
       const now = Date.now()
-      const rms = readAnalyserRms(analyser, floatSamples, byteSamples)
 
-      if (rms >= LIVE_SPEECH_RMS_THRESHOLD) {
-        speechAccumulatedMs += LIVE_VAD_POLL_MS
-        lastSpeechAt = now
-        if (speechAccumulatedMs >= MIN_SPEECH_DURATION_MS) {
-          hasSpoken = true
+      if (vadContext.state === 'suspended') {
+        void vadContext.resume?.().catch(() => undefined)
+        if (detector.checkTimeout(now) === 'no-speech') {
+          this.stopEndpointingMonitor()
+          onEndOfSpeech?.('no-speech')
+          this.abortForNoSpeech()
         }
+        return
       }
 
-      if (hasSpoken && now - lastSpeechAt >= endpointing.pauseMs) {
+      const rms = readAnalyserRms(analyser, floatSamples, byteSamples)
+      const decision = detector.processFrame(rms, now)
+      this.vadCalibrated = detector.isCalibrated
+      this.vadHasSpoken = detector.hasSpoken
+
+      if (decision === 'pause') {
         this.stopEndpointingMonitor()
         onEndOfSpeech?.('pause')
         this.stop()
         return
       }
 
-      if (!hasSpoken && endpointing.noSpeechTimeoutMs !== undefined && now - startedAt >= endpointing.noSpeechTimeoutMs) {
+      if (decision === 'no-speech') {
         this.stopEndpointingMonitor()
         onEndOfSpeech?.('no-speech')
         this.abortForNoSpeech()
@@ -313,6 +350,8 @@ export class AudioRecorder {
       this.vadTimer = null
     }
 
+    this.vadFilters.forEach(filter => filter.disconnect())
+    this.vadFilters = []
     this.vadSource?.disconnect()
     this.vadAnalyser?.disconnect()
     this.vadSource = null
@@ -347,6 +386,12 @@ export class AudioRecorder {
       return
     }
 
+    if (this.vadActive && this.vadCalibrated && !this.vadHasSpoken) {
+      this.onNoSpeech?.()
+      this.reset('stopped')
+      return
+    }
+
     const AudioContextClass = getAudioContextConstructor()
     if (!AudioContextClass) {
       this.onDataAvailable?.(combinedBlob)
@@ -358,7 +403,11 @@ export class AudioRecorder {
   }
 
   private async finishRecordingWithSpeechDetection(combinedBlob: Blob, AudioContextClass: AudioContextConstructor): Promise<void> {
-    const hasSpeech = await blobHasSpeech(combinedBlob, AudioContextClass)
+    const hasSpeech = await blobHasSpeech(
+      combinedBlob,
+      AudioContextClass,
+      this.vadActive ? this.vadHasSpoken : true,
+    )
     if (this.isAborted) {
       return
     }
@@ -407,6 +456,9 @@ export class AudioRecorder {
 
   private reset(nextState: AudioRecorderState): void {
     this.releaseResources()
+    this.vadActive = false
+    this.vadCalibrated = false
+    this.vadHasSpoken = false
     this.setState(nextState)
   }
 }

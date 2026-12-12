@@ -980,7 +980,8 @@ export function SessionDetail() {
       <div className="flex flex-1 min-h-0">
       <div className="relative flex-1 min-w-0 overflow-hidden flex flex-col">
         {isMobile && sessionId && (
-          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30 pt-safe">
+          <div data-testid="session-header-region" className="absolute inset-x-0 top-0 z-30">
+            <div aria-hidden="true" data-testid="session-header-safe-cap" className="h-[var(--safe-area-top)] bg-background" />
             <MobileSessionHeader
               sessionId={sessionId}
               title={session?.title}
@@ -1004,7 +1005,12 @@ export function SessionDetail() {
             />
           </div>
         )}
-        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn("flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]", isMobile && "pt-[calc(var(--safe-area-top)_+_3.25rem)]")} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
+        <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn(
+          "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain",
+          isMobile
+            ? "[mask-image:linear-gradient(to_bottom,transparent_var(--safe-area-top),black_calc(var(--safe-area-top)_+_16px),black)] pt-[calc(var(--safe-area-top)_+_3.25rem)]"
+            : "[mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]",
+        )} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
           {isTranscriptLoading ? (
             <MessageSkeleton />
           ) : sessionDirectory ? (

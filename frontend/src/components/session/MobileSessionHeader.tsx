@@ -71,7 +71,7 @@ export function MobileSessionHeader({
     <header className="relative flex h-13 items-center gap-1 px-2">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-background/80 backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_calc(100%_-_12px),transparent)]"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background via-background/85 to-background/75 backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_calc(100%_-_12px),transparent)]"
       />
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
         <DrawerTriggerButton

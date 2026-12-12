@@ -177,7 +177,7 @@ export function FloatingVoiceOrb({ controller, overlayActive = false }: Floating
   const pillStyle: CSSProperties = position
     ? { left: `${position.left}px`, top: `${position.top}px` }
     : {
-        top: 'calc(env(safe-area-inset-top) + 3.75rem)',
+        top: 'calc(var(--safe-area-top) + 3.5rem)',
         right: 'calc(env(safe-area-inset-right) + 0.75rem)',
       }
 

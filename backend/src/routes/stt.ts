@@ -119,7 +119,7 @@ export function createSTTRoutes(db: Database) {
       const parsedResult = SttTranscriptionResultSchema.safeParse(rawResult)
       const transcribedText = parsedResult.success ? parsedResult.data.text : undefined
 
-      if (!transcribedText) {
+      if (transcribedText === undefined) {
         logger.error('STT API response missing text field:', { result: rawResult })
         return c.json({
           error: 'STT API returned invalid response',

@@ -13,6 +13,16 @@ export interface SttAvailability {
   isSupported: boolean
 }
 
+const WHISPER_NON_SPEECH_PATTERN = /^(?:\[(?:blank[_ ]audio|silence|music|noise|applause|laughter|inaudible|no[_ ]speech|background[_ ]noise|static|sigh|cough)\s*\]|\((?:blank[_ ]audio|silence|music|noise|applause|laughter|inaudible|no[_ ]speech|background[_ ]noise|static|sigh|cough)\s*\)|♪[^♪]*♪|\s)+$/i
+
+export function sanitizeExternalSttTranscript(text: string): string {
+  const trimmed = text.trim()
+  if (!trimmed) return ''
+  if (WHISPER_NON_SPEECH_PATTERN.test(trimmed)) return ''
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) return ''
+  return trimmed
+}
+
 function resolveSttAvailability(config: STTConfig): SttAvailability {
   const isExternalProvider = config.provider === 'external'
   return {
@@ -188,15 +198,17 @@ export function useSTT(userId = 'default') {
           abortControllerRef.current.signal
         )
         
-        const nextText = result.text
-        setTranscript((prev) => appendTranscriptSegment(prev, nextText))
+        const nextText = sanitizeExternalSttTranscript(result.text)
+        if (nextText !== '') {
+          setTranscript((prev) => appendTranscriptSegment(prev, nextText))
+        }
         setInterimTranscript('')
         if (externalEndpointedRef.current) {
           const cb = externalEndOfSpeechRef.current
           externalEndOfSpeechRef.current = null
           externalEndpointedRef.current = false
           setIsEndpointing(false)
-          cb?.('pause', nextText.trim())
+          cb?.('pause', nextText)
         }
       } catch (err) {
         externalEndOfSpeechRef.current = null

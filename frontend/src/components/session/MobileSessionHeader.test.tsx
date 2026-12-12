@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
@@ -183,6 +183,14 @@ describe('MobileSessionHeader', () => {
 
     expect(await screen.findByRole('button', { name: 'Session details: Test session' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Parent session' })).not.toBeInTheDocument()
-    expect(screen.getByTestId('session-message-scroll')).toHaveClass('pt-[calc(var(--safe-area-top)_+_3.25rem)]')
+
+    const headerRegion = screen.getByTestId('session-header-region')
+    const safeCap = within(headerRegion).getByTestId('session-header-safe-cap')
+    expect(safeCap).toHaveClass('h-[var(--safe-area-top)]')
+    expect(safeCap).toHaveClass('bg-background')
+
+    const scroll = screen.getByTestId('session-message-scroll')
+    expect(scroll).toHaveClass('pt-[calc(var(--safe-area-top)_+_3.25rem)]')
+    expect(scroll).toHaveClass('[mask-image:linear-gradient(to_bottom,transparent_var(--safe-area-top),black_calc(var(--safe-area-top)_+_16px),black)]')
   })
 })
