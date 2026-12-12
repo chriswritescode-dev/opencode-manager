@@ -230,6 +230,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
       path: '/api/opencode/api/session/:sessionId/shell',
       respond: () => active.sendShell?.() ?? { status: 204 },
     },
+    { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text: 'dictated words' } }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/interrupt', respond: () => ({ json: {} }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/agent', respond: () => ({ status: 204 }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/model', respond: () => ({ status: 204 }) },

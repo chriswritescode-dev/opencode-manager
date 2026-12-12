@@ -8,7 +8,7 @@ import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 const submitButton = () => document.querySelector('[data-submit-prompt]')
 const inputRow = () => screen.getByTestId('composer-input-row')
 const keysRow = () => screen.queryByTestId('composer-keys-row')
-const voiceMicButton = () => screen.queryByRole('button', { name: 'Start voice conversation' })
+const micButton = () => screen.queryByRole('button', { name: /^(Start voice conversation|Start dictation)$/ })
 const keyButtons = () => screen.queryAllByRole('toolbar', { name: 'Insert' })
 
 function assistantUsageMessage(tokens: SessionMessageAssistant['tokens']): SessionMessageAssistant {
@@ -249,7 +249,7 @@ describe('PromptInput composer layout', () => {
       const plus = screen.getByRole('button', { name: 'Attach image or PDF' })
       const model = screen.getByRole('button', { name: /^Change model:/ })
 
-      expect(within(inputRow()).getAllByRole('button')).toEqual([plus, model, voiceMicButton()])
+      expect(within(inputRow()).getAllByRole('button')).toEqual([plus, model, micButton()])
     })
   })
 
@@ -258,12 +258,12 @@ describe('PromptInput composer layout', () => {
       await renderPromptInput({ mobile: true })
 
       await screen.findByPlaceholderText('Send a message...')
-      expect(voiceMicButton()).not.toBeNull()
+      expect(micButton()).not.toBeNull()
 
       fireEvent.change(promptTextarea(), { target: { value: 'hello' } })
 
       expect(submitButton()).not.toBeNull()
-      expect(voiceMicButton()).toBeNull()
+      expect(micButton()).toBeNull()
       expect(inputRow()).toContainElement(submitButton())
     })
 
@@ -283,7 +283,7 @@ describe('PromptInput composer layout', () => {
 
       expect(await screen.findByTestId('composer-request-dock')).toBeInTheDocument()
       expect(screen.queryByTitle('View pending permission')).toBeNull()
-      expect(voiceMicButton()).toBeNull()
+      expect(micButton()).toBeNull()
     })
   })
 
@@ -294,7 +294,7 @@ describe('PromptInput composer layout', () => {
       await screen.findByPlaceholderText('Send a message...')
       const stop = screen.getByTitle('Stop')
       expect(inputRow()).toContainElement(stop)
-      expect(voiceMicButton()).toBeNull()
+      expect(micButton()).toBeNull()
       if (mobile) {
         expect(stop).toHaveClass('min-h-11', 'min-w-11')
       }
@@ -302,7 +302,7 @@ describe('PromptInput composer layout', () => {
       await rerenderWith({ isSessionActive: false })
 
       expect(screen.queryByTitle('Stop')).toBeNull()
-      expect(voiceMicButton()).not.toBeNull()
+      expect(micButton()).not.toBeNull()
     })
 
     it('keeps Stop next to Queue while the prompt has text during a turn', async () => {
@@ -355,13 +355,13 @@ describe('PromptInput composer layout', () => {
       await renderPromptInput({ mobile: true })
 
       await screen.findByPlaceholderText('Send a message...')
-      const micBeforeFocus = voiceMicButton()
+      const micBeforeFocus = micButton()
       expect(micBeforeFocus).toHaveClass('min-h-11', 'min-w-11')
       expect(micBeforeFocus).not.toHaveClass('min-h-[44px]')
 
       fireEvent.focus(promptTextarea())
 
-      const micAfterFocus = voiceMicButton()
+      const micAfterFocus = micButton()
       expect(micAfterFocus).toHaveClass('min-h-11', 'min-w-11')
       expect(micAfterFocus).not.toHaveClass('min-h-[44px]')
     })

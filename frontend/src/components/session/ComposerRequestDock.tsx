@@ -7,6 +7,7 @@ import type {
   PermissionRequest,
 } from '@opencode-manager/shared/opencode'
 import { getPermissionAlwaysScope, getPermissionPhrase } from '@opencode-manager/shared/notifications'
+import { DictationButton } from '@/components/message/DictationButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { showToast } from '@/lib/toast'
@@ -192,6 +193,9 @@ function PermissionRequestDock({
           onChange={(event) => setMessage(event.target.value)}
           disabled={isResponding}
           className="h-11 flex-1"
+        />
+        <DictationButton
+          onTranscribed={(text) => setMessage((previous) => previous.trim() ? `${previous.trim()} ${text}` : text)}
         />
         <Button
           type="submit"

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { X, ChevronDown, ChevronUp, Check, Loader2, MessageCircleQuestion } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { DictationButton } from '@/components/message/DictationButton'
 import { ExternalFieldCard } from '@/components/ui/external-field-card'
 import { readJsonNumber, readJsonString } from '@/components/jsonValue'
 import type { FormAnswer, FormField, FormInfo } from '@opencode-manager/shared/opencode'
@@ -333,14 +334,22 @@ export function FormPrompt({
     return (
       <div key={field.key} className="space-y-2">
         <FieldLabel id={inputId} label={label} description={field.description} required={required} />
-        <Textarea
-          id={inputId}
-          aria-describedby={descriptionId}
-          value={readJsonString(value) ?? ''}
-          onChange={(e) => setFieldAnswer(field.key, e.target.value)}
-          placeholder={field.placeholder ?? 'Type your answer...'}
-          className="min-h-[60px] md:min-h-[80px] text-[16px] md:text-sm resize-none border-primary/30 focus:border-primary"
-        />
+        <div className="flex items-start gap-2">
+          <Textarea
+            id={inputId}
+            aria-describedby={descriptionId}
+            value={readJsonString(value) ?? ''}
+            onChange={(e) => setFieldAnswer(field.key, e.target.value)}
+            placeholder={field.placeholder ?? 'Type your answer...'}
+            className="min-h-[60px] flex-1 resize-none border-primary/30 text-[16px] focus:border-primary md:min-h-[80px] md:text-sm"
+          />
+          <DictationButton
+            onTranscribed={(text) => {
+              const current = readJsonString(value) ?? ''
+              setFieldAnswer(field.key, current.trim() ? `${current.trim()} ${text}` : text)
+            }}
+          />
+        </div>
       </div>
     )
   }
@@ -699,23 +708,28 @@ function CustomOption({
 
       {expanded && (
         <div className="ml-0 md:ml-7 space-y-3 md:space-y-2 animate-in slide-in-from-top-2 duration-200">
-          <Textarea
-            ref={textareaRef}
-            aria-label={`Other answer for ${fieldLabel}`}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="Type your own answer..."
-            className="min-h-[60px] md:min-h-[80px] text-[16px] md:text-sm resize-none border-primary/30 focus:border-primary"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                onCollapse()
-              }
-              if (e.key === 'Escape') {
-                onCollapse()
-              }
-            }}
-          />
+          <div className="flex items-start gap-2">
+            <Textarea
+              ref={textareaRef}
+              aria-label={`Other answer for ${fieldLabel}`}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="Type your own answer..."
+              className="min-h-[60px] flex-1 resize-none border-primary/30 text-[16px] focus:border-primary md:min-h-[80px] md:text-sm"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  onCollapse()
+                }
+                if (e.key === 'Escape') {
+                  onCollapse()
+                }
+              }}
+            />
+            <DictationButton
+              onTranscribed={(text) => onChange(value.trim() ? `${value.trim()} ${text}` : text)}
+            />
+          </div>
         </div>
       )}
 

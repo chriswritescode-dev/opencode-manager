@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef, memo, useCallback, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef, memo, useCallback, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { z } from 'zod'
 import { useCreateSession, useSendPrompt, useInterruptSession, useSendShell, useAgents, useSkills } from '@/hooks/useOpenCode'
 import { useCommands } from '@/hooks/useCommands'
@@ -39,6 +39,9 @@ import { ComposerPlusMenu } from './ComposerPlusMenu'
 import { PastedTextCards } from './PastedTextCards'
 import { composePromptWithPastedTexts, shouldConvertPaste } from './pastedText'
 import { VoiceConversation, type VoiceConversationFactory, type VoiceConversationHandle } from './VoiceConversation'
+import { useDictation } from './useDictation'
+import { DictationScopeBar } from './DictationScopeBar'
+import { dictationGesture, initialDictationGesture, type DictationGestureEvent, type DictationPhase } from './dictationGesture'
 import { useSessionGoal, useSessionGoalCommand } from '@/hooks/useSessionGoals'
 import { detectMentionTrigger, parsePromptToInput, getFilename, getDirectory, type MentionItem, type ParsedPromptInput } from '@/lib/promptParser'
 import { matchText, rankByMatch, type MatchRange } from '@/lib/fuzzyMatch'
@@ -195,6 +198,9 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [isPromptFocused, setIsPromptFocused] = useState(isDraft)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [isDeliveryMenuOpen, setIsDeliveryMenuOpen] = useState(false)
+  const [dictationPhase, setDictationPhase] = useState<DictationPhase>('idle')
+  const dictationGestureRef = useRef(initialDictationGesture)
+  const { start: startDictation, finish: finishDictation, cancel: abortDictation } = useDictation()
   const voiceRef = useRef<VoiceConversationHandle>(null)
   const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const deliveryLongPressFiredRef = useRef(false)
@@ -1325,6 +1331,66 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     setShowDialog(true)
   }, [setShowDialog])
 
+  const applyDictationGesture = useCallback((event: DictationGestureEvent) => {
+    const result = dictationGesture(dictationGestureRef.current, event)
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    return result.action
+  }, [])
+
+  const insertDictatedText = useCallback((text: string) => {
+    const dictated = text.trim()
+    if (!dictated) return
+    const current = promptRef.current
+    const next = current.trim() ? `${current} ${dictated}` : dictated
+    setPrompt(next)
+    focusPromptAt(next.length)
+  }, [focusPromptAt])
+
+  const sendDictatedText = useCallback((text: string) => {
+    const dictated = text.trim()
+    if (!dictated) return
+    void sendVoiceTurn(dictated, { busy: isStreamingResponse })
+  }, [isStreamingResponse, sendVoiceTurn])
+
+  const completeDictation = useCallback((mode: 'send' | 'insert') => {
+    applyDictationGesture({ type: 'stop' })
+    void finishDictation().then((text) => {
+      if (mode === 'send') sendDictatedText(text)
+      else insertDictatedText(text)
+    })
+  }, [applyDictationGesture, finishDictation, insertDictatedText, sendDictatedText])
+
+  const cancelDictation = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handleDictationPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const action = applyDictationGesture({ type: 'press', x: event.clientX, y: event.clientY, at: Date.now() })
+    if (action === 'start') void startDictation()
+  }, [applyDictationGesture, startDictation])
+
+  const handleDictationPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const action = applyDictationGesture({ type: 'move', x: event.clientX, y: event.clientY })
+    if (action === 'cancel') abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handleDictationPointerUp = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const action = applyDictationGesture({ type: 'release', x: event.clientX, y: event.clientY, at: Date.now() })
+    if (action === 'send') completeDictation('send')
+    else if (action === 'cancel') abortDictation()
+  }, [applyDictationGesture, completeDictation, abortDictation])
+
+  const handleDictationPointerCancel = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const dictationLocked = isMobile && dictationPhase === 'locked'
+
   const hasPromptContent = prompt.trim().length > 0 || imageAttachments.length > 0 || pastedTexts.length > 0
   const hasComposerContent = hasPromptContent || attachedFiles.size > 0
   const primaryAgents = useMemo(() => getPrimaryAgents(agents), [agents])
@@ -1360,6 +1426,22 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
         : 'size-10 shrink-0 rounded-lg transition-all duration-200 active:scale-95 hover:scale-105 shadow-md border flex items-center justify-center bg-muted hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground border-border'}
     >
       <Mic className={isMobile ? 'w-6 h-6' : 'w-5 h-5'} />
+    </button>
+  )
+
+  const renderDictationMic = () => (
+    <button
+      type="button"
+      aria-label="Start dictation"
+      title="Hold to send, tap to lock"
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={handleDictationPointerDown}
+      onPointerMove={handleDictationPointerMove}
+      onPointerUp={handleDictationPointerUp}
+      onPointerCancel={handleDictationPointerCancel}
+      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30"
+    >
+      <Mic className="h-6 w-6" />
     </button>
   )
 
@@ -1524,8 +1606,15 @@ return (
                 {renderSuggestions('inline-up')}
               </div>
             )}
+            {dictationLocked && (
+              <DictationScopeBar
+                onCancel={cancelDictation}
+                onStop={() => completeDictation('insert')}
+                onSend={() => completeDictation('send')}
+              />
+            )}
             <div
-              className="grid items-center gap-2"
+              className={dictationLocked ? 'hidden' : 'grid items-center gap-2'}
               style={{
                 gridTemplateAreas: composerExpanded
                   ? '"input input input input" "plus agent model actions"'
@@ -1626,7 +1715,7 @@ return (
               >
                 {showVoiceMic && !hasPromptContent && !showStopButton && (
                   <div style={{ gridArea: 'mic' }} className="flex items-center">
-                    {renderVoiceMic()}
+                    {renderDictationMic()}
                   </div>
                 )}
                 {showPhoneDelivery && (
