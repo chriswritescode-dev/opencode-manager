@@ -51,16 +51,27 @@ describe('PwaUpdatePrompt', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('shows a status bar with a Reload button when an update is signalled', () => {
+  it('shows a floating status pill with a Reload button when an update is signalled', () => {
     const signal = installUpdateSignal()
     render(<PwaUpdatePrompt {...signal} />)
 
     signal.signalUpdate()
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'A new version of OpenCode Manager is available.',
-    )
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Update ready')
+    expect(status).toHaveClass('fixed')
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+  })
+
+  it('hides the pill when dismissed', async () => {
+    const user = userEvent.setup()
+    const signal = installUpdateSignal()
+    render(<PwaUpdatePrompt {...signal} />)
+
+    signal.signalUpdate()
+    await user.click(screen.getByRole('button', { name: 'Dismiss update notice' }))
+
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('reloads the page when Reload is clicked', async () => {

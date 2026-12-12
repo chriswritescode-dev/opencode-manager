@@ -103,6 +103,7 @@ export class AudioRecorder {
   private firstChunkType = ''
   private isAborted = false
   private outputType = ''
+  private startToken = 0
 
   private onStateChange?: (state: AudioRecorderState) => void
   private onError?: (error: string) => void
@@ -161,6 +162,20 @@ export class AudioRecorder {
       throw new Error('Audio recording is not supported in this browser')
     }
 
+    if (this.mediaRecorder || this.mediaStream || this.vadContext) {
+      this.isAborted = true
+      this.stopEndpointingMonitor()
+      this.detachMediaRecorder()
+      if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+        this.mediaRecorder.stop()
+      }
+      this.stopTracks()
+      this.mediaRecorder = null
+      this.mediaStream = null
+    }
+
+    const token = ++this.startToken
+
     try {
       this.isAborted = false
       this.chunks = []
@@ -185,12 +200,14 @@ export class AudioRecorder {
         }
       }
 
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: DEFAULT_AUDIO_CONSTRAINTS })
 
-      if (this.isAborted) {
-        this.releaseResources()
+      if (this.isAborted || this.startToken !== token) {
+        stream.getTracks().forEach(track => track.stop())
         return
       }
+
+      this.mediaStream = stream
 
       const selectedMimeType = selectMimeType()
       this.mediaRecorder = new MediaRecorder(
@@ -421,12 +438,21 @@ export class AudioRecorder {
   }
 
   private teardown(): void {
+    this.startToken += 1
     this.isAborted = true
     this.stopEndpointingMonitor()
+    this.detachMediaRecorder()
     if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
       this.mediaRecorder.stop()
     }
     this.reset('idle')
+  }
+
+  private detachMediaRecorder(): void {
+    if (!this.mediaRecorder) return
+    this.mediaRecorder.ondataavailable = null
+    this.mediaRecorder.onstop = null
+    this.mediaRecorder.onerror = null
   }
 
   private stopTracks(): void {

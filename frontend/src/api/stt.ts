@@ -76,10 +76,10 @@ export const sttApi = {
 
       if (!response.ok) {
         const parsedError = sttErrorResponseSchema.safeParse(await response.json().catch(() => null))
-        throw new FetchError(
-          (parsedError.success ? parsedError.data.error : undefined) || 'Transcription failed',
-          response.status,
-        )
+        const baseMessage = (parsedError.success ? parsedError.data.error : undefined) || 'Transcription failed'
+        const details = parsedError.success ? parsedError.data.details?.trim() : undefined
+        const message = details && !baseMessage.includes(details) ? `${baseMessage}: ${details}` : baseMessage
+        throw new FetchError(message, response.status)
       }
 
       return sttTranscribeResponseSchema.parse(await response.json())

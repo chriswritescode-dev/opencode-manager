@@ -22,7 +22,7 @@ import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 
 import { usePermissions } from '@/contexts/event-context'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
-import { X, Mic, ChevronDown } from 'lucide-react'
+import { X, Mic, ChevronDown, Loader2 } from 'lucide-react'
 
 import { SquareFill } from '@/components/ui/square-fill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -201,7 +201,13 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [isDeliveryMenuOpen, setIsDeliveryMenuOpen] = useState(false)
   const [dictationPhase, setDictationPhase] = useState<DictationPhase>('idle')
   const dictationGestureRef = useRef(initialDictationGesture)
-  const { start: startDictation, finish: finishDictation, cancel: abortDictation } = useDictation()
+  const {
+    start: startDictation,
+    finish: finishDictation,
+    cancel: abortDictation,
+    isProcessing: isDictationProcessing,
+    isStarting: isDictationStarting,
+  } = useDictation()
   const voiceRef = useRef<VoiceConversationHandle>(null)
   const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const deliveryLongPressFiredRef = useRef(false)
@@ -328,7 +334,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const isPromptSubmitPending = sendPrompt.isPending || sendShell.isPending || goalCommand.isPending
   const interruptSession = useInterruptSession()
   const { data: goalRead } = useSessionGoal(sessionLookupID ?? '', isDraft ? undefined : goalDirectory)
-  const { searchCommands, findCommand, recentNames } = useCommands({ directory })
+  const { searchCommands, findCommand, recentNames } = useCommands({ directory, isDraft })
   const recordCommand = useRecentCommandsStore((state) => state.recordCommand)
   const isExactCommandPrompt = (value: string) => {
     const commandPrompt = parseCommandPrompt(value)
@@ -515,6 +521,38 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
 
     if (isPromptSubmitPending) return
 
+    const commandPrompt = parseCommandPrompt(prompt)
+    const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
+
+    if (matchedCommand && isBuiltinCommand(matchedCommand)) {
+      recordCommand(matchedCommand.name)
+      const parsed = parsePromptToInput(
+        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
+        attachedFiles,
+        agentNames,
+        skillIds,
+        imageAttachments,
+      )
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+
+      void executeCommand(matchedCommand, {
+        text: parsed.text,
+        files: parsed.files,
+        agents: parsed.agents,
+        skills: parsed.skills,
+      }).then((shouldClear) => {
+        if (!shouldClear) return
+        const keepAttachments = submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0
+        if (keepAttachments) {
+          completeSubmittedDraft(submitted, { keepAttachments: true })
+          showToast.info('Built-in commands do not use attachments; they were kept')
+          return
+        }
+        completeSubmittedDraft(submitted)
+      })
+      return
+    }
+
     let draftSession: SessionInfo | null = null
     if (isDraft) {
       try {
@@ -543,40 +581,29 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       return
     }
 
-    
+    if (matchedCommand) {
+      recordCommand(matchedCommand.name)
+      const parsed = parsePromptToInput(
+        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
+        attachedFiles,
+        agentNames,
+        skillIds,
+        imageAttachments,
+      )
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
 
-    const commandPrompt = isDraft ? null : parseCommandPrompt(prompt)
-    if (commandPrompt) {
-      const command = findCommand(commandPrompt.name)
-      
-      if (command) {
-        recordCommand(command.name)
-        const parsed = parsePromptToInput(
-          composePromptWithPastedTexts(commandPrompt.args?.trim() || '', pastedTexts),
-          attachedFiles,
-          agentNames,
-          skillIds,
-          imageAttachments,
-        )
-        const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-
-        void executeCommand(command, {
-          text: parsed.text,
-          files: parsed.files,
-          agents: parsed.agents,
-          skills: parsed.skills,
-        }).then((shouldClear) => {
-          if (!shouldClear) return
-          const keepAttachments = isBuiltinCommand(command) && (submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0)
-          if (keepAttachments) {
-            completeSubmittedDraft(submitted, { keepAttachments: true })
-            showToast.info('Built-in commands do not use attachments; they were kept')
-            return
-          }
-          completeSubmittedDraft(submitted)
-        })
-        return
-      }
+      void executeCommand(matchedCommand, {
+        text: parsed.text,
+        files: parsed.files,
+        agents: parsed.agents,
+        skills: parsed.skills,
+      }, targetSessionID).then((shouldClear) => {
+        if (!shouldClear) return
+        completeSubmittedDraft(submitted)
+        setStoredAgent(targetSessionID, currentMode)
+        notifyDraftCreated(draftSession)
+      })
+      return
     }
 
     const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
@@ -818,7 +845,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!clipboardData) return
 
     const pastedPlainText = clipboardData.getData('text/plain')
-    const isCommandPrompt = !isDraft && parseCommandPrompt(prompt) !== null
+    const isCommandPrompt = parseCommandPrompt(prompt) !== null
     if (isMobile && !isBashMode && !isCommandPrompt && shouldConvertPaste(pastedPlainText)) {
       event.preventDefault()
       setPastedTexts((previous) => [...previous, pastedPlainText])
@@ -1078,11 +1105,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
     const commandMatch = value.slice(0, cursorPosition).match(COMMAND_TRIGGER_PATTERN)
     
-    if (commandMatch && isDraft) {
-      showDraftHint()
-      setShowSuggestions(false)
-      setSuggestionQuery('')
-    } else if (commandMatch) {
+    if (commandMatch) {
       setSuggestionQuery(commandMatch[2])
       setShowSuggestions(true)
       setSelectedCommandIndex(0)
@@ -1139,7 +1162,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const isBashKeyEnabled = isBashMode || (prompt === '' && imageAttachments.length === 0)
 
   const handleKeybarKey = (key: KeybarKey) => {
-    if (isDraft && key !== 'mention') {
+    if (isDraft && key === 'bash') {
       showDraftHint()
       return
     }
@@ -1310,7 +1333,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     ? 'bash'
     : isMentionListOpen
       ? 'mention'
-      : !isDraft && (isCommandListOpen || isExactCommandPrompt(prompt))
+      : (isCommandListOpen || isExactCommandPrompt(prompt))
         ? 'command'
         : null
   const composerModeStyle = composerMode ? COMPOSER_MODE_STYLES[composerMode] : null
@@ -1400,11 +1423,12 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [applyDictationGesture, abortDictation])
 
   const handleDictationPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (isDictationProcessing || isDictationStarting) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     const action = applyDictationGesture({ type: 'press', x: event.clientX, y: event.clientY, at: Date.now() })
     if (action === 'start') void startDictation()
-  }, [applyDictationGesture, startDictation])
+  }, [applyDictationGesture, isDictationProcessing, isDictationStarting, startDictation])
 
   const handleDictationPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     const action = applyDictationGesture({ type: 'move', x: event.clientX, y: event.clientY })
@@ -1502,14 +1526,16 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       type="button"
       aria-label="Start dictation"
       title="Hold to send, tap to lock"
+      aria-busy={isDictationProcessing}
+      disabled={isDictationProcessing}
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={handleDictationPointerDown}
       onPointerMove={handleDictationPointerMove}
       onPointerUp={handleDictationPointerUp}
       onPointerCancel={handleDictationPointerCancel}
-      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30"
+      className="flex min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-lg border border-border bg-muted px-0 text-muted-foreground transition-all duration-150 active:scale-95 active:bg-muted-foreground/30 disabled:opacity-60"
     >
-      <Mic className="h-6 w-6" />
+      {isDictationProcessing ? <Loader2 className="h-6 w-6 animate-spin" /> : <Mic className="h-6 w-6" />}
     </button>
   )
 
@@ -1521,7 +1547,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
           : key.id === 'mention'
             ? showMentionSuggestions
             : isBashMode
-        const isDraftLocked = isDraft && key.id !== 'mention'
+        const isDraftLocked = isDraft && key.id === 'bash'
         const isDisabled = isDraftLocked ? false : key.id === 'bash' ? !isBashKeyEnabled : isBashMode
         return (
           <button

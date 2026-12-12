@@ -152,6 +152,40 @@ describe('useSTT external provider lifecycle', () => {
     expect(result.current.isRecording).toBe(true)
   })
 
+  it('cancels a pending startup when stopRecording is called before getUserMedia resolves', async () => {
+    const recorder = installAudioRecorder()
+    const stopTrack = vi.fn()
+    type Stream = Awaited<ReturnType<typeof recorder.getUserMedia>>
+    let resolveStream: (stream: Stream) => void = () => undefined
+    recorder.getUserMedia.mockImplementation(() => new Promise<Stream>((resolve) => {
+      resolveStream = resolve
+    }))
+    const { result } = renderStt('external')
+
+    let startPromise: Promise<boolean> | undefined
+    act(() => {
+      startPromise = result.current.startRecording()
+    })
+
+    act(() => {
+      result.current.stopRecording()
+    })
+
+    expect(result.current.isStarting).toBe(false)
+    expect(result.current.isRecording).toBe(false)
+
+    await act(async () => {
+      resolveStream({ getTracks: () => [{ stop: stopTrack }] })
+      await startPromise
+    })
+
+    expect(recorder.instances).toHaveLength(0)
+    expect(stopTrack).toHaveBeenCalledTimes(1)
+    expect(result.current.isRecording).toBe(false)
+    expect(result.current.isStarting).toBe(false)
+    expect(result.current.isProcessing).toBe(false)
+  })
+
   it('enables endpointing for the external provider when requested', async () => {
     installAudioRecorder()
     const { result } = renderStt('external')

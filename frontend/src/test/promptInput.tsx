@@ -56,6 +56,7 @@ export interface PromptInputFixture {
   sendPrompt?: () => FetchRouteResult | Promise<FetchRouteResult>
   sendShell?: () => FetchRouteResult | Promise<FetchRouteResult>
   createSession?: () => FetchRouteResult | Promise<FetchRouteResult>
+  transcribe?: () => FetchRouteResult | Promise<FetchRouteResult>
   newSession?: NewSessionDraftInput
   onFocusChange?: (focused: boolean) => void
   runCommand?: () => FetchRouteResult | Promise<FetchRouteResult>
@@ -239,7 +240,7 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
       path: '/api/opencode/api/session/:sessionId/shell',
       respond: () => active.sendShell?.() ?? { status: 204 },
     },
-    { method: 'POST', path: '/api/stt/transcribe', respond: () => ({ json: { text: 'dictated words' } }) },
+    { method: 'POST', path: '/api/stt/transcribe', respond: () => active.transcribe?.() ?? { json: { text: 'dictated words' } } },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/interrupt', respond: () => ({ json: {} }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/agent', respond: () => ({ status: 204 }) },
     { method: 'POST', path: '/api/opencode/api/session/:sessionId/model', respond: () => ({ status: 204 }) },

@@ -431,6 +431,40 @@ describe('PromptInput phone dictation', () => {
     expect(promptTextarea()).toHaveValue('')
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
   })
+
+  it('marks the dictation mic busy while transcribing and ignores new starts', async () => {
+    const transcribe = deferredRoute()
+    const recorder = installAudioRecorder()
+    const { fetchFake } = await renderPromptInput({
+      mobile: true,
+      settings: { stt: externalStt },
+      transcribe: transcribe.respond,
+    })
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 280))
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    await waitFor(() => expect(dictationMic()).toBeDisabled())
+    expect(dictationMic()).toHaveAttribute('aria-busy', 'true')
+
+    fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 2 })
+    fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 2 })
+
+    expect(recorder.getUserMedia).toHaveBeenCalledTimes(1)
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/stt/transcribe')).toBeDefined())
+    await act(async () => {
+      transcribe.resolve({ json: { text: 'dictated words' } })
+    })
+
+    await waitFor(() => expect(dictationMic()).toBeEnabled())
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+      text: 'dictated words',
+    }))
+  })
 })
 
 describe('useDictation audio arbitration', () => {

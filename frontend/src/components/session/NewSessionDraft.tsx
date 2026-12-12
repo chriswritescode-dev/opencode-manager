@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
@@ -9,7 +9,7 @@ import {
   BottomSheetHeader,
 } from '@/components/ui/bottom-sheet'
 import { DrawerTriggerButton } from '@/components/navigation/DrawerTriggerButton'
-import { PromptInput } from '@/components/message/PromptInput'
+import { PromptInput, type PromptInputHandle } from '@/components/message/PromptInput'
 import { FileBrowserSheet } from '@/components/file-browser/FileBrowserSheet'
 import { SourceControlPanel, RemoteSourceControlPanel } from '@/components/source-control'
 import { TerminalPanel } from '@/components/terminal/TerminalPanel'
@@ -27,6 +27,8 @@ import { remoteProjectName } from '@/api/opencode'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useDialogParam } from '@/hooks/useDialogParam'
 import { useTerminalDialogParam } from '@/hooks/useOpenTerminal'
+import { useMobileDrawer } from '@/hooks/useMobileDrawer'
+import { useSettingsDialog } from '@/hooks/useSettingsDialog'
 import { OpenCodeServerProvider } from '@/contexts/OpenCodeServerContext'
 import { buildRepoByDirectory } from '@/components/navigation/sidebar-session-tree'
 import { getSessionPath } from '@/lib/navigation'
@@ -42,27 +44,6 @@ const DRAFT_SESSION_PREFIX = 'new-session:'
 const draftSessionKey = (serverId: string) => `${DRAFT_SESSION_PREFIX}${serverId}`
 
 const noopCommand = () => undefined
-
-const DRAFT_COMMAND_ACTIONS: PageCommandActions = {
-  showSessions: noopCommand,
-  showModels: noopCommand,
-  newSession: noopCommand,
-  toggleDetails: noopCommand,
-  exportSession: noopCommand,
-  copyTranscript: noopCommand,
-  compact: noopCommand,
-  askSideQuestion: noopCommand,
-  renameSession: noopCommand,
-  forkSession: noopCommand,
-  jumpToMessage: noopCommand,
-  undo: noopCommand,
-  redo: noopCommand,
-  showMcp: noopCommand,
-  showSkills: noopCommand,
-  showSettings: noopCommand,
-  connectProvider: noopCommand,
-  showWalkthrough: noopCommand,
-}
 
 export function NewSessionDraft() {
   const navigate = useNavigate()
@@ -91,6 +72,30 @@ export function NewSessionDraft() {
   const [previewOpen, setPreviewOpen] = useDialogParam('preview')
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions')
   const [terminalOpen, setTerminalOpen] = useTerminalDialogParam()
+  const { openDrawer } = useMobileDrawer()
+  const { open: openSettings, openTab: openSettingsTab } = useSettingsDialog()
+  const promptInputRef = useRef<PromptInputHandle>(null)
+
+  const draftCommandActions = useMemo<PageCommandActions>(() => ({
+    showSessions: openDrawer,
+    showModels: () => promptInputRef.current?.openModelPicker(),
+    newSession: noopCommand,
+    toggleDetails: noopCommand,
+    exportSession: noopCommand,
+    copyTranscript: noopCommand,
+    compact: noopCommand,
+    askSideQuestion: noopCommand,
+    renameSession: noopCommand,
+    forkSession: noopCommand,
+    jumpToMessage: noopCommand,
+    undo: noopCommand,
+    redo: noopCommand,
+    showMcp: () => setMcpDialogOpen(true),
+    showSkills: () => setSkillsDialogOpen(true),
+    showSettings: openSettings,
+    connectProvider: () => openSettingsTab('providers'),
+    showWalkthrough: noopCommand,
+  }), [openDrawer, openSettings, openSettingsTab, setMcpDialogOpen, setSkillsDialogOpen])
 
   const projects = useMemo<DraftProject[]>(() => {
     if (isLocal) {
@@ -208,13 +213,14 @@ export function NewSessionDraft() {
         {selected && newSession ? (
           <OpenCodeServerProvider serverId={serverId}>
             <PromptInput
+              ref={promptInputRef}
               sessionID={draftSessionKey(serverId)}
               directory={selected.directory}
               goalDirectory={selected.directory}
               isSessionActive={false}
               isStreamingResponse={false}
               onScrollToBottom={scrollToBottom}
-              commandActions={DRAFT_COMMAND_ACTIONS}
+              commandActions={draftCommandActions}
               onPromptChange={setPromptHasContent}
               onFocusChange={setComposerFocused}
               newSession={newSession}

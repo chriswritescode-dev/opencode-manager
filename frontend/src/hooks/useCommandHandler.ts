@@ -34,7 +34,7 @@ export function useCommandHandler({
   const syncSelection = useSyncSessionSelection(directory)
   const setSessionStatus = useSessionStatus((state) => state.setStatus)
 
-  const executeCommand = useCallback(async (command: CommandInfo, submission: CommandSubmission = { text: '' }): Promise<boolean> => {
+  const executeCommand = useCallback(async (command: CommandInfo, submission: CommandSubmission = { text: '' }, targetSessionID?: string): Promise<boolean> => {
     if (isBuiltinCommand(command)) {
       try {
         await actions[command.action](submission.text)
@@ -45,11 +45,13 @@ export function useCommandHandler({
       }
     }
 
+    const effectiveSessionID = targetSessionID ?? sessionID
+
     try {
-      await syncSelection({ sessionID, model, agent: currentAgent })
+      await syncSelection({ sessionID: effectiveSessionID, model, agent: currentAgent })
       await runCommand(
         {
-          sessionID,
+          sessionID: effectiveSessionID,
           name: command.name,
           text: submission.text,
           files: submission.files,
@@ -61,7 +63,7 @@ export function useCommandHandler({
       return true
     } catch (error) {
       showToast.error(`Command failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
-      setSessionStatus(sessionID, { type: 'idle' })
+      setSessionStatus(effectiveSessionID, { type: 'idle' })
       return false
     }
   }, [actions, sessionID, model, syncSelection, currentAgent, setSessionStatus, serverId])

@@ -62,6 +62,7 @@ export function useSTT(userId = 'default') {
   const startupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const startOpIdRef = useRef(0)
   const recorderConfiguredRef = useRef(false)
+  const isStartingRef = useRef(false)
   const interimRafRef = useRef<number | null>(null)
   const pendingInterimRef = useRef<string>('')
   const externalEndOfSpeechRef = useRef<((reason: SttEndOfSpeechReason, finalText: string) => void) | null>(null)
@@ -89,6 +90,7 @@ export function useSTT(userId = 'default') {
   const resetToIdle = useCallback((clearInterim = false) => {
     setIsRecording(false)
     setIsStarting(false)
+    isStartingRef.current = false
     setIsProcessing(false)
     setIsEndpointing(false)
     setState('idle')
@@ -132,6 +134,7 @@ export function useSTT(userId = 'default') {
 
     rec.onStart(() => {
       setIsStarting(false)
+      isStartingRef.current = false
       setIsRecording(true)
       setIsProcessing(false)
       setState('listening')
@@ -151,6 +154,7 @@ export function useSTT(userId = 'default') {
     recorder.setOnStateChange((recState) => {
       if (recState === 'recording') {
         setIsStarting(false)
+        isStartingRef.current = false
         setIsRecording(true)
         setIsProcessing(false)
         setState('listening')
@@ -288,12 +292,14 @@ export function useSTT(userId = 'default') {
         clearStartupTimeout()
         if (startOpIdRef.current !== startOpId) return false
         setIsStarting(false)
+        isStartingRef.current = false
 
         return true
       } catch (err) {
         clearStartupTimeout()
         if (startOpIdRef.current !== startOpId) return false
         setIsStarting(false)
+        isStartingRef.current = false
         setIsProcessing(false)
         if (err instanceof Error && err.message === 'Microphone start timed out') {
           abortAndResetOnTimeout()
@@ -333,8 +339,13 @@ export function useSTT(userId = 'default') {
     const startOpId = ++startOpIdRef.current
     clearStartupTimeout()
     setIsStarting(true)
+    isStartingRef.current = true
 
     if (isExternalProvider) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+        abortControllerRef.current = null
+      }
       const recorder = ensureAudioRecorder()
 
       externalEndOfSpeechRef.current = onEndOfSpeech ?? null
@@ -399,17 +410,25 @@ export function useSTT(userId = 'default') {
   const stopRecording = useCallback(() => {
     externalEndOfSpeechRef.current = null
     externalEndpointedRef.current = false
-    if (isExternalProvider && audioRecorder.current) {
-      if (audioRecorder.current.getState() !== 'recording') {
+    if (isExternalProvider) {
+      if (isStartingRef.current) {
+        startOpIdRef.current += 1
+        clearStartupTimeout()
+        audioRecorder.current?.abort()
+        isStartingRef.current = false
+        resetToIdle(true)
+        return
+      }
+      if (!audioRecorder.current || audioRecorder.current.getState() !== 'recording') {
         return
       }
       setIsProcessing(true)
       audioRecorder.current.stop()
-    } else {
-      setIsProcessing(true)
-      recognizer.current.stop()
+      return
     }
-  }, [isExternalProvider])
+    setIsProcessing(true)
+    recognizer.current.stop()
+  }, [clearStartupTimeout, isExternalProvider, resetToIdle])
 
   const abortRecording = useCallback(() => {
     externalEndOfSpeechRef.current = null

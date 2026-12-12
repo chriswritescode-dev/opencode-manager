@@ -15,33 +15,33 @@ function sortCommandsByName(commands: CommandInfo[]): CommandInfo[] {
 interface UseCommandsOptions {
   directory?: string
   enabled?: boolean
+  isDraft?: boolean
 }
 
 export function useCommands(options: UseCommandsOptions = {}) {
-  const { directory, enabled = true } = options
+  const { directory, enabled = true, isDraft = false } = options
   const serverId = useOpenCodeServerId()
   const recentNames = useRecentCommandsStore((state) => state.names)
 
   const builtinCommands = useMemo(
-    () => getBuiltinCommands(isLocalOpenCodeServer(serverId)),
-    [serverId],
+    () => getBuiltinCommands(isLocalOpenCodeServer(serverId), { isDraft }),
+    [serverId, isDraft],
   )
-  const sortedBuiltinCommands = useMemo(() => sortCommandsByName([...builtinCommands]), [builtinCommands])
 
-  const { data: commands, isLoading: loading, error } = useQuery({
+  const { data: loadedCommands, isLoading: loading, error } = useQuery({
     queryKey: serverScopedKey(['opencode', 'commands', directory ?? null], serverId),
-    queryFn: async () => {
-      const loaded = await listCommands(directory, serverId)
-      const allCommands = [...loaded, ...builtinCommands]
-      const uniqueCommands = allCommands.filter((command, index, self) =>
-        index === self.findIndex((c) => c.name === command.name)
-      )
-      return sortCommandsByName(uniqueCommands)
-    },
+    queryFn: async () => listCommands(directory, serverId),
     enabled,
-    initialData: sortedBuiltinCommands,
-    initialDataUpdatedAt: 0,
+    initialData: [],
   })
+
+  const commands = useMemo(() => {
+    const allCommands = [...loadedCommands, ...builtinCommands]
+    const uniqueCommands = allCommands.filter((command, index, self) =>
+      index === self.findIndex((c) => c.name === command.name)
+    )
+    return sortCommandsByName(uniqueCommands)
+  }, [builtinCommands, loadedCommands])
 
   const searchCommands = useCallback((query: string) => rankByMatch(commands, query, {
     getName: (command) => command.name,

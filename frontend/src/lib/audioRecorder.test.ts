@@ -196,6 +196,56 @@ describe('AudioRecorder start', () => {
     expect(onStateChange).toHaveBeenCalledWith('recording')
   })
 
+  it('stops the previous recording cleanly before starting a new one', async () => {
+    const firstTrack = createMockTrack()
+    const secondTrack = createMockTrack()
+    mockGetUserMedia
+      .mockResolvedValueOnce(createMockStream([firstTrack]))
+      .mockResolvedValueOnce(createMockStream([secondTrack]))
+
+    await recorder.start()
+    const firstRecorder = FakeMediaRecorder._instances[0]
+    firstRecorder.ondataavailable?.({ data: new Blob(['first'], { type: 'audio/webm;codecs=opus' }) })
+    onStateChange.mockClear()
+
+    await recorder.start()
+
+    expect(firstTrack.stop).toHaveBeenCalledTimes(1)
+    expect(firstRecorder.state).toBe('inactive')
+    expect(FakeMediaRecorder._instances).toHaveLength(2)
+    expect(mockGetUserMedia).toHaveBeenCalledTimes(2)
+    expect(secondTrack.stop).not.toHaveBeenCalled()
+    expect(onDataAvailable).not.toHaveBeenCalled()
+    expect(onNoSpeech).not.toHaveBeenCalled()
+    expect(onStateChange).not.toHaveBeenCalledWith('stopped')
+    expect(recorder.getState()).toBe('recording')
+  })
+
+  it('stops the stale stream when a second start supersedes a pending getUserMedia', async () => {
+    const firstTrack = createMockTrack()
+    const secondTrack = createMockTrack()
+    let resolveFirst: (stream: MockStream) => void = () => undefined
+    mockGetUserMedia
+      .mockImplementationOnce(() => new Promise<MockStream>((resolve) => {
+        resolveFirst = resolve
+      }))
+      .mockImplementationOnce(async () => createMockStream([secondTrack]))
+
+    const firstStart = recorder.start()
+    const secondStart = recorder.start()
+
+    await secondStart
+    expect(recorder.getState()).toBe('recording')
+
+    resolveFirst(createMockStream([firstTrack]))
+    await firstStart
+
+    expect(firstTrack.stop).toHaveBeenCalledTimes(1)
+    expect(secondTrack.stop).not.toHaveBeenCalled()
+    expect(FakeMediaRecorder._instances).toHaveLength(1)
+    expect(recorder.getState()).toBe('recording')
+  })
+
 })
 
 describe('AudioRecorder stop', () => {

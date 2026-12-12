@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { promptTextarea, renderPromptInput } from '@/test/promptInput'
 import { makeSession } from '@/test/fixtures/api'
+import { createCommandActionsMock } from '@/test/test-utils'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
 const commandFixtures = [
@@ -275,7 +276,7 @@ describe('PromptInput new-session draft', () => {
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' }))
   })
 
-  it('starts expanded and keeps command and shell triggers unavailable', async () => {
+  it('starts expanded with command triggers available and shell triggers unavailable', async () => {
     const { fetchFake } = await renderPromptInput({
       sessionID: draftSessionID,
       mobile: true,
@@ -287,13 +288,68 @@ describe('PromptInput new-session draft', () => {
 
     fireEvent.change(promptTextarea(), { target: { value: '/al', selectionStart: 3 } })
 
-    await screen.findByText('Available after the first message')
-    expect(screen.queryByTestId('prompt-suggestions')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('prompt-suggestions')).toHaveTextContent('alpha'))
+
+    fireEvent.change(promptTextarea(), { target: { value: '/', selectionStart: 1 } })
+
+    await waitFor(() => expect(screen.getByTestId('prompt-suggestions')).toHaveTextContent('models'))
+    const suggestions = screen.getByTestId('prompt-suggestions')
+    expect(suggestions).toHaveTextContent('beta')
+    expect(suggestions).toHaveTextContent('settings')
+    expect(suggestions).not.toHaveTextContent('compact')
+    expect(suggestions).not.toHaveTextContent('fork')
+    expect(suggestions).not.toHaveTextContent('undo')
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
 
     fireEvent.change(promptTextarea(), { target: { value: '' } })
     fireEvent.change(promptTextarea(), { target: { value: '!' } })
     expect(promptTextarea()).not.toHaveValue('!')
+  })
+
+  it('creates the session once to run a custom slash command', async () => {
+    const onCreated = vi.fn()
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      mobile: true,
+      newSession: { ...draftSession, onCreated },
+      commands: commandFixtures,
+      createSession: () => ({
+        json: { data: makeSession({ id: 'ses_new', location: { directory: '/test' } }) },
+      }),
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/alpha hello' } })
+    await waitFor(() => expect(screen.getByTitle('Send')).toBeEnabled())
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/ses_new/command')?.body).toMatchObject({
+        name: 'alpha',
+        text: 'hello',
+      }),
+    )
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(1)
+    await waitFor(() => expect(promptTextarea()).toHaveValue(''))
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_new' }))
+  })
+
+  it('runs a draft-safe built-in command without creating a session', async () => {
+    const commandActions = createCommandActionsMock()
+    const { fetchFake } = await renderPromptInput({
+      sessionID: draftSessionID,
+      mobile: true,
+      newSession: draftSession,
+      commands: commandFixtures,
+      commandActions,
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/settings' } })
+    await waitFor(() => expect(screen.getByTitle('Send')).toBeEnabled())
+    fireEvent.click(screen.getByTitle('Send'))
+
+    await waitFor(() => expect(commandActions.showSettings).toHaveBeenCalledWith(''))
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session')).toHaveLength(0)
+    await waitFor(() => expect(promptTextarea()).toHaveValue(''))
   })
 
   it('reports composer focus changes', async () => {
