@@ -65,6 +65,7 @@ import type { FormInfo, SessionMessageInfo } from "@opencode-manager/shared/open
 import type { SkillFileInfo } from "@opencode-manager/shared";
 import { formatOpenCodeModelRef } from "@opencode-manager/shared/opencode";
 import { FormPrompt } from "@/components/session/FormPrompt";
+import { ComposerRequestDock } from "@/components/session/ComposerRequestDock";
 import { clearFormDraft } from "@/lib/formDrafts";
 import { MinimizedFormIndicator } from "@/components/session/MinimizedFormIndicator";
 import { PendingActionsGroup } from "@/components/notifications/PendingActionsGroup";
@@ -361,7 +362,6 @@ export function SessionDetail() {
   const currentForm = sessionId ? getFormForSession(sessionId) : null;
   const minimizedForm = currentForm && currentForm.id === minimizedFormId ? currentForm : null;
   const isFormOpen = !!currentForm && !minimizedForm;
-  const isFormSheetOpen = isMobile && isFormOpen;
 
   useEffect(() => {
     if (!sessionId) return;
@@ -815,7 +815,7 @@ export function SessionDetail() {
   }, []);
 
   const composerTrailingAction = ttsEnabled && !isMobile && !isVoiceConversationActive
-    ? !isFormSheetOpen && !hasPromptContent && !isSessionActive && latestPlayableAssistant
+    ? !hasPromptContent && !isSessionActive && latestPlayableAssistant
       ? (
         <FloatingTTSButton
           messageId={latestPlayableAssistant.messageId}
@@ -1023,7 +1023,7 @@ export function SessionDetail() {
             data-testid="prompt-overlay"
             className={cn(
               "@container/composer absolute left-0 right-0 flex justify-center",
-              isFormOpen ? "top-0 flex-col items-center justify-end pointer-events-none md:pt-3" : "border-t border-border/50 bg-background",
+              isFormOpen && !isMobile ? "top-0 flex-col items-center justify-end pointer-events-none md:pt-3" : "border-t border-border/50 bg-background",
             )}
             style={{ bottom: inputBottomOffset }}
           >
@@ -1032,31 +1032,27 @@ export function SessionDetail() {
               className={cn(
                 "relative",
                 isFormOpen && "pointer-events-auto",
-                isFormSheetOpen
-                  ? "flex w-full flex-1 min-h-0 flex-col"
-                  : cn("w-full md:w-[94%] md:max-w-4xl", isFormOpen && "flex max-h-full min-h-0 flex-col"),
+                cn("w-full md:w-[94%] md:max-w-4xl", isFormOpen && !isMobile && "flex max-h-full min-h-0 flex-col"),
               )}
             >
-              {!isFormSheetOpen && (
-                <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
-                  {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
-                    <button
-                      onMouseDown={(e) => e.preventDefault()}
-                      onTouchEnd={(e) => {
-                        e.preventDefault()
-                        handleClearPrompt()
-                      }}
-                      onClick={handleClearPrompt}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/50 backdrop-blur-md transition-all duration-200 active:scale-95 hover:scale-105 ring-1 ring-destructive/20 hover:ring-destructive/40"
-                      aria-label="Clear"
-                    >
-                      <X className="w-5 h-5" />
-                      <span className="text-sm font-medium hidden sm:inline">Clear</span>
-                    </button>
-                  )}
-                </div>
-              )}
-              {showScrollButton && !isFormSheetOpen && !isMobile && (
+              <div className="absolute bottom-full right-[3%] md:right-0 mb-2 z-50 flex flex-col items-end gap-2">
+                {hasPromptContent && !isSessionActive && !hasComposerSuggestions && (
+                  <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onTouchEnd={(e) => {
+                      e.preventDefault()
+                      handleClearPrompt()
+                    }}
+                    onClick={handleClearPrompt}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-destructive hover:bg-destructive/90 text-destructive-foreground border border-destructive/60 hover:border-destructive shadow-md shadow-destructive/30 hover:shadow-destructive/50 backdrop-blur-md transition-all duration-200 active:scale-95 hover:scale-105 ring-1 ring-destructive/20 hover:ring-destructive/40"
+                    aria-label="Clear"
+                  >
+                    <X className="w-5 h-5" />
+                    <span className="text-sm font-medium hidden sm:inline">Clear</span>
+                  </button>
+                )}
+              </div>
+              {showScrollButton && !isMobile && (
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -1070,11 +1066,12 @@ export function SessionDetail() {
               {minimizedForm && (
                 <MinimizedFormIndicator
                   form={minimizedForm}
+                  variant={isMobile ? 'slim' : 'bar'}
                   onRestore={handleRestoreForm}
                   onDismiss={handleDismissMinimizedForm}
                 />
               )}
-              {currentForm && !minimizedForm && (
+              {currentForm && !isMobile && !minimizedForm && (
                 <FormPrompt
                   key={currentForm.id}
                   form={currentForm}
@@ -1084,8 +1081,21 @@ export function SessionDetail() {
                   onAskSideQuestion={() => handleAskSideQuestion('')}
                 />
               )}
-              <div className={cn(isFormOpen && "bg-background", isFormSheetOpen && "shrink-0 px-[3%]")}>
-                <div className={cn(!isFormSheetOpen && "px-[3%] md:px-0")}>
+              {currentForm && isMobile && (
+                <div hidden={Boolean(minimizedForm)}>
+                  <ComposerRequestDock
+                    key={currentForm.id}
+                    form={currentForm}
+                    onReply={replyToForm}
+                    onCancel={cancelForm}
+                    onMinimize={() => handleMinimizeForm(currentForm)}
+                    onAskSideQuestion={() => handleAskSideQuestion('')}
+                    suspended={Boolean(minimizedForm)}
+                  />
+                </div>
+              )}
+              <div className={cn(isFormOpen && "bg-background")}>
+                <div className="px-[3%] md:px-0">
                   <SessionSendErrorBanner sessionId={sessionId} isConnected={streamConnected} isReconnecting={streamReconnecting} />
                   <SessionGoalBar sessionID={sessionId} directory={resolvedDirectory} />
                   {isMobile ? (
@@ -1096,7 +1106,7 @@ export function SessionDetail() {
                       isSessionActive={isSessionActive}
                       pending={pendingPrompts}
                       connected={streamConnected}
-                      showScrollButton={showScrollButton && !isFormSheetOpen}
+                      showScrollButton={showScrollButton}
                       onScrollToBottom={scrollToBottom}
                       onChildSessionClick={handleChildSessionClick}
                       multiRunTarget={multiRunTarget}

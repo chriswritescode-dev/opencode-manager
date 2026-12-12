@@ -1,13 +1,19 @@
 import { useEffect, useId, useState } from 'react'
 import { ChevronDown, ChevronUp, Send } from 'lucide-react'
-import type { PermissionReply, PermissionRequest } from '@opencode-manager/shared/opencode'
+import type {
+  FormAnswer,
+  FormInfo,
+  PermissionReply,
+  PermissionRequest,
+} from '@opencode-manager/shared/opencode'
 import { getPermissionAlwaysScope, getPermissionPhrase } from '@opencode-manager/shared/notifications'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { showToast } from '@/lib/toast'
+import { FormPrompt } from './FormPrompt'
 import { PermissionRequestDetails } from './PermissionRequestDetails'
 
-interface ComposerRequestDockProps {
+interface PermissionDockProps {
   permission: PermissionRequest
   onRespond: (
     permissionID: string,
@@ -15,9 +21,52 @@ interface ComposerRequestDockProps {
     response: PermissionReply,
     message?: string,
   ) => Promise<void>
+  form?: never
+  onReply?: never
+  onCancel?: never
+  onMinimize?: never
+  onAskSideQuestion?: never
 }
 
-export function ComposerRequestDock({ permission, onRespond }: ComposerRequestDockProps) {
+interface FormDockProps {
+  form: FormInfo
+  onReply: (formID: string, answer: FormAnswer) => Promise<void>
+  onCancel: (formID: string) => Promise<void>
+  onMinimize?: () => void
+  onAskSideQuestion?: () => void
+  suspended?: boolean
+  permission?: never
+  onRespond?: never
+}
+
+type ComposerRequestDockProps = PermissionDockProps | FormDockProps
+
+export function ComposerRequestDock(props: ComposerRequestDockProps) {
+  if (props.permission) {
+    return <PermissionRequestDock permission={props.permission} onRespond={props.onRespond} />
+  }
+  return (
+    <section data-testid="composer-form-dock" aria-label="Pending form" className="mb-2">
+      <FormPrompt
+        variant="dock"
+        form={props.form}
+        onReply={props.onReply}
+        onCancel={props.onCancel}
+        onMinimize={props.onMinimize}
+        onAskSideQuestion={props.onAskSideQuestion}
+        suspended={props.suspended}
+      />
+    </section>
+  )
+}
+
+function PermissionRequestDock({
+  permission,
+  onRespond,
+}: {
+  permission: PermissionRequest
+  onRespond: PermissionDockProps['onRespond']
+}) {
   const [expanded, setExpanded] = useState(false)
   const [confirmingAlways, setConfirmingAlways] = useState(false)
   const [message, setMessage] = useState('')

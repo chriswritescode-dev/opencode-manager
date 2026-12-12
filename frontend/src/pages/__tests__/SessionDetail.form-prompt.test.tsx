@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { makeForm, makeSession } from '@/test/fixtures/api'
 import { connectTestEventStream } from '@/test/render'
@@ -173,7 +173,7 @@ describe('SessionDetail form prompt session scoping', () => {
     expect(screen.getByRole('button', { name: 'Dismiss form' })).toBeInTheDocument()
   })
 
-  it('fills the prompt overlay from the header to the prompt while a form is open on mobile', async () => {
+  it('renders the form request dock in the composer overlay on mobile', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 480 })
     installMatchMedia(true)
 
@@ -183,8 +183,8 @@ describe('SessionDetail form prompt session scoping', () => {
       forms: formsRoute(() => [viewedSessionForm]),
     })
 
-    await screen.findAllByText('Continue A')
-    expect(screen.getByTestId('prompt-overlay')).toHaveClass('top-0')
+    expect(await screen.findByTestId('composer-form-dock')).toBeInTheDocument()
+    expect(screen.getByTestId('prompt-overlay')).not.toHaveClass('top-0')
   })
 
   it('bounds the form card by the space above the prompt on desktop so its header stays visible', async () => {
@@ -200,7 +200,7 @@ describe('SessionDetail form prompt session scoping', () => {
     expect(overlay.firstElementChild).toHaveClass('max-h-full', 'min-h-0', 'pointer-events-auto')
   })
 
-  it('keeps the prompt overlay anchored without an open form or once the form is minimized', async () => {
+  it('keeps the prompt overlay anchored and collapses the dock into a slim bar', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 480 })
     installMatchMedia(true)
 
@@ -224,11 +224,63 @@ describe('SessionDetail form prompt session scoping', () => {
       })
     })
 
-    await waitFor(() => expect(screen.getByTestId('prompt-overlay')).toHaveClass('top-0'))
+    expect(await screen.findByTestId('composer-form-dock')).toBeInTheDocument()
+    expect(screen.getByTestId('prompt-overlay')).not.toHaveClass('top-0')
 
     await userEvent.click(screen.getByRole('button', { name: 'Drag to minimize' }))
 
-    await waitFor(() => expect(screen.getByTestId('prompt-overlay')).not.toHaveClass('top-0'))
+    expect(await screen.findByText(/1 left/)).toBeInTheDocument()
+    expect(screen.getByTestId('prompt-overlay')).not.toHaveClass('top-0')
+  })
+
+  it('pages through a dock form, collapses to the remaining count, and restores the same page', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 480 })
+    installMatchMedia(true)
+
+    const pagedForm = makeForm({
+      id: 'form-paged',
+      sessionID: VIEWED_SESSION_ID,
+      title: 'Continue A',
+      fields: [
+        { key: 'q0', title: 'First', type: 'boolean' },
+        { key: 'q1', title: 'Second', type: 'boolean' },
+        { key: 'q2', title: 'Third', type: 'boolean' },
+      ],
+    })
+
+    const { fetchFake } = renderSessionPage({
+      route: `/repos/1/sessions/${VIEWED_SESSION_ID}`,
+      session: viewedSession(),
+      forms: formsRoute(() => [pagedForm]),
+    })
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('1 of 3')).toBeVisible()
+
+    await user.click(within(screen.getByRole('group', { name: /First/ })).getByRole('button', { name: 'Yes' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('2 of 3')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Drag to minimize' }))
+    expect(await screen.findByText(/2 left/)).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: /Second/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /2 left/ }))
+    expect(screen.getByText('2 of 3')).toBeVisible()
+
+    await user.click(within(screen.getByRole('group', { name: /Second/ })).getByRole('button', { name: 'Yes' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.click(within(screen.getByRole('group', { name: /Third/ })).getByRole('button', { name: 'Yes' }))
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.findRequests('POST', `/api/opencode/api/session/${VIEWED_SESSION_ID}/form/form-paged/reply`),
+      ).toHaveLength(1)
+    })
+    expect(
+      fetchFake.lastRequest('POST', `/api/opencode/api/session/${VIEWED_SESSION_ID}/form/form-paged/reply`)?.body,
+    ).toEqual({ answer: { q0: true, q1: true, q2: true } })
   })
 
   it('does not show a pending form for a session that no longer exists', async () => {
