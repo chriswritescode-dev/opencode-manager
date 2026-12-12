@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useMobile } from '@/hooks/useMobile'
 import { useSettings } from '@/hooks/useSettings'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
@@ -25,6 +26,7 @@ export function GeneralSettings() {
   const [serverId] = useSidebarServerSelection()
   const [newSessionDefault, setNewSessionDefault] = useState<NewSessionDefaultMode>(readNewSessionDefault)
   const isLocalServer = serverId === LOCAL_OPENCODE_SERVER_ID
+  const isMobile = useMobile()
 
   const handleNewSessionDefault = (mode: NewSessionDefaultMode) => {
     writeNewSessionDefault(mode)
@@ -153,25 +155,27 @@ export function GeneralSettings() {
         </Select>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0 space-y-0.5">
-          <Label>Start new sessions in</Label>
-          <p className="text-sm text-muted-foreground">
-            Choose which project the phone home opens with
-          </p>
+      {isMobile && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="min-w-0 space-y-0.5">
+            <Label>Start new sessions in</Label>
+            <p className="text-sm text-muted-foreground">
+              Choose which project the phone home opens with
+            </p>
+          </div>
+          <div className="shrink-0">
+            <RadioOptionGroup
+              name="new-session-default"
+              value={newSessionDefault}
+              onChange={handleNewSessionDefault}
+              options={[
+                { value: 'recent-project', label: 'Most recent project' },
+                { value: 'default-directory', label: 'Default project' },
+              ]}
+            />
+          </div>
         </div>
-        <div className="shrink-0">
-          <RadioOptionGroup
-            name="new-session-default"
-            value={newSessionDefault}
-            onChange={handleNewSessionDefault}
-            options={[
-              { value: 'recent-project', label: 'Most recent project' },
-              { value: 'default-directory', label: 'Default project' },
-            ]}
-          />
-        </div>
-      </div>
+      )}
 
       <div className="divide-y divide-border">
         <div className="flex items-start justify-between gap-4 py-3">

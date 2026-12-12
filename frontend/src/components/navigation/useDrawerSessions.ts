@@ -150,7 +150,7 @@ export function useDrawerSessions(
       if (session.time.archived) continue
       const directory = session.location.directory
       const record = records[attentionKey(serverId, session.id)]
-      if (record?.hidden) continue
+      if (record?.hidden && !trimmedSearch) continue
 
       let repo: Repo | null = null
       let projectName: string
@@ -193,18 +193,22 @@ export function useDrawerSessions(
     repoByDirectory,
     serverId,
     sessions,
+    trimmedSearch,
   ])
 
   const pinned = useMemo(() => rows.filter((entry) => entry.isPinned), [rows])
   const recents = useMemo(() => rows.filter((entry) => !entry.isPinned), [rows])
 
   useEffect(() => {
+    const visibleRows = rows.filter(
+      (entry) => !records[attentionKey(serverId, entry.session.id)]?.hidden,
+    )
     publishLive({
       serverId,
-      unreadCount: rows.filter((entry) => entry.unread).length,
-      needsInputCount: rows.filter((entry) => entry.needsInput).length,
+      unreadCount: visibleRows.filter((entry) => entry.unread).length,
+      needsInputCount: visibleRows.filter((entry) => entry.needsInput).length,
       sessions: Object.fromEntries(
-        rows.map((entry) => [
+        visibleRows.map((entry) => [
           entry.session.id,
           {
             title: entry.session.title ?? 'Untitled Session',
@@ -214,7 +218,7 @@ export function useDrawerSessions(
         ]),
       ),
     })
-  }, [publishLive, rows, serverId])
+  }, [publishLive, records, rows, serverId])
 
   return {
     serverId,

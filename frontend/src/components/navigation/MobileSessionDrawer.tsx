@@ -82,7 +82,7 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
       className="fixed inset-y-0 left-0 z-0 flex w-[min(78vw,400px)] touch-pan-y flex-col border-r border-border bg-background pt-safe"
       style={{ transform: `scale(${scale})`, transformOrigin: 'left center', opacity: 0.6 + 0.4 * progress }}
     >
-      <div className="flex-1 overflow-y-auto min-h-0">
+      <div className="flex-1 touch-pan-y overflow-y-auto min-h-0">
         <div
           data-drawer-gesture={isSearching ? 'ignore' : undefined}
           className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background/90 px-3 py-2 backdrop-blur-sm"

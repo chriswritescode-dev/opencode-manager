@@ -140,6 +140,20 @@ describe('MobileDrawerShell', () => {
     await waitFor(() => expect(capturedSearch.current).not.toContain('mobileTab=drawer'))
   })
 
+  it('closes the drawer on a leftward drag that starts inside the drawer body', async () => {
+    const { capturedSearch } = renderShell({ route: '/?mobileTab=drawer' })
+    const dialog = screen.getByRole('dialog', { name: 'Sessions' })
+    const body = dialog.querySelector('.overflow-y-auto')
+    if (!body) throw new Error('drawer body not rendered')
+    expect(body).toHaveClass('touch-pan-y')
+
+    fireEvent.pointerDown(body, { clientX: 200, clientY: 300, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(body, { clientX: 120, clientY: 300, pointerId: 1 })
+    fireEvent.pointerUp(body, { clientX: 30, clientY: 300, pointerId: 1 })
+
+    await waitFor(() => expect(capturedSearch.current).not.toContain('mobileTab=drawer'))
+  })
+
   it('navigates to the back target instead of opening when one is set', async () => {
     const backTarget = '/repos/1/sessions/ses_parent'
     const { capturedPathname, capturedSearch } = renderShell({

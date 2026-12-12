@@ -87,9 +87,11 @@ interface RenderDrawerOptions {
   sessions?: SessionInfo[]
   pins?: SessionPin[]
   remote?: boolean
+  search?: string
+  isSearching?: boolean
 }
 
-function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false }: RenderDrawerOptions = {}) {
+function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false }: RenderDrawerOptions = {}) {
   if (remote) useSidebarServerStore.setState({ serverId: remoteServer.id })
   const capturedPathname = { current: '' }
   const capturedSearch = { current: '' }
@@ -97,7 +99,7 @@ function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions,
 
   const result = renderWithProviders(
     <>
-      <DrawerSessionList />
+      <DrawerSessionList search={search} isSearching={isSearching} />
       <LocationCatcher capturedPathname={capturedPathname} capturedSearch={capturedSearch} />
     </>,
     {
@@ -240,6 +242,31 @@ describe('DrawerSessionList', () => {
         `${LOCAL_OPENCODE_SERVER_ID}:s-new`
       ]?.hidden,
     ).toBe(true)
+  })
+
+  it('finds a hidden session through search and offers to unhide it', async () => {
+    useSessionAttentionStore.setState({
+      ...useSessionAttentionStore.getState(),
+      records: { [`${LOCAL_OPENCODE_SERVER_ID}:s-hidden`]: { hidden: true } },
+    })
+    const initial = renderDrawer()
+    await screen.findByText('Alpha newest session')
+    expect(screen.queryByText('Hidden session')).not.toBeInTheDocument()
+    initial.unmount()
+
+    const { user } = renderDrawer({ search: 'Hidden', isSearching: true })
+    await screen.findByText('Hidden session')
+
+    fireEvent.contextMenu(sessionRow('Hidden session'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Unhide' }))
+
+    await waitFor(() => {
+      expect(
+        parseAttention(readStoredValue(SESSION_ATTENTION_STORAGE_KEY)).records[
+          `${LOCAL_OPENCODE_SERVER_ID}:s-hidden`
+        ]?.hidden,
+      ).toBe(false)
+    })
   })
 
   it('navigates to the session path and closes the drawer when a row is tapped', async () => {

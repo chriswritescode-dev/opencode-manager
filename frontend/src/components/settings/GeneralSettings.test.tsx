@@ -7,7 +7,7 @@ import { readNewSessionDefault } from '@/components/session/newSessionDefault'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { renderWithProviders } from '@/test/render'
 import { createSettingsServer } from '@/test/fixtures/settingsServer'
-import { installPointerCapture } from '@/test/browserFakes'
+import { installPointerCapture, installWindowSize } from '@/test/browserFakes'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 import type { VersionInfo } from '@/api/settings'
 
@@ -35,9 +35,11 @@ const modelRoutes: FetchRoute[] = [
 interface RenderOptions {
   version?: Partial<VersionInfo>
   patch?: () => FetchRouteResult | Promise<FetchRouteResult>
+  width?: number
 }
 
 async function renderGeneral(options: RenderOptions = {}) {
+  installWindowSize(options.width ?? 1024)
   const settings = createSettingsServer(
     {
       theme: 'dark',
@@ -151,15 +153,23 @@ describe('GeneralSettings', () => {
     expect(await screen.findByText('Saving...')).toBeInTheDocument()
   })
 
-  it('persists the new-session start preference', async () => {
+  it('persists the new-session start preference on a phone viewport', async () => {
     const user = userEvent.setup()
-    await renderGeneral()
+    await renderGeneral({ width: 375 })
 
     expect(screen.getByRole('radio', { name: 'Most recent project' })).toBeChecked()
 
     await user.click(screen.getByRole('radio', { name: 'Default project' }))
 
     expect(readNewSessionDefault()).toBe('default-directory')
+  })
+
+  it('hides the phone new-session start preference on desktop', async () => {
+    await renderGeneral()
+
+    expect(screen.queryByText('Choose which project the phone home opens with')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Most recent project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Default project' })).not.toBeInTheDocument()
   })
 
   it('links to all schedules on the local server', async () => {
