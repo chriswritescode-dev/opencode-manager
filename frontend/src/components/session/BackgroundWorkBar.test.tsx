@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { useLocation } from 'react-router-dom'
 import type { SessionMessageAssistant, SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import type { JsonObject } from '@opencode-manager/shared/utils'
+import type { MultiRun, MultiRunEntry } from '@opencode-manager/shared/schemas'
 import type { ShellInfo } from '@/api/opencode'
 import { clearShellExitRecord, recordShellExit } from '@/lib/backgroundWork'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
@@ -100,11 +102,46 @@ const backgroundSubagentTool = (childSessionID: string, description = 'Explore')
   time: { created: 1 },
 })
 
+const multiRunsWithEntry = (status: MultiRunEntry['status'], sessionId: string | null): MultiRun[] => [
+  {
+    id: 3,
+    repoId: 7,
+    serverId: 'local',
+    directory: null,
+    name: 'Sweep',
+    prompt: 'go',
+    isolated: true,
+    baseRef: 'main',
+    createdAt: 1,
+    entries: [
+      {
+        id: 11,
+        model: 'openai/gpt-4o',
+        status,
+        sessionId,
+        directory: '/workspaces/sweep',
+        isolated: true,
+        error: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+    fusions: [],
+  },
+]
+
 interface BackgroundWorkBarFixture {
   shells?: ShellInfo[]
   listLoader?: () => Promise<FetchRouteResult> | FetchRouteResult
   outputLoader?: (request: RecordedFetchRequest) => Promise<FetchRouteResult> | FetchRouteResult
   sessionLoader?: () => Promise<FetchRouteResult> | FetchRouteResult
+  variant?: 'bar' | 'pill'
+  multiRuns?: MultiRun[]
+}
+
+function LocationProbe() {
+  const location = useLocation()
+  return <div data-testid="location-probe">{location.search}</div>
 }
 
 function renderBar(
@@ -116,15 +153,21 @@ function renderBar(
   const shellList = fixture.listLoader ?? (() => ({ json: { data: fixture.shells ?? [] } }))
   const sessionLoader = fixture.sessionLoader ?? (() => new Promise<FetchRouteResult>(() => {}))
   const outputLoader = fixture.outputLoader ?? (() => ({ json: { data: { output: '', cursor: 0, size: 0, truncated: false } } }))
+  const isPill = fixture.variant === 'pill'
 
   return renderWithProviders(
-    <BackgroundWorkBar
-      sessionID="session-1"
-      directory="/repo"
-      messages={messages}
-      isSessionActive={isSessionActive}
-      onChildSessionClick={onChildSessionClick}
-    />,
+    <>
+      <BackgroundWorkBar
+        sessionID="session-1"
+        directory="/repo"
+        messages={messages}
+        isSessionActive={isSessionActive}
+        onChildSessionClick={onChildSessionClick}
+        variant={fixture.variant}
+        multiRunTarget={isPill ? { kind: 'repo', repoId: 7 } : undefined}
+      />
+      {isPill && <LocationProbe />}
+    </>,
     {
       auth: false,
       theme: false,
@@ -133,6 +176,7 @@ function renderBar(
         { method: 'GET', path: SHELLS_PATH, respond: () => shellList() },
         { method: 'GET', path: `${SHELLS_PATH}/:id/output`, respond: (request) => outputLoader(request) },
         { method: 'DELETE', path: `${SHELLS_PATH}/:id`, respond: () => ({ status: 204 }) },
+        { method: 'GET', path: '/api/multi-runs', respond: () => ({ json: { runs: fixture.multiRuns ?? [] } }) },
         { method: 'POST', path: '/api/opencode/api/session/:sessionID/background', respond: () => ({ status: 204 }) },
         { method: 'GET', path: '/api/opencode/api/session/:sessionID', respond: () => sessionLoader() },
       ],
@@ -517,5 +561,45 @@ describe('BackgroundWorkBar', () => {
     await act(async () => {
       resolveFirst?.({ json: { data: { output: '', cursor: 0, size: 0, truncated: false } } })
     })
+  })
+
+  it('renders a running pill that expands to the shell actions', async () => {
+    resetSessionStatus()
+    renderBar([], false, { variant: 'pill', shells: [shell('dev')] })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
+
+    expect(screen.getByText('npm run dev')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kill npm run dev' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Output' })).toBeInTheDocument()
+  })
+
+  it('renders no pill while nothing is running', async () => {
+    resetSessionStatus()
+    const result = renderBar([], false, { variant: 'pill' })
+
+    await waitFor(() => expect(result.fetchFake.lastRequest('GET', SHELLS_PATH)).toBeDefined())
+    expect(screen.queryByRole('button', { name: /running/ })).not.toBeInTheDocument()
+  })
+
+  it('lists a running multi-run entry that opens the multi-run sheet', async () => {
+    resetSessionStatus()
+    act(() => {
+      useSessionStatus.getState().setStatus('ses_run', { type: 'busy' })
+    })
+    renderBar([], false, { variant: 'pill', multiRuns: multiRunsWithEntry('started', 'ses_run') })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Sweep/ }))
+
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('dialog=multiRuns')
+  })
+
+  it('hides a multi-run entry whose session is idle', async () => {
+    resetSessionStatus()
+    const result = renderBar([], false, { variant: 'pill', multiRuns: multiRunsWithEntry('started', 'ses_idle') })
+
+    await waitFor(() => expect(result.fetchFake.lastRequest('GET', '/api/multi-runs')).toBeDefined())
+    expect(screen.queryByRole('button', { name: /running/ })).not.toBeInTheDocument()
   })
 })

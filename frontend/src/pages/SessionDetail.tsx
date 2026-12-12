@@ -82,6 +82,7 @@ import { RemoteMultiRun } from "@/components/repo/RemoteMultiRunButton";
 import { RepoSecretsDialog } from "@/components/secrets/RepoSecretsDialog";
 import { ServerSchedulesDialog } from "@/components/schedules/ServerSchedulesDialog";
 import { BackgroundWorkBar } from "@/components/session/BackgroundWorkBar";
+import { ComposerPillRows } from "@/components/session/ComposerPillRows";
 import { SessionGoalBar } from "@/components/session/SessionGoalBar";
 import { useDialogParam } from "@/hooks/useDialogParam";
 import { useTerminalDialogParam } from "@/hooks/useOpenTerminal";
@@ -93,7 +94,7 @@ import { SideQuestionDialog } from "@/components/session/SideQuestionDialog";
 import { SessionMessagePickerDialog } from "@/components/session/SessionMessagePickerDialog";
 import { ChangesWalkthroughSheet, type WalkthroughSourceRequest } from "@/components/session/ChangesWalkthroughSheet";
 import { ToolSidePanel } from "@/components/navigation/ToolSidePanel";
-import type { WalkthroughSource } from "@opencode-manager/shared/schemas";
+import type { MultiRunTarget, WalkthroughSource } from "@opencode-manager/shared/schemas";
 import { useToolPanel } from "@/hooks/useToolPanel";
 
 const OLDER_HISTORY_SCROLL_THRESHOLD_PX = 200
@@ -132,6 +133,10 @@ export function SessionDetail() {
   const swipeNav = useSwipeNavigation();
   const repoId = Number(id) || 0;
   const isAssistantSession = new URLSearchParams(location.search).get('assistant') === '1';
+  const multiRunTarget = useMemo<MultiRunTarget | undefined>(
+    () => (isRemoteServer || isAssistantSession || repoId <= 0 ? undefined : { kind: 'repo', repoId }),
+    [isRemoteServer, isAssistantSession, repoId],
+  );
   const { preferences, updateSettings } = useSettings();
   const { open: openSettings, openTab: openSettingsTab } = useSettingsDialog();
   const messageContainerRef = useRef<HTMLDivElement>(null);
@@ -991,7 +996,6 @@ export function SessionDetail() {
                 />
               }
             />
-            <ReconnectingBanner key={sessionId} connected={streamConnected} />
           </div>
         )}
         <div key={sessionId} data-testid="session-message-scroll" ref={attachMessageContainer} onScroll={handleMessageScroll} className={cn("flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_16px,black)]", isMobile && "pt-[calc(var(--safe-area-top)_+_3.25rem)]")} style={{ paddingBottom: promptOverlayHeight + inputBottomOffset + PROMPT_OVERLAY_CLEARANCE_PX }}>
@@ -1052,7 +1056,7 @@ export function SessionDetail() {
                   )}
                 </div>
               )}
-              {showScrollButton && !isFormSheetOpen && (
+              {showScrollButton && !isFormSheetOpen && !isMobile && (
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -1084,13 +1088,28 @@ export function SessionDetail() {
                 <div className={cn(!isFormSheetOpen && "px-[3%] md:px-0")}>
                   <SessionSendErrorBanner sessionId={sessionId} isConnected={streamConnected} isReconnecting={streamReconnecting} />
                   <SessionGoalBar sessionID={sessionId} directory={resolvedDirectory} />
-                  <BackgroundWorkBar
-                    sessionID={sessionId}
-                    directory={sessionDirectory}
-                    messages={messages}
-                    isSessionActive={isSessionActive}
-                    onChildSessionClick={handleChildSessionClick}
-                  />
+                  {isMobile ? (
+                    <ComposerPillRows
+                      sessionID={sessionId}
+                      directory={sessionDirectory}
+                      messages={messages}
+                      isSessionActive={isSessionActive}
+                      pending={pendingPrompts}
+                      connected={streamConnected}
+                      showScrollButton={showScrollButton && !isFormSheetOpen}
+                      onScrollToBottom={scrollToBottom}
+                      onChildSessionClick={handleChildSessionClick}
+                      multiRunTarget={multiRunTarget}
+                    />
+                  ) : (
+                    <BackgroundWorkBar
+                      sessionID={sessionId}
+                      directory={sessionDirectory}
+                      messages={messages}
+                      isSessionActive={isSessionActive}
+                      onChildSessionClick={handleChildSessionClick}
+                    />
+                  )}
                 </div>
                 <SessionTranscriptContext.Provider value={transcriptSnapshot}>
                   <PromptInput

@@ -90,6 +90,7 @@ export function sessionPageRoutes(options: SessionPageOptions = {}): FetchRoute[
     { method: 'GET', path: '/api/opencode/api/permission/request', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/form', respond: options.forms ?? (() => ({ json: { data: [] } })) },
     { method: 'GET', path: '/api/opencode/api/shell', respond: () => ({ json: { data: [] } }) },
+    { method: 'GET', path: '/api/multi-runs', respond: () => ({ json: { runs: [] } }) },
     { method: 'GET', path: '/api/opencode/api/agent', respond: () => ({ json: { data: [] } }) },
     {
       method: 'GET',
