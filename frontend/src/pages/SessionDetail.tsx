@@ -57,7 +57,7 @@ import { useSwipeNavigation } from "@/contexts/swipe-navigation-context";
 import { useOpenCodeServers, useOpenCodeServerStatuses } from "@/hooks/useOpenCodeServers";
 import { serverScopedKey } from "@/lib/serverScope";
 import { useSessionStatus } from "@/stores/sessionStatusStore";
-import { useSessionAttentionStore } from "@/stores/sessionAttentionStore";
+import { attentionKey, useSessionAttentionStore } from "@/stores/sessionAttentionStore";
 import type { PageCommandActions } from "@/lib/builtinCommands";
 import { useRedoMessage, useUndoMessage } from "@/hooks/useUndoMessage";
 import { usePermissions, useForms } from "@/contexts/event-context";
@@ -265,12 +265,6 @@ export function SessionDetail() {
     ));
   }, [sessionId, session?.location.directory]);
 
-  useEffect(() => {
-    if (!sessionId || !session) return;
-    if (document.visibilityState !== 'visible') return;
-    useSessionAttentionStore.getState().markViewed(serverId, sessionId, Date.now());
-  }, [serverId, sessionId, session?.time.updated, session]);
-
   const { isConnected, isReconnecting } = useSSE(sessionDirectory, sessionId);
   const { statusById } = useOpenCodeServerStatuses({ enabled: isRemoteServer });
   const remoteServerConnected = statusById[serverId]?.connected === true;
@@ -326,6 +320,37 @@ export function SessionDetail() {
   }, [messagePickerMode, sessionId, revertMessageID, serverId]);
 
   const messagesContentVersion = useMemo(() => getMessagesContentVersion(messages), [messages]);
+  const liveSessionActivityAt = useSessionAttentionStore((state) => (
+    state.live.serverId === serverId && sessionId ? state.live.sessions[sessionId]?.activityAt : undefined
+  ));
+  const sessionActivityAt = Math.max(session?.time.idle ?? 0, session?.time.updated ?? 0, liveSessionActivityAt ?? 0);
+  const openedAttentionKeyRef = useRef<string | null>(null);
+
+  const syncSessionViewed = useCallback(() => {
+    if (!sessionId || (!session && liveSessionActivityAt === undefined)) return;
+    if (document.visibilityState !== 'visible') return;
+    const key = attentionKey(serverId, sessionId);
+    const isInitialView = openedAttentionKeyRef.current !== key;
+    openedAttentionKeyRef.current = key;
+    const store = useSessionAttentionStore.getState();
+    if (!isInitialView && store.records[key]?.manualUnread === true) return;
+    store.markViewed(serverId, sessionId, Math.max(Date.now(), sessionActivityAt));
+  }, [liveSessionActivityAt, serverId, session, sessionActivityAt, sessionId]);
+
+  useEffect(() => {
+    syncSessionViewed();
+  }, [syncSessionViewed, messagesContentVersion, transcriptStatus]);
+
+  useEffect(() => {
+    const handleAttentionSync = () => syncSessionViewed();
+    document.addEventListener('visibilitychange', handleAttentionSync);
+    window.addEventListener('focus', handleAttentionSync);
+    return () => {
+      document.removeEventListener('visibilitychange', handleAttentionSync);
+      window.removeEventListener('focus', handleAttentionSync);
+    };
+  }, [syncSessionViewed]);
+
   const isTranscriptLoading = repoLoading || sessionLoading || messagesLoading;
 
   const attachMessageContainer = useCallback((element: HTMLDivElement | null) => {

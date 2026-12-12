@@ -14,6 +14,7 @@ export type DictationGestureEvent =
   | { type: 'press', x: number, y: number, at: number }
   | { type: 'move', x: number, y: number }
   | { type: 'release', x: number, y: number, at: number }
+  | { type: 'lock' }
   | { type: 'stop' }
   | { type: 'cancel' }
   | { type: 'reset' }
@@ -83,6 +84,9 @@ export function dictationGesture(
       }
       return { state: { ...state, phase: 'done' }, action: 'send' }
     }
+    case 'lock':
+      if (!isActive(state.phase)) return unchanged(state)
+      return { state: { ...state, phase: 'locked' }, action: 'lock' }
     case 'stop':
       if (!isActive(state.phase)) return unchanged(state)
       return { state: { ...state, phase: 'done' }, action: 'insert' }

@@ -82,13 +82,17 @@ async function blobHasSpeech(
   blob: Blob,
   AudioContextClass: AudioContextConstructor,
   fallbackOnDecodeError: boolean,
+  allowEncodingError: boolean,
 ): Promise<boolean> {
   let context: AudioContext | null = null
   try {
     context = new AudioContextClass()
     const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer())
     return audioBufferHasSpeech(audioBuffer)
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'EncodingError' && !allowEncodingError) {
+      return false
+    }
     return fallbackOnDecodeError
   } finally {
     await context?.close().catch(() => undefined)
@@ -415,6 +419,7 @@ export class AudioRecorder {
       combinedBlob,
       AudioContextClass,
       this.vadActive ? this.vadHasSpoken : true,
+      this.vadActive && this.vadHasSpoken,
     )
     if (this.isAborted) {
       return

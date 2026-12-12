@@ -385,7 +385,11 @@ describe('PromptInput phone dictation', () => {
 
     await act(async () => {
       fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 280))
+    })
+    await act(async () => {
       fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
     })
 
@@ -417,6 +421,21 @@ describe('PromptInput phone dictation', () => {
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
   })
 
+  it('locks into the scope bar when released before getUserMedia resolves', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation()
+    recorder.getUserMedia.mockImplementation(() => new Promise<never>(() => undefined))
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+    expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+  })
+
   it('cancels on a left swipe without inserting or sending', async () => {
     const { fetchFake, recorder } = await renderPhoneDictation()
 
@@ -443,7 +462,11 @@ describe('PromptInput phone dictation', () => {
 
     await act(async () => {
       fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 280))
+    })
+    await act(async () => {
       fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
     })
 

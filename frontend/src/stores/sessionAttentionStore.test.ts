@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { makeSession } from '@/test/fixtures/api'
 import { renderSessionPage } from '@/test/sessionPage'
@@ -186,5 +186,87 @@ describe('SessionDetail attention recording', () => {
       const record = useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 'session-1')]
       expect(record?.lastViewedAt).toBeGreaterThan(0)
     })
+  })
+
+  it('covers live activity that arrives while the session stays open', async () => {
+    const session = makeSession({ id: 'session-1', location: { directory: '/test/repo' }, time: { created: 1, updated: 900 } })
+    renderSessionPage({ session })
+    const key = attentionKey(LOCAL_OPENCODE_SERVER_ID, 'session-1')
+
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThan(0)
+    })
+
+    const activityAt = Date.now() + 60000
+    act(() => {
+      useSessionAttentionStore.getState().publishLive({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        unreadCount: 1,
+        needsInputCount: 0,
+        sessions: { 'session-1': { title: 'Session', path: '/repos/1/sessions/session-1', activityAt } },
+      })
+    })
+
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThanOrEqual(activityAt)
+    })
+    expect(isSessionUnread({ record: useSessionAttentionStore.getState().records[key], activityAt })).toBe(false)
+  })
+
+  it('marks the session viewed when the page becomes visible again', async () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    const session = makeSession({ id: 'session-1', location: { directory: '/test/repo' }, time: { created: 1, updated: 900 } })
+    renderSessionPage({ session })
+    const key = attentionKey(LOCAL_OPENCODE_SERVER_ID, 'session-1')
+    expect(useSessionAttentionStore.getState().records[key]).toBeUndefined()
+
+    const activityAt = Date.now()
+    act(() => {
+      useSessionAttentionStore.getState().publishLive({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        unreadCount: 1,
+        needsInputCount: 0,
+        sessions: { 'session-1': { title: 'Session', path: '/repos/1/sessions/session-1', activityAt } },
+      })
+    })
+    expect(useSessionAttentionStore.getState().records[key]).toBeUndefined()
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThanOrEqual(activityAt)
+    })
+  })
+
+  it('preserves manual unread when activity or focus arrives for the open session', async () => {
+    const session = makeSession({ id: 'session-1', location: { directory: '/test/repo' }, time: { created: 1, updated: 900 } })
+    renderSessionPage({ session })
+    const key = attentionKey(LOCAL_OPENCODE_SERVER_ID, 'session-1')
+
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[key]?.lastViewedAt).toBeGreaterThan(0)
+    })
+
+    act(() => {
+      useSessionAttentionStore.getState().setUnread(LOCAL_OPENCODE_SERVER_ID, 'session-1', true)
+    })
+    expect(useSessionAttentionStore.getState().records[key]?.manualUnread).toBe(true)
+
+    act(() => {
+      useSessionAttentionStore.getState().publishLive({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        unreadCount: 1,
+        needsInputCount: 0,
+        sessions: { 'session-1': { title: 'Session', path: '/repos/1/sessions/session-1', activityAt: Date.now() + 1000 } },
+      })
+    })
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(useSessionAttentionStore.getState().records[key]?.manualUnread).toBe(true)
   })
 })

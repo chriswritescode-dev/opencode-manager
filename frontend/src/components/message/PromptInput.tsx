@@ -91,6 +91,7 @@ const COMMAND_TRIGGER_PATTERN = /(^|\s)\/([a-zA-Z0-9_-]*)$/
 const FILE_FALLBACK_MATCH_TIER = 4
 const KEYBAR_HIDE_DELAY_MS = 250
 const DELIVERY_LONG_PRESS_MS = 500
+const MIN_HOLD_RECORDING_MS = 150
 const DRAFT_TRIGGER_HINT = 'Available after the first message'
 
 type KeybarKey = 'command' | 'mention' | 'bash'
@@ -207,7 +208,19 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     cancel: abortDictation,
     isProcessing: isDictationProcessing,
     isStarting: isDictationStarting,
+    isRecording: isDictationRecording,
   } = useDictation()
+  const dictationRecordingStartedAtRef = useRef(0)
+
+  useEffect(() => {
+    if (isDictationRecording) {
+      if (dictationRecordingStartedAtRef.current === 0) {
+        dictationRecordingStartedAtRef.current = Date.now()
+      }
+    } else {
+      dictationRecordingStartedAtRef.current = 0
+    }
+  }, [isDictationRecording])
   const voiceRef = useRef<VoiceConversationHandle>(null)
   const deliveryLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const deliveryLongPressFiredRef = useRef(false)
@@ -1436,10 +1449,24 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   }, [applyDictationGesture, abortDictation])
 
   const handleDictationPointerUp = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    const action = applyDictationGesture({ type: 'release', x: event.clientX, y: event.clientY, at: Date.now() })
-    if (action === 'send') completeDictation('send')
-    else if (action === 'cancel') abortDictation()
-  }, [applyDictationGesture, completeDictation, abortDictation])
+    const result = dictationGesture(dictationGestureRef.current, {
+      type: 'release',
+      x: event.clientX,
+      y: event.clientY,
+      at: Date.now(),
+    })
+    if (
+      result.action === 'send' &&
+      (isDictationStarting || !isDictationRecording || Date.now() - dictationRecordingStartedAtRef.current < MIN_HOLD_RECORDING_MS)
+    ) {
+      applyDictationGesture({ type: 'lock' })
+      return
+    }
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    if (result.action === 'send') completeDictation('send')
+    else if (result.action === 'cancel') abortDictation()
+  }, [applyDictationGesture, completeDictation, abortDictation, isDictationRecording, isDictationStarting])
 
   const handleDictationPointerCancel = useCallback(() => {
     applyDictationGesture({ type: 'cancel' })

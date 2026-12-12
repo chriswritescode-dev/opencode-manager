@@ -168,6 +168,8 @@ export const useSessionAttentionStore = create<SessionAttentionStore>()((set, ge
   markViewed: (serverId, sessionId, at) => {
     const state = get()
     const key = attentionKey(serverId, sessionId)
+    const current = state.records[key]
+    if (current && (current.lastViewedAt ?? 0) >= at && current.manualUnread === false) return
     const next = updateRecord(state, key, (record) => ({
       ...record,
       lastViewedAt: Math.max(record.lastViewedAt ?? 0, at),
@@ -179,10 +181,11 @@ export const useSessionAttentionStore = create<SessionAttentionStore>()((set, ge
   setUnread: (serverId, sessionId, unread) => {
     const state = get()
     const key = attentionKey(serverId, sessionId)
+    const liveActivityAt = state.live.serverId === serverId ? (state.live.sessions[sessionId]?.activityAt ?? 0) : 0
     const next = updateRecord(state, key, (record) => ({
       ...record,
       manualUnread: unread,
-      lastViewedAt: unread ? record.lastViewedAt : Math.max(record.lastViewedAt ?? 0, Date.now()),
+      lastViewedAt: unread ? record.lastViewedAt : Math.max(record.lastViewedAt ?? 0, Date.now(), liveActivityAt),
     }))
     persist(next)
     set({ records: next.records })

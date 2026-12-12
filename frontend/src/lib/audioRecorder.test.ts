@@ -403,6 +403,44 @@ describe('AudioRecorder no-speech', () => {
     expect(onDataAvailable).not.toHaveBeenCalled()
   })
 
+  it('calls setOnNoSpeech when decodeAudioData rejects with EncodingError in dictation mode', async () => {
+    class FakeAudioContext {
+      decodeAudioData = vi.fn().mockRejectedValue(new DOMException('Unable to decode audio data', 'EncodingError'))
+
+      close = vi.fn().mockResolvedValue(undefined)
+    }
+
+    Object.defineProperty(window, 'AudioContext', {
+      value: FakeAudioContext,
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      configurable: true,
+    })
+    await recorder.start()
+
+    const mr = FakeMediaRecorder._instances[0]
+    mr.ondataavailable?.({ data: new Blob(['encoded-dictation'], { type: 'audio/webm;codecs=opus' }) })
+
+    recorder.stop()
+
+    await waitFor(() => expect(onNoSpeech).toHaveBeenCalledTimes(1))
+    expect(onDataAvailable).not.toHaveBeenCalled()
+
+    Object.defineProperty(window, 'AudioContext', {
+      value: undefined,
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+      value: originalArrayBuffer,
+      configurable: true,
+      writable: true,
+    })
+  })
+
   it('calls setOnNoSpeech when decoded audio has no energy', async () => {
     class FakeAudioContext {
       decodeAudioData = vi.fn().mockResolvedValue({
