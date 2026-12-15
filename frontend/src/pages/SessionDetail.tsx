@@ -22,6 +22,7 @@ import { useRepoSiblings } from "@/hooks/useRepoSiblings";
 import { useSSE } from "@/hooks/useSSE";
 import { useVcsInfo } from "@/hooks/useVcsInfo";
 import { useUIState } from "@/stores/uiStateStore";
+import { useLastSessionStore } from "@/stores/lastSessionStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
 import { useShortcutActions } from "@/contexts/KeyboardShortcutsContext";
@@ -202,6 +203,12 @@ export function SessionDetail() {
   const remoteProjectBackPath = isRemoteServer && sessionDirectory
     ? getServerProjectPath(serverId, sessionDirectory)
     : '/';
+
+  const rememberSession = useLastSessionStore((state) => state.rememberSession);
+  useEffect(() => {
+    if (!isRemoteServer || !sessionId) return;
+    rememberSession(serverId, sessionId, sessionDirectory ?? undefined);
+  }, [isRemoteServer, serverId, sessionId, sessionDirectory, rememberSession]);
 
   useEffect(() => {
     if (!isRemoteServer) return;

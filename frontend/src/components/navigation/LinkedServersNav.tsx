@@ -1,4 +1,5 @@
 import { Check, ChevronDown, Laptop, Server, Settings2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import {
   LOCAL_OPENCODE_SERVER_ID,
   type OpenCodeServer,
@@ -8,6 +9,8 @@ import { useOpenCodeServers, useOpenCodeServerStatuses } from '@/hooks/useOpenCo
 import { useLocalActivityState, useServerActivityState } from '@/hooks/useActiveWork'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
+import { useLastSessionStore } from '@/stores/lastSessionStore'
+import { getServerSessionPath } from '@/lib/navigation'
 import { ActivityStateIndicator } from '@/components/activity/ActivityStateIndicator'
 import {
   DropdownMenu,
@@ -345,6 +348,17 @@ function SidebarServerList({
 }) {
   const { openTab } = useSettingsDialog()
   const localActivity = useLocalActivityState()
+  const navigate = useNavigate()
+  const getLastSession = useLastSessionStore((state) => state.getLastSession)
+
+  const handleSelectServer = (serverId: string) => {
+    onSelect(serverId)
+    if (serverId === LOCAL_OPENCODE_SERVER_ID) return
+    const last = getLastSession(serverId)
+    if (last) {
+      navigate(getServerSessionPath(serverId, last.sessionId))
+    }
+  }
 
   return (
     <nav aria-label="Servers" className="flex flex-col gap-0.5">
@@ -353,7 +367,7 @@ function SidebarServerList({
         name={LOCAL_SERVER_LABEL}
         active={selectedServerId === LOCAL_OPENCODE_SERVER_ID}
         activity={localActivity}
-        onSelect={() => onSelect(LOCAL_OPENCODE_SERVER_ID)}
+        onSelect={() => handleSelectServer(LOCAL_OPENCODE_SERVER_ID)}
       />
       {servers.map((server) => (
         <SidebarServerActivityRow
@@ -361,7 +375,7 @@ function SidebarServerList({
           server={server}
           active={selectedServerId === server.id}
           connected={statusById[server.id]?.connected ?? false}
-          onSelect={() => onSelect(server.id)}
+          onSelect={() => handleSelectServer(server.id)}
         />
       ))}
       <button
