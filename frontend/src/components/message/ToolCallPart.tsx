@@ -305,15 +305,12 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
       : failedShellExit !== undefined
         ? `exit ${failedShellExit}`
         : part.state.status
-  const commandBlock = (
-    <div className="text-sm">
-      <div className="flex items-center gap-2 mb-1">
-        <div className="text-muted-foreground">Command:</div>
-        <CopyButton content={displayCommand ?? ''} title="Copy command" />
-      </div>
-      <div className="bg-accent p-2 rounded text-xs overflow-x-auto whitespace-pre-wrap break-words">
+  const shellCommandBlock = (
+    <div className="flex items-center gap-2">
+      <div className="bg-accent min-w-0 flex-1 p-2 rounded text-xs overflow-x-auto whitespace-pre-wrap break-words">
         <span className="text-success">$</span> {displayCommand ?? ''}
       </div>
+      <CopyButton content={displayCommand ?? ''} title="Copy command" />
     </div>
   )
 
@@ -332,7 +329,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
 
       {part.state.status === 'running' && (
         <div className="text-sm">
-          {part.name === 'shell' ? commandBlock : (
+          {part.name === 'shell' ? shellCommandBlock : (
             <>
               <div className="text-muted-foreground mb-1">Input:</div>
               <ClickableJson json={part.state.input} onFileClick={onFileClick} />
@@ -347,7 +344,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
 
       {part.state.status === 'completed' && (
         <>
-          {part.name === 'shell' ? commandBlock : (
+          {part.name === 'shell' ? shellCommandBlock : (
             <div className="text-sm">
               <div className="text-muted-foreground mb-1">Input:</div>
               <ClickableJson json={part.state.input} onFileClick={onFileClick} />

@@ -816,18 +816,18 @@ describe('ToolCallPart shell details scrolling', () => {
 
     renderWithProviders(<ToolCallPart part={completedShell()} messageID="msg_1" />)
 
-    expect(screen.getByText('Command:')).toBeInTheDocument()
+    expect(screen.getByText((_content, element) => element?.textContent?.includes('$ seq 25') ?? false)).toBeInTheDocument()
     expect(scrollIntoView).not.toHaveBeenCalled()
   })
 
   it('scrolls once when the user opens the shell details', () => {
     renderWithProviders(<ToolCallPart part={completedShell()} messageID="msg_1" />)
 
-    expect(screen.queryByText('Command:')).not.toBeInTheDocument()
+    expect(screen.queryByText((_content, element) => element?.textContent?.includes('$ seq 25') ?? false)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Show shell details' }))
 
-    expect(screen.getByText('Command:')).toBeInTheDocument()
+    expect(screen.getByText((_content, element) => element?.textContent?.includes('$ seq 25') ?? false)).toBeInTheDocument()
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' })
   })
