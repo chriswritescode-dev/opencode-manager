@@ -1,4 +1,5 @@
 import { EventSource } from 'eventsource'
+import { DEFAULTS } from '@opencode-manager/shared/config'
 import { openCodeLocation, sessionIDFromEvent, type OpenCodeApi, type V2Event } from '@opencode-manager/shared/opencode'
 import { logger } from '../utils/logger'
 
@@ -148,15 +149,18 @@ export async function collectPendingReplayEvents(request: PendingReplayRequest):
   return { permissions, forms }
 }
 
-export function createAuthorizedEventSourceInit(authorization: string | null): EventSourceInit {
-  if (!authorization) return undefined
+export function createAuthorizedEventSourceInit(
+  authorization: string | null,
+  connectTimeoutMs: number = DEFAULTS.SSE.CONNECT_TIMEOUT_MS,
+): EventSourceInit {
   return {
     fetch: (input, init) =>
       fetch(input, {
         ...init,
+        signal: init?.signal ?? AbortSignal.timeout(connectTimeoutMs),
         headers: {
           ...(init?.headers ?? {}),
-          Authorization: authorization,
+          ...(authorization ? { Authorization: authorization } : {}),
         },
       }),
   }

@@ -12,7 +12,7 @@ import { logger } from '../utils/logger'
 const MOUNT_PREFIX = '/api/opencode/servers/'
 const REQUEST_EXCLUDED_HEADERS = new Set(['cookie', 'origin', 'referer'])
 const RESPONSE_EXCLUDED_HEADERS = new Set(['set-cookie'])
-const UPSTREAM_HEADERS_TIMEOUT_MS = 30_000
+const UPSTREAM_HEADERS_TIMEOUT_MS = 10_000
 
 type UpstreamPath = { ok: true; path: string } | { ok: false; status: 400 | 404 }
 

@@ -239,7 +239,7 @@ describe('RemoteServerEventHub event delivery', () => {
       'https://laptop.example.com/api/event',
     ])
     expect(sources.sources[0]?.init?.fetch).toBeTypeOf('function')
-    expect(sources.sources[1]?.init).toBeUndefined()
+    expect(sources.sources[1]?.init?.fetch).toBeTypeOf('function')
   })
 
   it('broadcasts a located event to every client with a serverId envelope', () => {
