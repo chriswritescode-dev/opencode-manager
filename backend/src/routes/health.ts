@@ -53,16 +53,29 @@ async function fetchLatestRelease(): Promise<CachedRelease | null> {
   }
 }
 
-const opencodeManagerVersionPromise = (async (): Promise<string | null> => {
-  try {
-    const packageUrl = new URL('../../../package.json', import.meta.url)
-    const packageJsonRaw = await readFile(packageUrl, 'utf-8')
-    const packageJson = JSON.parse(packageJsonRaw) as { version?: unknown }
-    return typeof packageJson.version === 'string' ? packageJson.version : null
-  } catch {
-    return null
+/**
+ * Resolves the OpenCode Manager version from the nearest package.json.
+ *
+ * Tries paths relative to the current module so it works both when running
+ * from source (backend/src/...) and from the bundled output (backend/dist/...).
+ */
+async function readManagerVersion(): Promise<string | null> {
+  const candidates = ['../../../package.json', '../../package.json', '../package.json']
+  for (const candidate of candidates) {
+    try {
+      const packageUrl = new URL(candidate, import.meta.url)
+      const packageJsonRaw = await readFile(packageUrl, 'utf-8')
+      const packageJson = JSON.parse(packageJsonRaw) as { version?: unknown; name?: unknown }
+      if (packageJson.name !== 'opencode-manager') continue
+      return typeof packageJson.version === 'string' ? packageJson.version : null
+    } catch {
+      continue
+    }
   }
-})()
+  return null
+}
+
+const opencodeManagerVersionPromise = readManagerVersion()
 
 export function createHealthRoutes(db: Database, openCodeSupervisor?: OpenCodeSupervisor) {
   const app = new Hono()
