@@ -64,7 +64,6 @@ function isArtifactTool(
 function hasRenderableContent(
   message: SessionMessageInfo,
   simpleChatMode: boolean,
-  showReasoning: boolean,
 ): boolean {
   switch (message.type) {
     case 'user':
@@ -73,7 +72,7 @@ function hasRenderableContent(
       if (!simpleChatMode && (message.snapshot?.files?.length ?? 0) > 0) return true
       return message.content.some((part) => {
         if (part.type === 'text') return part.text.trim().length > 0
-        if (part.type === 'reasoning') return !simpleChatMode && showReasoning && part.text.trim().length > 0
+        if (part.type === 'reasoning') return !simpleChatMode && part.text.trim().length > 0
         if (part.type === 'tool') return !simpleChatMode || isSubagentTool(part) || isArtifactTool(part)
         return false
       })
@@ -397,7 +396,7 @@ const MessageRow = memo(function MessageRow({
   const canUndoUserMessage = isLastUserMessage && !isSessionBusy && onUndoMessage
 
   if (message.type === 'user') {
-    if (!hasRenderableContent(message, simpleChatMode, showReasoning)) return null
+    if (!hasRenderableContent(message, simpleChatMode)) return null
 
     return (
       <div
@@ -474,7 +473,7 @@ const MessageRow = memo(function MessageRow({
 
   if (message.type === 'assistant') {
     const hasError = message.error !== undefined
-    if (!hasRenderableContent(message, simpleChatMode, showReasoning) && !hasError && !message.retry) {
+    if (!hasRenderableContent(message, simpleChatMode) && !hasError && !message.retry) {
       return null
     }
 
