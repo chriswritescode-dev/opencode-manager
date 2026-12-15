@@ -258,7 +258,6 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
   }), [currentPath, goToParentDirectory, canNavigateUp])
 
   const openFilePath = useCallback(async (path: string) => {
-    setLoading(true)
     try {
       let fullFileData: FileInfo
       if (isRemote) {
@@ -289,8 +288,6 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load file')
       setSelectedFile(null)
-    } finally {
-      setLoading(false)
     }
   }, [onFileSelect, stacked, onPreviewStateChange, loadFiles, isRemote, serverId])
 
@@ -681,7 +678,7 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
               )}
               
               <div className="flex-1 overflow-y-auto min-h-0">
-                {loading ? (
+                {loading && !files ? (
                   <div className="flex items-center justify-center h-64">
                     <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
                   </div>
@@ -781,7 +778,7 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
               />
             </div>
             
-            {loading ? (
+            {loading && !files ? (
               <div className="flex items-center justify-center h-64">
                 <RefreshCw className="w-6 h-6 animate-spin" />
               </div>
