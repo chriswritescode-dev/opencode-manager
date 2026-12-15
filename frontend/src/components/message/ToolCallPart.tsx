@@ -35,7 +35,7 @@ import { getFileApiUrl } from '@/api/files'
 import { ArtifactPart } from './ArtifactPart'
 import { ExecuteToolPart } from './ExecuteToolPart'
 import { FileReferenceText } from './FileReferenceText'
-import { ShellPreview, ToolDetails, useToolDetailsState } from './ToolDetails'
+import { ToolDetails, useToolDetailsState } from './ToolDetails'
 import { ToolContentFiles } from './ToolContentFiles'
 import { TRANSCRIPT_DETAIL_CLASS, TRANSCRIPT_ROW_CLASS } from './transcriptStyles'
 import type { WalkthroughSource } from '@opencode-manager/shared/schemas'
@@ -388,23 +388,28 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
   if (part.name === 'shell') {
     return (
       <div ref={outputRef} className={cn('my-1', isWaitingPermission && 'border-l-2 border-highlight pl-2')}>
-        <ShellPreview
-          command={displayCommand ?? ''}
-          output={output}
+        <button
+          type="button"
           onClick={() => {
             const nextOpen = !detailsOpen
             if (nextOpen) userOpenedDetailsRef.current = true
             setDetailsOpen(nextOpen)
           }}
-          status={
+          aria-label="Show shell details"
+          className="block w-full bg-muted px-3 py-2 text-left font-mono text-xs text-foreground hover:bg-accent transition-colors md:px-4 md:py-3"
+        >
+          <div className="flex items-start gap-2">
+            <span className={cn('shrink-0 mt-0.5', getStatusColor())}>{getStatusIcon()}</span>
+            <div className="line-clamp-2 min-w-0 flex-1 break-all">
+              <span className="text-success">$</span> {displayCommand ?? ''}
+            </div>
             <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className={getStatusColor()}>{getStatusIcon()}</span>
               <span>{statusLabel}</span>
               {sandboxIndicator}
               {backgroundIndicator}
             </span>
-          }
-        />
+          </div>
+        </button>
         <ToolContentFiles part={part} className={TRANSCRIPT_DETAIL_CLASS} />
         <ToolDetails
           open={detailsOpen}

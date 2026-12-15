@@ -745,7 +745,7 @@ describe('ToolCallPart shell preview', () => {
     mocks.useToolCallPermission.mockReturnValue(null)
   })
 
-  it('shows only the tail of a long shell output until the details are opened', () => {
+  it('shows the command collapsed until the details are opened', () => {
     const lines = Array.from({ length: 25 }, (_, index) => `line ${index + 1}`)
 
     renderWithProviders(
@@ -767,9 +767,9 @@ describe('ToolCallPart shell preview', () => {
     )
 
     const preview = screen.getByRole('button', { name: 'Show shell details' })
-    expect(within(preview).getByText('(15 earlier lines)')).toBeInTheDocument()
-    expect(preview.textContent).toMatch(/\bline 25\b/)
+    expect(preview.textContent).toMatch(/\$ seq 25/)
     expect(preview.textContent).not.toMatch(/\bline 1\b/)
+    expect(preview.textContent).not.toMatch(/\bline 25\b/)
   })
 })
 
