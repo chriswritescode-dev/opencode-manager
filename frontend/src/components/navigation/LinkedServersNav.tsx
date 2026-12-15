@@ -202,6 +202,17 @@ export function LinkedServersNav({ variant = 'sidebar' }: LinkedServersNavProps)
     return null
   }
 
+  if (variant === 'sidebar') {
+    return (
+      <SidebarServerList
+        servers={enabledServers}
+        selectedServerId={selectedServerId}
+        statusById={statusById}
+        onSelect={selectServer}
+      />
+    )
+  }
+
   const selectedServer = enabledServers.find((server) => server.id === selectedServerId)
   const localActive = selectedServerId === LOCAL_OPENCODE_SERVER_ID
   const selectedName = localActive ? LOCAL_SERVER_LABEL : selectedServer?.name ?? LOCAL_SERVER_LABEL
@@ -220,7 +231,6 @@ export function LinkedServersNav({ variant = 'sidebar' }: LinkedServersNavProps)
             'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
             isRail && 'mx-auto h-9 w-9 justify-center',
             variant === 'header' && 'h-8 min-w-0 max-w-[45vw] gap-2 px-2 sm:max-w-xs',
-            variant === 'sidebar' && 'h-9 w-full gap-2 px-2',
           )}
         >
           <span className="relative flex shrink-0">
@@ -245,5 +255,123 @@ export function LinkedServersNav({ variant = 'sidebar' }: LinkedServersNavProps)
         onSelect={selectServer}
       />
     </DropdownMenu>
+  )
+}
+
+function SidebarServerRow({
+  icon,
+  name,
+  active,
+  activity,
+  connectionConnected,
+  onSelect,
+}: {
+  icon: React.ReactNode
+  name: string
+  active: boolean
+  activity: ActivityState
+  connectionConnected?: boolean
+  onSelect: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={active ? 'true' : undefined}
+      className={cn(
+        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-150',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        active
+          ? 'bg-accent text-foreground'
+          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+      )}
+    >
+      <span className="relative flex shrink-0">
+        {icon}
+        {!active && activity !== null && (
+          <span
+            role="img"
+            aria-label={activity === 'needs-input' ? `${name} needs input` : `${name} is running`}
+            className={cn(
+              'absolute inset-0 rounded-full',
+              activity === 'needs-input' ? 'z-[2] bg-warning' : 'z-[1] bg-info',
+            )}
+          />
+        )}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <ActivityStateIndicator state={activity} />
+      {connectionConnected !== undefined && <ServerConnectionDot connected={connectionConnected} />}
+      {active && <Check className="h-4 w-4 shrink-0 text-foreground" />}
+    </button>
+  )
+}
+
+function SidebarServerActivityRow({
+  server,
+  active,
+  connected,
+  onSelect,
+}: {
+  server: OpenCodeServer
+  active: boolean
+  connected: boolean
+  onSelect: () => void
+}) {
+  const activity = useServerActivityState(server.id)
+
+  return (
+    <SidebarServerRow
+      icon={<Server className="h-4 w-4" />}
+      name={server.name}
+      active={active}
+      activity={activity}
+      connectionConnected={connected}
+      onSelect={onSelect}
+    />
+  )
+}
+
+function SidebarServerList({
+  servers,
+  selectedServerId,
+  statusById,
+  onSelect,
+}: {
+  servers: OpenCodeServer[]
+  selectedServerId: string
+  statusById: Record<string, OpenCodeServerStatus>
+  onSelect: (serverId: string) => void
+}) {
+  const { openTab } = useSettingsDialog()
+  const localActivity = useLocalActivityState()
+
+  return (
+    <nav aria-label="Servers" className="flex flex-col gap-0.5">
+      <SidebarServerRow
+        icon={<Laptop className="h-4 w-4" />}
+        name={LOCAL_SERVER_LABEL}
+        active={selectedServerId === LOCAL_OPENCODE_SERVER_ID}
+        activity={localActivity}
+        onSelect={() => onSelect(LOCAL_OPENCODE_SERVER_ID)}
+      />
+      {servers.map((server) => (
+        <SidebarServerActivityRow
+          key={server.id}
+          server={server}
+          active={selectedServerId === server.id}
+          connected={statusById[server.id]?.connected ?? false}
+          onSelect={() => onSelect(server.id)}
+        />
+      ))}
+      <button
+        type="button"
+        onClick={() => openTab('servers')}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent/50 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <Settings2 className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">Manage servers…</span>
+      </button>
+    </nav>
   )
 }

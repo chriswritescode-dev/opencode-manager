@@ -92,7 +92,7 @@ describe('LinkedServersNav', () => {
   it('renders nothing when no linked servers exist', () => {
     renderNav()
 
-    expect(screen.queryByRole('button', { name: /Switch server/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Servers' })).not.toBeInTheDocument()
   })
 
   it('renders nothing for disabled linked servers', () => {
@@ -100,39 +100,38 @@ describe('LinkedServersNav', () => {
 
     renderNav()
 
-    expect(screen.queryByRole('button', { name: /Switch server/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Servers' })).not.toBeInTheDocument()
   })
 
-  it('shows the local machine on the trigger by default', () => {
+  it('shows the local machine and servers as a permanent list by default', () => {
     setServers([kitchen])
 
     renderNav()
 
-    expect(screen.getByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Servers' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Servers' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Kitchen/ })).toBeInTheDocument()
   })
 
-  it('shows the selected server name and connection dot on the trigger', async () => {
+  it('marks the selected server and shows the connection dot', async () => {
     setServers([kitchen])
     useSidebarServerStore.setState({ serverId: 'srv_kitchen' })
 
     renderNav()
 
-    expect(await screen.findByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument()
+    const kitchenButton = await screen.findByRole('button', { name: /Kitchen/ })
+    expect(kitchenButton).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('img', { name: 'Connected' })).toBeInTheDocument()
   })
 
-  it('lists the local machine and enabled servers in the menu', async () => {
-    const user = userEvent.setup()
+  it('lists the local machine and enabled servers, excluding disabled ones', () => {
     setServers([kitchen, { ...office, enabled: false }])
 
     renderNav()
-    await user.click(screen.getByRole('button', { name: triggerName('OC Manager') }))
 
-    expect(await screen.findByRole('menuitem', { name: /OC Manager/ })).toHaveAttribute('aria-current', 'true')
-    expect(screen.getByRole('menuitem', { name: /Kitchen/ })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Connected' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: /Office/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Kitchen/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Office/ })).not.toBeInTheDocument()
   })
 
   it('selects a server without navigating', async () => {
@@ -140,10 +139,8 @@ describe('LinkedServersNav', () => {
     setServers([kitchen, office])
 
     renderNav()
-    await user.click(screen.getByRole('button', { name: triggerName('OC Manager') }))
-    await user.click(await screen.findByRole('menuitem', { name: /Office/ }))
+    await user.click(screen.getByRole('button', { name: /Office/ }))
 
-    expect(await screen.findByRole('button', { name: triggerName('Office') })).toBeInTheDocument()
     expect(useSidebarServerStore.getState().serverId).toBe('srv_office')
     expect(screen.getByTestId('location')).toHaveTextContent('/')
   })
@@ -154,10 +151,9 @@ describe('LinkedServersNav', () => {
     useSidebarServerStore.setState({ serverId: 'srv_kitchen' })
 
     renderNav()
-    await user.click(screen.getByRole('button', { name: triggerName('Kitchen') }))
-    await user.click(await screen.findByRole('menuitem', { name: /OC Manager/ }))
+    await user.click(screen.getByRole('button', { name: /OC Manager/ }))
 
-    expect(await screen.findByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
+    expect(useSidebarServerStore.getState().serverId).toBe(LOCAL_OPENCODE_SERVER_ID)
     expect(screen.getByTestId('location')).toHaveTextContent('/')
   })
 
@@ -166,7 +162,8 @@ describe('LinkedServersNav', () => {
 
     renderNav('/servers/srv_kitchen/sessions/abc')
 
-    expect(await screen.findByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument()
+    const kitchenButton = await screen.findByRole('button', { name: /Kitchen/ })
+    expect(kitchenButton).toHaveAttribute('aria-current', 'true')
   })
 
   it('falls back to local when the persisted server is disabled', async () => {
@@ -175,7 +172,7 @@ describe('LinkedServersNav', () => {
 
     renderNav()
 
-    expect(await screen.findByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
   })
 
   it('shows an attention dot for another server that needs input', async () => {
@@ -186,27 +183,27 @@ describe('LinkedServersNav', () => {
 
     renderNav()
 
-    expect(screen.getByRole('img', { name: 'Office needs input' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Office needs input' })).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: 'Office is running' })).not.toBeInTheDocument()
   })
 
-  it('shows a running attention dot for another running server', () => {
+  it('shows a running attention dot for another running server', async () => {
     setServers([kitchen])
     mocks.useServerActivityState.mockReturnValue('running')
 
     renderNav()
 
-    expect(screen.getByRole('img', { name: 'Kitchen is running' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Kitchen is running' })).toBeInTheDocument()
   })
 
-  it('shows local attention while a remote server is selected', () => {
+  it('shows local attention while a remote server is selected', async () => {
     setServers([kitchen])
     useSidebarServerStore.setState({ serverId: 'srv_kitchen' })
     mocks.useLocalActivityState.mockReturnValue('needs-input')
 
     renderNav()
 
-    expect(screen.getByRole('img', { name: 'OC Manager needs input' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'OC Manager needs input' })).toBeInTheDocument()
   })
 
   it('does not show an attention dot for the selected server', async () => {
@@ -217,19 +214,17 @@ describe('LinkedServersNav', () => {
     renderNav()
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /Kitchen/ })).toHaveAttribute('aria-current', 'true'),
     )
     expect(screen.queryByRole('img', { name: 'Kitchen needs input' })).not.toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Session needs input' })).toBeInTheDocument()
   })
 
-  it('opens settings on the servers tab from the menu', async () => {
+  it('opens settings on the servers tab from the list', async () => {
     const user = userEvent.setup()
     setServers([kitchen])
 
     renderNav()
-    await user.click(screen.getByRole('button', { name: triggerName('OC Manager') }))
-    await user.click(await screen.findByRole('menuitem', { name: /Manage servers/ }))
+    await user.click(screen.getByRole('button', { name: /Manage servers/ }))
 
     expect(screen.getByTestId('location')).toHaveTextContent('/?settings=open&settingsTab=servers')
   })
