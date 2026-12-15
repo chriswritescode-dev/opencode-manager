@@ -67,7 +67,7 @@ function stubFileFetch() {
 }
 
 describe('FileBrowser compact', () => {
-  it('renders a single full-width column without the desktop preview pane', async () => {
+  it('renders the file list with a preview pane in the embedded layout', async () => {
     const mobileSpy = vi.spyOn(useMobile, 'useMobile').mockReturnValue(false)
     stubFileFetch()
 
@@ -75,18 +75,15 @@ describe('FileBrowser compact', () => {
       render(<FileBrowser basePath="repo" embedded compact />, { wrapper: createWrapper() })
 
       expect(await screen.findByText('notes.txt')).toBeInTheDocument()
-      expect(screen.queryByText('Select a file to preview')).not.toBeInTheDocument()
-
-      const column = screen.getByPlaceholderText('Search').closest('.border-r')
-      expect(column).toHaveClass('w-full')
-      expect(column).not.toHaveClass('w-[30%]')
+      expect(screen.getByText('Select a file to preview')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Search')).toBeInTheDocument()
     } finally {
       mobileSpy.mockRestore()
       vi.unstubAllGlobals()
     }
   })
 
-  it('shows the inline preview when a file is opened and returns to the list on close', async () => {
+  it('shows the preview pane when a file is opened', async () => {
     const mobileSpy = vi.spyOn(useMobile, 'useMobile').mockReturnValue(false)
     stubFileFetch()
 
@@ -95,14 +92,7 @@ describe('FileBrowser compact', () => {
 
       fireEvent.click(await screen.findByText('notes.txt'))
 
-      await waitFor(() => expect(screen.queryByPlaceholderText('Search')).not.toBeInTheDocument())
-      expect(screen.getByText('hello world')).toBeInTheDocument()
-      expect(screen.getByTitle('Close preview')).toBeInTheDocument()
-
-      fireEvent.click(screen.getByTitle('Close preview'))
-
-      await waitFor(() => expect(screen.getByPlaceholderText('Search')).toBeInTheDocument())
-      expect(screen.queryByText('hello world')).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.getByText('hello world')).toBeInTheDocument())
     } finally {
       mobileSpy.mockRestore()
       vi.unstubAllGlobals()

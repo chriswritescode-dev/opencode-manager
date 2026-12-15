@@ -128,7 +128,7 @@ function PanelResizeHandle({ width, minWidth, maxWidth, onWidthChange }: PanelRe
   )
 }
 
-const REMOTE_TOOL_KEYS: ReadonlySet<string> = new Set(['sessions', 'mcp', 'skills', 'source-control', 'terminal'])
+const REMOTE_TOOL_KEYS: ReadonlySet<string> = new Set(['sessions', 'mcp', 'skills', 'source-control', 'terminal', 'files'])
 
 /**
  * Escape closes the floating panel, except while a nested menu is open or the terminal owns
@@ -348,10 +348,10 @@ export function ToolSidePanel({
       return (
         <FileBrowser
           embedded
-          compact
           basePath={filesBasePath || '.'}
           allowNavigateAboveBase={allowNavigateAboveBase}
           initialSelectedFile={selectedFilePath}
+          serverId={isRemoteRoute ? routeServerId : undefined}
         />
       )
     }

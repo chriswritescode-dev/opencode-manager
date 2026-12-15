@@ -1016,7 +1016,7 @@ export function SessionDetail() {
           repoId={isRemoteServer ? undefined : repoId}
           sessionId={sessionId}
           directory={sessionDirectory}
-          filesBasePath={workspaceBasePath}
+          filesBasePath={isRemoteServer ? sessionDirectory : workspaceBasePath}
           currentBranch={repo?.currentBranch || repo?.branch || "main"}
           selectedFilePath={selectedFilePath}
           repoDirectory={isRemoteServer ? sessionDirectory : repoDirectory}

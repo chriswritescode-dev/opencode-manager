@@ -1,4 +1,4 @@
-import { useState, memo } from 'react'
+import { useState, memo, useCallback } from 'react'
 import { useMobile } from '@/hooks/useMobile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,7 +27,7 @@ import type { FileInfo } from '@/types/files'
 interface FileTreeProps {
   files: FileInfo[]
   onFileSelect: (file: FileInfo) => void
-  onDirectoryClick: (path: string) => void
+  onLoadDirectory?: (path: string) => Promise<FileInfo | null>
   selectedFile: FileInfo | null
   onDelete: (path: string) => void
   onRename: (oldPath: string, newPath: string) => void
@@ -40,27 +40,34 @@ interface FileTreeProps {
 interface TreeNodeProps {
   file: FileInfo
   level: number
+  expanded: boolean
+  onToggleExpand: () => void
   onFileSelect: (file: FileInfo) => void
-  onDirectoryClick: (path: string) => void
+  onLoadDirectory?: (path: string) => Promise<FileInfo | null>
   selectedFile?: FileInfo | null
   onDelete?: (path: string) => void
   onRename?: (oldPath: string, newPath: string) => void
 }
 
-function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename }: TreeNodeProps) {
+function TreeNode({ file, level, expanded, onToggleExpand, onFileSelect, onLoadDirectory, selectedFile, onDelete, onRename }: TreeNodeProps) {
   const isMobile = useMobile()
-  const [expanded, setExpanded] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(file.name)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
-  const handleClick = () => {
+  const handleClick = useCallback(() => {
     if (file.isDirectory) {
-      onDirectoryClick(file.path)
+      onToggleExpand()
+      if (!expanded && !file.children && onLoadDirectory) {
+        setLoading(true)
+        onLoadDirectory(file.path)
+          .finally(() => setLoading(false))
+      }
     } else {
       onFileSelect(file)
     }
-  }
+  }, [file, expanded, onLoadDirectory, onFileSelect, onToggleExpand])
 
   const handleDelete = () => {
     setDeleteDialogOpen(true)
@@ -105,27 +112,27 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
     }
     
     const ext = file.name.split('.').pop()?.toLowerCase()
-    const iconMap: Record<string, string> = {
-      'js': '🟨',
-      'ts': '🔷',
-      'jsx': '🟨',
-      'tsx': '🔷',
-      'json': '📋',
-      'md': '📝',
-      'html': '🌐',
-      'css': '🎨',
-      'png': '🖼️',
-      'jpg': '🖼️',
-      'jpeg': '🖼️',
-      'gif': '🖼️',
-      'svg': '🖼️',
-      'pdf': '📄',
-      'zip': '📦',
-    }
+    const iconMap = new Map<string, string>([
+      ['js', '🟨'],
+      ['ts', '🔷'],
+      ['jsx', '🟨'],
+      ['tsx', '🔷'],
+      ['json', '📋'],
+      ['md', '📝'],
+      ['html', '🌐'],
+      ['css', '🎨'],
+      ['png', '🖼️'],
+      ['jpg', '🖼️'],
+      ['jpeg', '🖼️'],
+      ['gif', '🖼️'],
+      ['svg', '🖼️'],
+      ['pdf', '📄'],
+      ['zip', '📦'],
+    ])
     
     return (
       <span className="w-4 h-4 flex items-center justify-center text-xs">
-        {iconMap[ext || ''] || <File className="w-4 h-4" />}
+        {iconMap.get(ext || '') || <File className="w-4 h-4" />}
       </span>
     )
   }
@@ -133,7 +140,7 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
   return (
     <div>
       <div 
-        className={`flex items-center gap-1 px-2 py-1 mb-4 hover:bg-muted rounded cursor-pointer group ${
+        className={`flex items-center gap-1 px-2 py-1 mb-1 hover:bg-muted rounded cursor-pointer group ${
           selectedFile?.path === file.path ? 'bg-muted' : ''
         }`}
         style={{ paddingLeft: `${level * 16 + 8}px` }}
@@ -145,13 +152,16 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
             className="w-4 h-4 p-0"
             onClick={(e) => {
               e.stopPropagation()
-              setExpanded(!expanded)
-              if (!expanded) {
-                onDirectoryClick(file.path)
-              }
+              handleClick()
             }}
           >
-            {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            {loading ? (
+              <ChevronRight className="w-3 h-3 animate-spin" />
+            ) : expanded ? (
+              <ChevronDown className="w-3 h-3" />
+            ) : (
+              <ChevronRight className="w-3 h-3" />
+            )}
           </Button>
         )}
         
@@ -206,20 +216,26 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
         </DropdownMenu>
       </div>
       
-      {file.isDirectory && expanded && file.children && (
+      {file.isDirectory && expanded && (
         <div>
-          {file.children.map((child) => (
-            <TreeNode
-              key={child.path}
-              file={child}
-              level={level + 1}
-              onFileSelect={onFileSelect}
-              onDirectoryClick={onDirectoryClick}
-              selectedFile={selectedFile}
-              onDelete={onDelete}
-              onRename={onRename}
-            />
-          ))}
+          {loading && !file.children ? (
+            <div className="px-2 py-1 text-xs text-muted-foreground" style={{ paddingLeft: `${(level + 1) * 16 + 8}px` }}>
+              Loading...
+            </div>
+          ) : (
+            (file.children ?? []).map((child) => (
+              <TreeNodeItem
+                key={child.path}
+                file={child}
+                level={level + 1}
+                onFileSelect={onFileSelect}
+                onLoadDirectory={onLoadDirectory}
+                selectedFile={selectedFile}
+                onDelete={onDelete}
+                onRename={onRename}
+              />
+            ))
+          )}
         </div>
       )}
 
@@ -236,7 +252,24 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
   )
 }
 
-export const FileTree = memo(function FileTree({ files, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename, currentPath = '', basePath = '', onNavigateUp, canNavigateUp }: FileTreeProps) {
+function TreeNodeItem({ file, level, onFileSelect, onLoadDirectory, selectedFile, onDelete, onRename }: Omit<TreeNodeProps, 'expanded' | 'onToggleExpand'>) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <TreeNode
+      file={file}
+      level={level}
+      expanded={expanded}
+      onToggleExpand={() => setExpanded((current) => !current)}
+      onFileSelect={onFileSelect}
+      onLoadDirectory={onLoadDirectory}
+      selectedFile={selectedFile}
+      onDelete={onDelete}
+      onRename={onRename}
+    />
+  )
+}
+
+export const FileTree = memo(function FileTree({ files, onFileSelect, onLoadDirectory, selectedFile, onDelete, onRename, currentPath = '', basePath = '', onNavigateUp, canNavigateUp }: FileTreeProps) {
   const handleGoUp = () => {
     onNavigateUp?.()
   }
@@ -245,7 +278,7 @@ export const FileTree = memo(function FileTree({ files, onFileSelect, onDirector
 
   return (
     <div className="overflow-y-auto">
-      {showGoUp && (
+      {showGoUp && onNavigateUp && (
         <div 
           className="flex items-center gap-1 px-2 py-1 hover:bg-muted rounded cursor-pointer"
           onClick={handleGoUp}
@@ -261,16 +294,15 @@ export const FileTree = memo(function FileTree({ files, onFileSelect, onDirector
         </div>
       ) : (
         files.map((file) => (
-          <TreeNode
+          <TreeNodeItem
             key={file.path}
             file={file}
             level={0}
             onFileSelect={onFileSelect}
-            onDirectoryClick={onDirectoryClick}
+            onLoadDirectory={onLoadDirectory}
             selectedFile={selectedFile}
             onDelete={onDelete}
             onRename={onRename}
-            
           />
         ))
       )}
