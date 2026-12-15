@@ -31,9 +31,10 @@ interface FileBrowserSheetProps {
   initialSelectedFile?: string
   allowNavigateAboveBase?: boolean
   onFileSelect?: (file: FileInfo) => void
+  serverId?: string
 }
 
-export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose, basePath = '', repoName, repoId, initialSelectedFile, allowNavigateAboveBase = false, onFileSelect }: FileBrowserSheetProps) {
+export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose, basePath = '', repoName, repoId, initialSelectedFile, allowNavigateAboveBase = false, onFileSelect, serverId }: FileBrowserSheetProps) {
   const normalizedBasePath = basePath || '.'
   const [isEditing, setIsEditing] = useState(false)
   const [displayPath, setDisplayPath] = useState<string>('/')
@@ -193,6 +194,7 @@ export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose
             onDirectoryLoad={handleDirectoryLoad}
             onPreviewStateChange={setIsPreviewOpen}
             allowNavigateAboveBase={allowNavigateAboveBase}
+            serverId={serverId}
           />
         </FullscreenSheetContent>
       </FullscreenSheet>

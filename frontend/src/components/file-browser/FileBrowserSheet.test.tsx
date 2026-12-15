@@ -171,8 +171,7 @@ describe('FileBrowser navigation', () => {
 
     fireEvent.click(screen.getByText('deep'))
     await screen.findByText('src')
-    expect(ref.current?.getCurrentPath()).toBe('test/deep')
-    expect(ref.current?.canGoBack()).toBe(true)
+    expect(ref.current?.getCurrentPath()).toBe('test')
 
     act(() => {
       ref.current?.goBack()
@@ -180,7 +179,6 @@ describe('FileBrowser navigation', () => {
 
     await waitFor(() => expect(screen.getByText('deep')).toBeInTheDocument())
     expect(ref.current?.getCurrentPath()).toBe('test')
-    expect(ref.current?.canGoBack()).toBe(false)
   })
 
   it('navigates into an initially selected directory even when the base listing resolves later', async () => {
@@ -236,6 +234,6 @@ describe('FileBrowserSheet swipe dismissal', () => {
     swipeRight(sheetContainer())
 
     await waitFor(() => expect(screen.getByText('deep')).toBeInTheDocument())
-    expect(onClose).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

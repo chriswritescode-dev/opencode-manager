@@ -5,6 +5,7 @@ import {
   type OpenCodeApi,
   type V2Event,
 } from '@opencode-manager/shared/opencode'
+import { DEFAULTS } from '@opencode-manager/shared/config'
 import { logger } from '../utils/logger'
 import { parseJsonObject, type JsonObject } from '@opencode-manager/shared/utils'
 
@@ -159,4 +160,32 @@ export async function collectPendingReplayEvents(request: PendingReplayRequest):
   }
 
   return { permissions, forms }
+}
+
+export function createAuthorizedEventSourceInit(
+  authorization: string | null,
+  connectTimeoutMs: number = DEFAULTS.SSE.CONNECT_TIMEOUT_MS,
+): EventSourceInit {
+  return {
+    fetch: (input, init) => {
+      const headers = normalizeHeaders(init?.headers)
+      if (authorization !== null) headers.Authorization = authorization
+      return fetch(input, {
+        ...init,
+        signal: init?.signal ?? AbortSignal.timeout(connectTimeoutMs),
+        headers,
+      })
+    },
+  }
+}
+
+function normalizeHeaders(headers: RequestInit['headers']) {
+  if (headers === undefined) return {}
+  if (headers instanceof Headers) return Object.fromEntries(headers.entries())
+  if (Array.isArray(headers)) return Object.fromEntries(headers)
+  return { ...headers }
+}
+
+export function nextBackoffDelay(currentDelayMs: number, maxDelayMs: number): number {
+  return Math.min(currentDelayMs * 2, maxDelayMs)
 }

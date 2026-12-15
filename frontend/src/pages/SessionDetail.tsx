@@ -23,6 +23,7 @@ import { useSSE } from "@/hooks/useSSE";
 import { useVcsInfo } from "@/hooks/useVcsInfo";
 import { useUIState } from "@/stores/uiStateStore";
 import { useComposerDraftStore } from "@/stores/composerDraftStore";
+import { useLastSessionStore } from "@/stores/lastSessionStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelSelection } from "@/hooks/useModelSelection";
 import { useShortcutActions } from "@/contexts/keyboard-shortcuts-context";
@@ -216,6 +217,12 @@ export function SessionDetail() {
   const remoteProjectBackPath = isRemoteServer && sessionDirectory
     ? getServerProjectPath(serverId, sessionDirectory)
     : '/';
+
+  const rememberSession = useLastSessionStore((state) => state.rememberSession);
+  useEffect(() => {
+    if (!isRemoteServer || !sessionId) return;
+    rememberSession(serverId, sessionId, sessionDirectory ?? undefined);
+  }, [isRemoteServer, serverId, sessionId, sessionDirectory, rememberSession]);
 
   const { data: repoSiblings } = useRepoSiblings(!isAssistantSession && !isRemoteServer && repo && !repo.isWorktree ? repoId : undefined);
 
@@ -1210,7 +1217,7 @@ export function SessionDetail() {
           repoId={isRemoteServer ? undefined : repoId}
           sessionId={sessionId}
           directory={sessionDirectory}
-          filesBasePath={workspaceBasePath}
+          filesBasePath={isRemoteServer ? sessionDirectory : workspaceBasePath}
           currentBranch={repo?.currentBranch || repo?.branch || "main"}
           selectedFilePath={selectedFilePath}
           repoDirectory={isRemoteServer ? sessionDirectory : repoDirectory}

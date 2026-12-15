@@ -182,7 +182,7 @@ describe('MessagePart', () => {
   })
 
   describe('reasoning', () => {
-    it('renders null when showReasoning is false', () => {
+    it('renders the reasoning collapsed when showReasoning is false', () => {
       setupSettings({
         simpleChatMode: false,
         showReasoning: false,
@@ -190,12 +190,14 @@ describe('MessagePart', () => {
         expandDiffs: true,
       })
 
-      const { container } = renderPart(<MessagePart part={reasoningPart('This is the reasoning text')} />)
+      renderPart(<MessagePart part={reasoningPart('This is the reasoning text')} />)
 
-      expect(container.firstChild).toBeNull()
+      expect(screen.getByText('Reasoning')).toBeInTheDocument()
+      expect(screen.getByText('This is the reasoning text')).toBeInTheDocument()
+      expect(screen.getByText('Reasoning').closest('details')).not.toHaveAttribute('open')
     })
 
-    it('renders the reasoning part when showReasoning is true', () => {
+    it('renders the reasoning expanded when showReasoning is true', () => {
       setupSettings({
         simpleChatMode: false,
         showReasoning: true,
@@ -207,6 +209,7 @@ describe('MessagePart', () => {
 
       expect(screen.getByText('Reasoning')).toBeInTheDocument()
       expect(screen.getByText('This is the reasoning text')).toBeInTheDocument()
+      expect(screen.getByText('Reasoning').closest('details')).toHaveAttribute('open')
     })
 
     it('renders null in simpleChatMode even when showReasoning is true', () => {

@@ -67,8 +67,6 @@ async function renderNav(options: RenderOptions = {}) {
   return { ...result, capturedPathname, capturedSearch }
 }
 
-const triggerName = (name: string) => `Switch server, current: ${name}`
-
 describe('LinkedServersNav', () => {
   it('renders nothing when no linked servers exist', async () => {
     await renderNav()
@@ -79,40 +77,38 @@ describe('LinkedServersNav', () => {
   it('renders nothing for disabled linked servers', async () => {
     await renderNav({ servers: [{ ...kitchen, enabled: false }], statuses: [status('srv_kitchen', true)] })
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Switch server/ })).not.toBeInTheDocument())
+    expect(screen.queryByRole('navigation', { name: 'Servers' })).not.toBeInTheDocument()
   })
 
-  it('shows the local machine on the trigger by default', async () => {
+  it('shows the local machine and servers as a permanent list by default', async () => {
     await renderNav({ servers: [kitchen], statuses: [status('srv_kitchen', true)] })
 
-    expect(await screen.findByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Servers' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: 'Servers' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Kitchen/ })).toBeInTheDocument()
   })
 
-  it('shows the selected server name and connection dot on the trigger', async () => {
+  it('marks the selected server and shows the connection dot', async () => {
     await renderNav({
       servers: [kitchen],
       statuses: [status('srv_kitchen', true)],
       serverId: 'srv_kitchen',
     })
 
-    expect(await screen.findByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument()
+    const kitchenButton = await screen.findByRole('button', { name: /Kitchen/ })
+    expect(kitchenButton).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('img', { name: 'Connected' })).toBeInTheDocument()
   })
 
-  it('lists the local machine and enabled servers in the menu', async () => {
-    const user = userEvent.setup()
+  it('lists the local machine and enabled servers, excluding disabled ones', async () => {
     await renderNav({
       servers: [kitchen, { ...office, enabled: false }],
       statuses: [status('srv_kitchen', true)],
     })
 
-    await user.click(await screen.findByRole('button', { name: triggerName('OC Manager') }))
-
-    expect(await screen.findByRole('menuitem', { name: /OC Manager/ })).toHaveAttribute('aria-current', 'true')
-    expect(screen.getByRole('menuitem', { name: /Kitchen/ })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Connected' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: /Office/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Kitchen/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Office/ })).not.toBeInTheDocument()
   })
 
   it('selects a server without navigating', async () => {
@@ -122,27 +118,23 @@ describe('LinkedServersNav', () => {
       statuses: [status('srv_kitchen', true), status('srv_office', false)],
     })
 
-    await user.click(await screen.findByRole('button', { name: triggerName('OC Manager') }))
-    await user.click(await screen.findByRole('menuitem', { name: /Office/ }))
+    await user.click(await screen.findByRole('button', { name: /Office/ }))
 
-    expect(await screen.findByRole('button', { name: triggerName('Office') })).toBeInTheDocument()
     expect(useSidebarServerStore.getState().serverId).toBe('srv_office')
     expect(capturedPathname.current).toBe('/')
   })
 
   it('selects the local machine without navigating', async () => {
     const user = userEvent.setup()
-    const { capturedPathname } = await renderNav({
+    await renderNav({
       servers: [kitchen],
       statuses: [status('srv_kitchen', true)],
       serverId: 'srv_kitchen',
     })
 
-    await user.click(await screen.findByRole('button', { name: triggerName('Kitchen') }))
-    await user.click(await screen.findByRole('menuitem', { name: /OC Manager/ }))
+    await user.click(await screen.findByRole('button', { name: /OC Manager/ }))
 
-    expect(await screen.findByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
-    expect(capturedPathname.current).toBe('/')
+    expect(useSidebarServerStore.getState().serverId).toBe(LOCAL_OPENCODE_SERVER_ID)
   })
 
   it('follows a linked server route', async () => {
@@ -152,7 +144,8 @@ describe('LinkedServersNav', () => {
       statuses: [status('srv_kitchen', true)],
     })
 
-    expect(await screen.findByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument()
+    const kitchenButton = await screen.findByRole('button', { name: /Kitchen/ })
+    expect(kitchenButton).toHaveAttribute('aria-current', 'true')
   })
 
   it('falls back to local when the persisted server is disabled', async () => {
@@ -162,7 +155,7 @@ describe('LinkedServersNav', () => {
       serverId: 'srv_office',
     })
 
-    expect(await screen.findByRole('button', { name: triggerName('OC Manager') })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /OC Manager/ })).toBeInTheDocument()
   })
 
   it('shows an attention dot for another server that needs input', async () => {
@@ -226,38 +219,33 @@ describe('LinkedServersNav', () => {
       ],
     })
 
-    await waitFor(() => expect(screen.getByRole('button', { name: triggerName('Kitchen') })).toBeInTheDocument())
-    expect(await screen.findByRole('img', { name: 'Session needs input' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Kitchen/ })).toHaveAttribute('aria-current', 'true'),
+    )
     expect(screen.queryByRole('img', { name: 'Kitchen needs input' })).not.toBeInTheDocument()
   })
 
-  it('opens settings on the servers tab from the menu', async () => {
+  it('opens settings on the servers tab from the list', async () => {
     const user = userEvent.setup()
     const { capturedSearch } = await renderNav({
       servers: [kitchen],
       statuses: [status('srv_kitchen', true)],
     })
 
-    await user.click(await screen.findByRole('button', { name: triggerName('OC Manager') }))
-    await user.click(await screen.findByRole('menuitem', { name: /Manage servers/ }))
+    await user.click(await screen.findByRole('button', { name: /Manage servers/ }))
 
     await waitFor(() => expect(new URLSearchParams(capturedSearch.current).get('settings')).toBe('open'))
     expect(new URLSearchParams(capturedSearch.current).get('settingsTab')).toBe('servers')
   })
 
   it('renders a single icon trigger in the collapsed rail', async () => {
-    const user = userEvent.setup()
     await renderNav({
       variant: 'rail',
       servers: [kitchen],
       statuses: [status('srv_kitchen', true)],
     })
 
-    const trigger = await screen.findByRole('button', { name: triggerName('OC Manager') })
-    expect(screen.queryByText('OC Manager')).not.toBeInTheDocument()
-
-    await user.click(trigger)
-    expect(await screen.findByRole('menuitem', { name: /Kitchen/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /Switch server, current: OC Manager/ })).toBeInTheDocument()
   })
 
   it('renders nothing in the collapsed rail when no linked servers exist', async () => {

@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { Brain, ChevronRight } from 'lucide-react'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import { TextPart } from './TextPart'
 import { ToolCallPart } from './ToolCallPart'
@@ -33,14 +34,16 @@ export const MessagePart = memo(function MessagePart({ part, messageID, director
     case 'text':
       return <TextPart text={part.text} onFileClick={onFileClick} directory={directory} />
     case 'reasoning':
-      if (simpleChatMode || !showReasoning) return null
+      if (simpleChatMode) return null
       if (!part.text.trim()) return null
       return (
-        <details className="my-1">
-          <summary className="cursor-pointer py-0.5 text-sm text-muted-foreground hover:text-foreground">
+        <details className="my-1 group" open={showReasoning}>
+          <summary className="flex cursor-pointer items-center gap-1.5 py-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" />
+            <Brain className="h-3.5 w-3.5 shrink-0" />
             Reasoning
           </summary>
-          <div className={cn(TRANSCRIPT_DETAIL_CLASS, 'text-sm text-muted-foreground whitespace-pre-wrap')}>
+          <div className={cn(TRANSCRIPT_DETAIL_CLASS, 'ml-5 text-sm text-muted-foreground whitespace-pre-wrap')}>
             {part.text}
           </div>
         </details>
