@@ -17,6 +17,8 @@
     "build:cli": "pnpm --filter @opencode-manager/ocm-cli build",
     "build:backend": "pnpm --filter backend build",
     "build:frontend": "pnpm --filter frontend build",
+    "build:windows": "bun scripts/build-windows.ts --zip",
+    "build:windows:portable": "bun scripts/build-windows.ts",
     "typecheck": "pnpm run typecheck:cli && pnpm run typecheck:frontend && pnpm run typecheck:backend",
     "typecheck:cli": "pnpm --filter @opencode-manager/ocm-cli typecheck",
     "typecheck:frontend": "pnpm --filter frontend typecheck",

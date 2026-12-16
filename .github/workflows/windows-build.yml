@@ -7,9 +7,14 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'shared/**'
-      - 'scripts/package-windows.ts'
+      - 'scripts/build-windows.ts'
       - '.github/workflows/windows-build.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version override (optional)'
+        required: false
+        type: string
 
 jobs:
   build:
@@ -28,33 +33,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build backend and frontend
-        run: pnpm build:backend && pnpm build:frontend
+      - name: Build Windows package
+        run: pnpm build:windows
+        env:
+          OCM_VERSION: ${{ inputs.version }}
 
-      - name: Cross-compile Windows executable
-        run: bun build backend/src/index.ts --compile --target=bun-windows-x64 --outfile=dist-windows/ocm.exe
-
-      - name: Download OpenCode server
-        run: |
-          cd dist-windows
-          curl -sL "https://opencode.ai/files/bin/2.4.4/opencode-windows-x64.zip" -o opencode.zip
-          unzip -o opencode.zip
-          rm opencode.zip
-
-      - name: Stage distribution
-        run: |
-          mkdir -p dist-windows/stage/web
-          cp dist-windows/ocm.exe dist-windows/stage/
-          cp dist-windows/opencode.exe dist-windows/stage/ 2>/dev/null || true
-          cp -r frontend/dist/* dist-windows/stage/web/
-          printf 'PORT=5003\nHOST=0.0.0.0\nOPENCODE_PORT=5551\nAUTH_SECURE_COOKIES=false\n' > dist-windows/stage/.env
-
-      - name: Package zip
-        run: |
-          cd dist-windows/stage
-          zip -r ../OCM-windows-x64.zip .
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
           name: ocm-windows-x64
-          path: dist-windows/OCM-windows-x64.zip
+          path: dist-windows/OCM-*-windows-x64.zip
