@@ -42,4 +42,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ocm-windows-x64
-          path: dist-windows/OCM-*-windows-x64.zip
+          path: artifacts/OCM-*-windows-x64.zip

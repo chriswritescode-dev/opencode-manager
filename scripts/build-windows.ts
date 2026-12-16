@@ -8,6 +8,7 @@ interface BuildOptions {
   target: string
   version: string
   outdir: string
+  artifactsDir: string
   openCodeVersion: string
   skipOpenCode: boolean
   zip: boolean
@@ -27,6 +28,7 @@ async function parseArgs(): Promise<BuildOptions> {
     target: get('target', 'bun-windows-x64'),
     version: get('version', process.env.OCM_VERSION ?? packageJson.version),
     outdir: get('outdir', 'dist-windows'),
+    artifactsDir: get('artifacts', 'artifacts'),
     openCodeVersion: get('opencode-version', '2.4.4'),
     skipOpenCode: has('skip-opencode'),
     zip: has('zip'),
@@ -120,9 +122,11 @@ async function main(): Promise<void> {
 
   if (options.zip) {
     console.log('\nCreating zip archive...')
+    const artifactsDir = path.join(dir, options.artifactsDir)
+    await mkdir(artifactsDir, { recursive: true })
     const zipName = `OCM-${options.version}-${options.target.replace('bun-', '')}.zip`
-    await $`cd ${stageDir} && zip -r ../${zipName} .`
-    console.log(`  Archive: ${path.join(options.outdir, zipName)}`)
+    await $`cd ${stageDir} && zip -r ${path.join(artifactsDir, zipName)} .`
+    console.log(`  Archive: ${path.join(artifactsDir, zipName)}`)
   }
 
   console.log(`\n=== Build complete ===`)
