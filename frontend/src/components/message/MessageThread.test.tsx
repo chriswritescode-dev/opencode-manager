@@ -433,6 +433,31 @@ describe('MessageThread', () => {
     expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
   })
 
+  it('renders multiple consecutive steps as separate rows', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: true, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [
+        reasoningPart('First thought'),
+        shellTool('git status'),
+        reasoningPart('Second thought'),
+        shellTool('bun test'),
+      ]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getAllByRole('button', { name: /Reasoning/ })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
+  })
+
   it('renders assistant message with text and subagent normally with header', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
 
