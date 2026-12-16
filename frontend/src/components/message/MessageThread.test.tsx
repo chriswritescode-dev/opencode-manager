@@ -405,15 +405,11 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('First response')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /2 steps/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell details' }))
 
-    expect(screen.getByText('git status')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /Reasoning/ }))
-
-    expect(screen.getByText('Thinking about it')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reasoning/ })).toBeInTheDocument()
   })
 
   it('renders sibling text parts visibly outside the steps list', () => {
@@ -455,8 +451,6 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
-
-    fireEvent.click(screen.getByRole('button', { name: /step/i }))
 
     expect(screen.getByText('Here is the analysis')).toBeInTheDocument()
     expect(screen.getByText('Review changes')).toBeInTheDocument()
