@@ -333,9 +333,11 @@ async function removeChildStateMarker(): Promise<void> {
 }
 
 export function resolveOpenCodeExecutable(): string | null {
+  const exeDir = path.dirname(process.execPath)
   const candidates = [
     process.env.OPENCODE_BIN,
     resolveOpenCodeBinaryPath(getOpenCodeHome()),
+    path.join(exeDir, process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     '/usr/local/bin/opencode',
     '/opt/opencode/bin/opencode',
   ]
