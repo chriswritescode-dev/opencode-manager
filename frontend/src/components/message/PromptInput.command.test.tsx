@@ -310,6 +310,21 @@ describe('PromptInput command submission', () => {
     await waitFor(() => expect(selectedSuggestionLabel()).toBe(initial))
   })
 
+  it('shows only mention suggestions when switching from a command trigger to a mention trigger', async () => {
+    await renderCommandInput()
+
+    fireEvent.change(promptTextarea(), { target: { value: '/', selectionStart: 1 } })
+    await waitFor(() => expect(screen.getByTestId('prompt-suggestions')).toHaveTextContent('/review'))
+
+    fireEvent.change(promptTextarea(), { target: { value: '/ @', selectionStart: 3 } })
+    await waitFor(() => {
+      const lists = screen.getAllByTestId('prompt-suggestions')
+      expect(lists).toHaveLength(1)
+      expect(lists[0]).toHaveTextContent('reviewer')
+      expect(lists[0]).not.toHaveTextContent('/review')
+    })
+  })
+
   it('keeps the composer frame out of a compositing layer so the iOS caret stays aligned', async () => {
     await renderCommandInput()
 

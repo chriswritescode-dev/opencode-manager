@@ -1109,6 +1109,10 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     const mentionTrigger = detectMentionTrigger(value, cursorPosition)
     
     if (mentionTrigger) {
+      if (showSuggestions) {
+        setShowSuggestions(false)
+        setSuggestionQuery('')
+      }
       setMentionQuery(mentionTrigger.query)
       setMentionRange({ start: mentionTrigger.start, end: mentionTrigger.end })
       setShowMentionSuggestions(true)

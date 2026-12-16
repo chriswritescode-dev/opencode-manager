@@ -138,7 +138,7 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
           name={LOCAL_SERVER_LABEL}
           serverId={LOCAL_OPENCODE_SERVER_ID}
           status={localStatusLabel}
-          active={selectedServerId === LOCAL_OPENCODE_SERVER_ID}
+          active={effectiveSelectedServerId === LOCAL_OPENCODE_SERVER_ID}
           local
           onSelect={() => onSelect(LOCAL_OPENCODE_SERVER_ID)}
         />
@@ -148,7 +148,7 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
             name={server.name}
             serverId={server.id}
             status={serverStatusLabel(statusById[server.id], graceElapsed)}
-            active={selectedServerId === server.id}
+            active={effectiveSelectedServerId === server.id}
             local={false}
             onSelect={() => onSelect(server.id)}
           />

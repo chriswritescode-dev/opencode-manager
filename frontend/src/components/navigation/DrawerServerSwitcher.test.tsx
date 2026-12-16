@@ -256,6 +256,35 @@ describe('DrawerServerSwitcher', () => {
     expect(within(officeItem).queryByRole('img', { name: 'Session needs input' })).not.toBeInTheDocument()
     expect(within(officeItem).queryByRole('img', { name: 'Sessions running' })).not.toBeInTheDocument()
   })
+
+  it('falls back to the local server when the stored selection is not enabled', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { user, eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+      serverId: 'srv_disabled',
+    })
+
+    await dispatchEvents(eventStream, [
+      sessionStatusUpdated('ses_local', { type: 'busy' }, { directory: '/repo' }),
+      permissionAsked(
+        { id: 'perm-kitchen', sessionID: 'ses_kitchen', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    expect(await screen.findByRole('button', { name: `Switch server, current: ${LOCAL_SERVER_LABEL}` })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Sessions running' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Kitchen needs input' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'OC Manager is running' })).not.toBeInTheDocument()
+
+    await user.click(serverTrigger())
+
+    const localItem = await screen.findByRole('menuitem', { name: new RegExp(LOCAL_SERVER_LABEL) })
+    const kitchenItem = screen.getByRole('menuitem', { name: /Kitchen/ })
+    expect(localItem).toHaveAttribute('aria-current', 'true')
+    expect(kitchenItem).not.toHaveAttribute('aria-current', 'true')
+  })
 })
 
 describe('Drawer search', () => {
