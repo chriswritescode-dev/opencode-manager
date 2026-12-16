@@ -59,6 +59,30 @@ function isSubagentTool(
   return part.type === 'tool' && part.name === 'subagent'
 }
 
+interface ContentGroup {
+  header: AssistantContentItem
+  children: AssistantContentItem[]
+}
+
+function groupAssistantContent(items: AssistantContentItem[]): ContentGroup[] {
+  const groups: ContentGroup[] = []
+  let current: ContentGroup | null = null
+
+  for (const item of items) {
+    if (item.type === 'part' && item.part.type === 'text') {
+      current = { header: item, children: [] }
+      groups.push(current)
+    } else if (current) {
+      current.children.push(item)
+    } else {
+      current = { header: item, children: [] }
+      groups.push(current)
+    }
+  }
+
+  return groups
+}
+
 function isArtifactTool(
   part: SessionMessageAssistant['content'][number],
 ): part is SessionMessageAssistantTool {
@@ -529,64 +553,74 @@ const MessageRow = memo(function MessageRow({
       : 0
 
     const allItems = [...contentItems, ...siblingStepItems]
-    const isTextItem = (item: AssistantContentItem): item is { type: 'part'; part: SessionMessageAssistant['content'][number] } =>
-      item.type === 'part' && item.part.type === 'text'
-    const textItems = allItems.filter(isTextItem)
-    const stepItems = allItems.filter((item): item is AssistantContentItem => !isTextItem(item))
+    const groups = groupAssistantContent(allItems)
 
     return (
       <div
         className="group py-2"
         data-message-id={message.id}
       >
-        <div className="space-y-1">
-          {stepItems.length > 0 && (
-            <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${stepItems.length} step${stepItems.length === 1 ? '' : 's'}`}>
-              <div className="space-y-0.5">
-                {stepItems.map((item, itemIndex) => (
-                  <div key={`${message.id}-step-${itemIndex}`}>
-                    {item.type === 'exploration' ? (
-                      <ExplorationGroup
-                        parts={item.parts}
-                        messageID={message.id}
-                        directory={directory}
-                        repoFullPath={repoFullPath}
-                        repoLocalPath={repoLocalPath}
-                        onFileClick={onFileClick}
-                        onChildSessionClick={onChildSessionClick}
-                        onOpenWalkthrough={onOpenWalkthrough}
-                      />
-                    ) : (
-                      <MessagePart
-                        part={item.part}
-                        messageID={message.id}
-                        directory={directory}
-                        repoFullPath={repoFullPath}
-                        repoLocalPath={repoLocalPath}
-                        shellOutcome={shellOutcomeFor(item.part)}
-                        onFileClick={onFileClick}
-                        onChildSessionClick={onChildSessionClick}
-                        onOpenWalkthrough={onOpenWalkthrough}
-                      />
-                    )}
+        <div className="space-y-2">
+          {groups.map((group, groupIndex) => (
+            <div key={`${message.id}-group-${groupIndex}`}>
+              {group.header.type === 'exploration' ? (
+                <ExplorationGroup
+                  parts={group.header.parts}
+                  messageID={message.id}
+                  directory={directory}
+                  repoFullPath={repoFullPath}
+                  repoLocalPath={repoLocalPath}
+                  onFileClick={onFileClick}
+                  onChildSessionClick={onChildSessionClick}
+                  onOpenWalkthrough={onOpenWalkthrough}
+                />
+              ) : (
+                <MessagePart
+                  part={group.header.part}
+                  messageID={message.id}
+                  directory={directory}
+                  repoFullPath={repoFullPath}
+                  repoLocalPath={repoLocalPath}
+                  shellOutcome={shellOutcomeFor(group.header.part)}
+                  onFileClick={onFileClick}
+                  onChildSessionClick={onChildSessionClick}
+                  onOpenWalkthrough={onOpenWalkthrough}
+                />
+              )}
+              {group.children.length > 0 && (
+                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${group.children.length} step${group.children.length === 1 ? '' : 's'}`}>
+                  <div className="space-y-0.5">
+                    {group.children.map((child, childIndex) => (
+                      <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
+                        {child.type === 'exploration' ? (
+                          <ExplorationGroup
+                            parts={child.parts}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        ) : (
+                          <MessagePart
+                            part={child.part}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            shellOutcome={shellOutcomeFor(child.part)}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </CollapsiblePart>
-          )}
-          {textItems.map((item, itemIndex) => (
-            <div key={`${message.id}-text-${itemIndex}`} className="mt-1">
-              <MessagePart
-                part={item.part}
-                messageID={message.id}
-                directory={directory}
-                repoFullPath={repoFullPath}
-                repoLocalPath={repoLocalPath}
-                shellOutcome={shellOutcomeFor(item.part)}
-                onFileClick={onFileClick}
-                onChildSessionClick={onChildSessionClick}
-                onOpenWalkthrough={onOpenWalkthrough}
-              />
+                </CollapsiblePart>
+              )}
             </div>
           ))}
           {!simpleChatMode && message.snapshot?.files && (
