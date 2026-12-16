@@ -25,98 +25,32 @@ OCM-windows-x64/
 └── .env              # конфигурация (порт, auth, HOST)
 ```
 
-## Этапы
+## Статус реализации
 
-### Этап 1 — Портативный ocm.exe (браузер) [v1]
+### Этап 1 — Портативный ocm.exe ✅ ГОТОВ (коммит 79f6f4f7)
 
-1. **Кросс-компиляция backend:**
-   ```
-   bun build backend/src/index.ts --compile --target=bun-windows-x64 --outfile=dist/ocm.exe
-   ```
-   - Цели: `windows-x64` + `windows-arm64` (паттерн OpenCode `build.ts`)
-   - Проверить: bun:sqlite (встроен — ок), нативные зависимости (better-sqlite3 только в devDeps)
+- ✅ Кросс-компиляция: `bun build --compile --target=bun-windows-x64` → `ocm.exe` (PE32+, 115 МБ)
+- ✅ Исправлена Windows-поддержка OpenCode installer:
+  - `win32` добавлен в `OPENCODE_PLATFORM_ARCHIVES` (zip)
+  - `resolveOpenCodeBinaryPath` возвращает `opencode.exe` на Windows
+  - URL релиза использует `windows` вместо `win32`
+- ✅ `scripts/windows-launcher.ts`: запуск OpenCode server + backend, ожидание health, открытие браузера
+- ✅ `scripts/package-windows.ts`: сборка портативного дистрибутива
+- ✅ Тесты: 47/47 (installer + contract)
+- ✅ Линт: 0 ошибок
 
-2. **Кросс-платформенные пути в backend:**
-   - `workspace/`, `frontend/dist`, БД — через `path.join` и `process.cwd()`
-   - Уже почти готово: `serveStatic({ root: './frontend/dist' })` и `process.cwd()` в `backend-app.ts`
-   - Для портативного режима: пути относительно папки exe (не `process.cwd()`)
+### Этап 2 — Tauri WebView2 🔄 В ПРОЦЕССЕ
 
-3. **Launcher (`launcher.ts` или встроенный режим):**
-   - Поднять OpenCode server (5551) → backend (5003)
-   - Открыть браузер: `start http://localhost:5003` (Windows `cmd /c start`)
-   - Single-instance: lock-file или проверка порта
+- ✅ Создана структура `desktop/` (src-tauri: Cargo.toml, main.rs, tauri.conf.json, capabilities, icons)
+- ✅ Rust-часть компилируется (`cargo check` — Finished)
+- ✅ Sidecar-бинарники: `ocm-x86_64-pc-windows-msvc.exe` (Windows) + `ocm-x86_64-unknown-linux-gnu` (Linux, для проверки)
+- ✅ Иконки сгенерированы (32x32, 128x128, 128@2x, icon.ico, icon.icns)
+- 🔄 Сборка `tauri build` (webkit-зависимости установлены)
+- ✅ CI workflow: `.github/workflows/windows-build.yml`
 
-4. **Скрипт упаковки `scripts/package-windows.ts`:**
-   - Собрать backend + frontend
-   - Скопировать `opencode.exe` (скачать из npm `opencode-ai` или GitHub releases)
-   - Собрать zip `OCM-windows-x64.zip`
+### Этап 3 — Полировка ⏳_planned_
 
-### Этап 2 — Tauri WebView2 [v1.5]
-
-1. **Инициализация Tauri** в каталоге `desktop/`:
-   ```
-   pnpm create tauri-app desktop --template vanilla
-   ```
-   Или вручную: `desktop/src-tauri/` (Rust) + `desktop/` (конфиг)
-
-2. **tauri.conf.json:**
-   ```json
-   {
-     "build": {
-       "frontendDist": "../frontend/dist",
-       "devUrl": "http://localhost:5173"
-     },
-   "bundle": {
-       "externalBin": ["binaries/ocm"],
-       "active": true,
-       "targets": "all",
-       "icon": ["icons/icon.ico"]
-     },
-     "app": {
-       "windows": [{ "title": "OpenCode Manager", "width": 1280, "height": 800 }],
-       "security": { "csp": null }
-     }
-   }
-   ```
-
-3. **Sidecar-запуск ocm.exe:**
-   - Rust: `tauri::api::process::Command::new_sidecar("ocm")` в `setup`
-   - Ожидание готовности: polling `http://localhost:5003/api/health`
-   - Окно грузит `http://localhost:5003` после готовности
-
-4. **Иконка и ресурсы:** `desktop/src-tauri/icons/icon.ico` (сгенерировать из `frontend/dist/icons/icon-192x192.png`)
-
-5. **Сборка:** `pnpm tauri build` → `OCM-windows-x64-setup.exe` (NSIS) + portable exe
-
-### Этап 3 — Полировка [v2]
-
-- Трей-иконка (свернуть в фон)
-- Автозапуск (опция)
-- Single-instance (lock)
-- Автообновление (плагин Tauri `updater` или手动 через GitHub releases)
-- Подпись Authenticode (опционально, для WinGet)
-
-## CI (GitHub Actions)
-
-```yaml
-name: windows-build
-on: [push, workflow_dispatch]
-jobs:
-  build:
-    runs-on: ubuntu-llatest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: bun build backend/src/index.ts --compile --target=bun-windows-x64 --outfile=dist/ocm.exe
-      - run: |
-          cd dist && zip -r OCM-windows-x64.zip ocm.exe opencode.exe web/ .env
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ocm-windows-x64
-          path: dist/OCM-windows-x64.zip
-```
+- Трей-иконка, автозапуск, single-instance, updater
 
 ## Критерии приёмки v1
 

@@ -25,3 +25,6 @@ test-results/
 playwright-report/
 
 dist-windows/
+desktop/src-tauri/binaries/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
