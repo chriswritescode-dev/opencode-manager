@@ -405,6 +405,7 @@ describe('MessageThread', () => {
       />,
     )
 
+    fireEvent.click(screen.getByRole('button', { name: /step/i }))
 
     expect(screen.getByText('Here is the analysis')).toBeInTheDocument()
     expect(screen.getByText('Review changes')).toBeInTheDocument()

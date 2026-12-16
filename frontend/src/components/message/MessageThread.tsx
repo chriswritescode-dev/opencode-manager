@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { Pencil, Loader2 } from 'lucide-react'
+import { Pencil, Loader2, Layers } from 'lucide-react'
 import { z } from 'zod'
 import { assistantText, formatOpenCodeModelRef } from '@opencode-manager/shared/opencode'
 import type {
@@ -15,6 +15,7 @@ import type {
   SessionMessageShell,
 } from '@opencode-manager/shared/opencode'
 import { MessagePart } from './MessagePart'
+import { CollapsiblePart } from './CollapsiblePart'
 import { MessageError } from './MessageError'
 import { RetryPart } from './RetryPart'
 import { StepFileChanges } from './StepFileChanges'
@@ -577,36 +578,38 @@ const MessageRow = memo(function MessageRow({
                 />
               )}
               {group.children.length > 0 && (
-                <div className="ml-4 mt-1 space-y-0.5 border-l border-border pl-3">
-                  {group.children.map((child, childIndex) => (
-                    <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
-                      {child.type === 'exploration' ? (
-                        <ExplorationGroup
-                          parts={child.parts}
-                          messageID={message.id}
-                          directory={directory}
-                          repoFullPath={repoFullPath}
-                          repoLocalPath={repoLocalPath}
-                          onFileClick={onFileClick}
-                          onChildSessionClick={onChildSessionClick}
-                          onOpenWalkthrough={onOpenWalkthrough}
-                        />
-                      ) : (
-                        <MessagePart
-                          part={child.part}
-                          messageID={message.id}
-                          directory={directory}
-                          repoFullPath={repoFullPath}
-                          repoLocalPath={repoLocalPath}
-                          shellOutcome={shellOutcomeFor(child.part)}
-                          onFileClick={onFileClick}
-                          onChildSessionClick={onChildSessionClick}
-                          onOpenWalkthrough={onOpenWalkthrough}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${group.children.length} step${group.children.length === 1 ? '' : 's'}`}>
+                  <div className="space-y-0.5">
+                    {group.children.map((child, childIndex) => (
+                      <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
+                        {child.type === 'exploration' ? (
+                          <ExplorationGroup
+                            parts={child.parts}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        ) : (
+                          <MessagePart
+                            part={child.part}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            shellOutcome={shellOutcomeFor(child.part)}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </CollapsiblePart>
               )}
             </div>
           ))}
