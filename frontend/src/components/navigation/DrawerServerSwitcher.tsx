@@ -16,7 +16,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { LOCAL_SERVER_LABEL } from './LinkedServersNav'
+import {
+  LOCAL_SERVER_LABEL,
+  LocalActivityIndicator,
+  OtherServersAttention,
+  ServerActivityIndicator,
+} from './LinkedServersNav'
 import { SERVER_STATUS_GRACE_MS, serverStatusLabel, type ServerSwitchState } from './serverSwitch'
 
 interface DrawerServerSwitcherProps {
@@ -34,17 +39,19 @@ function localServerStatusLabel(
 
 interface ServerMenuItemProps {
   name: string
+  serverId: string
   status: string
   active: boolean
   local: boolean
   onSelect: () => void
 }
 
-function ServerMenuItem({ name, status, active, local, onSelect }: ServerMenuItemProps) {
+function ServerMenuItem({ name, serverId, status, active, local, onSelect }: ServerMenuItemProps) {
   return (
     <DropdownMenuItem onSelect={onSelect} aria-current={active ? 'true' : undefined} className="gap-2">
       {local ? <Laptop className="size-4 shrink-0" /> : <Server className="size-4 shrink-0" />}
       <span className="min-w-0 flex-1 truncate">{name}</span>
+      {local ? <LocalActivityIndicator /> : <ServerActivityIndicator serverId={serverId} />}
       <span className="shrink-0 text-xs text-muted-foreground">{status}</span>
       {active && <Check className="size-4 shrink-0" />}
     </DropdownMenuItem>
@@ -78,6 +85,7 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
   const localStatus = statusById[LOCAL_OPENCODE_SERVER_ID]
   const localStatusLabel = localServerStatusLabel(localStatus, graceElapsed)
   const selectedServer = enabledServers.find((server) => server.id === selectedServerId)
+  const effectiveSelectedServerId = selectedServer ? selectedServer.id : LOCAL_OPENCODE_SERVER_ID
   const selectedName = selectedServer?.name ?? LOCAL_SERVER_LABEL
   const localHealthy = localStatus?.connected !== false
   const hasOutage =
@@ -101,12 +109,20 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
             'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           )}
         >
-          {selectedServer ? (
-            <Server className="size-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <Laptop className="size-4 shrink-0" aria-hidden="true" />
-          )}
+          <span className="relative flex shrink-0">
+            {selectedServer ? (
+              <Server className="size-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Laptop className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            <OtherServersAttention servers={enabledServers} selectedServerId={effectiveSelectedServerId} />
+          </span>
           <span className="min-w-0 flex-1 truncate text-base font-semibold">{selectedName}</span>
+          {selectedServer ? (
+            <ServerActivityIndicator serverId={selectedServer.id} />
+          ) : (
+            <LocalActivityIndicator />
+          )}
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           {isSwitching && (
             <span
@@ -120,6 +136,7 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
       <DropdownMenuContent align="start" className="z-[300] w-64">
         <ServerMenuItem
           name={LOCAL_SERVER_LABEL}
+          serverId={LOCAL_OPENCODE_SERVER_ID}
           status={localStatusLabel}
           active={selectedServerId === LOCAL_OPENCODE_SERVER_ID}
           local
@@ -129,6 +146,7 @@ export function DrawerServerSwitcher({ switchState, onSelect }: DrawerServerSwit
           <ServerMenuItem
             key={server.id}
             name={server.name}
+            serverId={server.id}
             status={serverStatusLabel(statusById[server.id], graceElapsed)}
             active={selectedServerId === server.id}
             local={false}

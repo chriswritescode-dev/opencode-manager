@@ -41,13 +41,13 @@ function ServerConnectionDot({ connected }: { connected: boolean }) {
   )
 }
 
-function LocalActivityIndicator() {
+export function LocalActivityIndicator() {
   const activity = useLocalActivityState()
 
   return <ActivityStateIndicator state={activity} />
 }
 
-function ServerActivityIndicator({ serverId }: { serverId: string }) {
+export function ServerActivityIndicator({ serverId }: { serverId: string }) {
   const activity = useServerActivityState(serverId)
 
   return <ActivityStateIndicator state={activity} />
@@ -82,7 +82,7 @@ function ServerAttentionDot({ server }: { server: OpenCodeServer }) {
   return <AttentionDot activity={activity} label={server.name} />
 }
 
-function OtherServersAttention({
+export function OtherServersAttention({
   servers,
   selectedServerId,
 }: {
