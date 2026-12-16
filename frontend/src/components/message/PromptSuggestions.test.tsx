@@ -125,6 +125,19 @@ describe('PromptSuggestions', () => {
     expect(scroll.getScrollTop(list)).toBe(500)
   })
 
+  it('preserves manual scroll position on rerender when item keys are unchanged', () => {
+    const scroll = installElementScrollMetrics({ scrollHeight: 500, clientHeight: 200 })
+    const { rerender } = renderList()
+    const list = screen.getByTestId('prompt-suggestions-list')
+
+    scroll.setScrollTop(list, 80)
+    fireEvent.scroll(list)
+
+    rerender({ items: items.map((item) => ({ ...item })) })
+
+    expect(scroll.getScrollTop(list)).toBe(80)
+  })
+
   it('resets overlay scrollTop when items change while the best match stays selected', () => {
     const scroll = installElementScrollMetrics({ scrollHeight: 500, clientHeight: 200 })
     const { rerender } = renderList({ placement: 'overlay' })

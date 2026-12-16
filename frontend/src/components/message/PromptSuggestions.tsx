@@ -59,6 +59,8 @@ export function PromptSuggestions<T>({
   const listRef = useRef<HTMLDivElement>(null)
   const isVisible = isOpen && items.length > 0
   const isInline = placement === 'inline-up'
+  const itemCount = items.length
+  const itemsSignature = items.map((item) => item.key).join('\0')
   const [overflow, setOverflow] = useState<ScrollOverflow>({ above: false, below: false })
   const touch = useTouchTapSelect(onSelect, { onSwipeRight })
 
@@ -93,7 +95,7 @@ export function PromptSuggestions<T>({
       return
     }
     const list = listRef.current
-    const clampedIndex = Math.max(0, Math.min(selectedIndex, items.length - 1))
+    const clampedIndex = Math.max(0, Math.min(selectedIndex, itemCount - 1))
     if (clampedIndex === 0) {
       list.scrollTop = isInline ? Math.max(0, list.scrollHeight - list.clientHeight) : 0
     } else {
@@ -111,7 +113,7 @@ export function PromptSuggestions<T>({
       }
     }
     syncOverflow()
-  }, [isVisible, isInline, selectedIndex, items, syncOverflow])
+  }, [isVisible, isInline, selectedIndex, itemCount, itemsSignature, syncOverflow])
 
   useEffect(() => {
     if (!isVisible || !isInline || !('ResizeObserver' in globalThis)) return
