@@ -8,7 +8,7 @@ import { logger } from '../utils/logger'
 
 function getIPCHandlePath(id: string): string {
   if (process.platform === 'win32') {
-    return `\\\\.\\pipe\\opencode-git-${id}-sock`
+    return `//./pipe/opencode-git-${id}-sock`
   }
   if (process.platform !== 'darwin' && process.env['XDG_RUNTIME_DIR']) {
     return path.join(process.env['XDG_RUNTIME_DIR'], `opencode-git-${id}.sock`)

@@ -3,6 +3,7 @@ import { $ } from 'bun'
 import { mkdir, rm, writeFile, copyFile, stat } from 'fs/promises'
 import path from 'path'
 import { existsSync } from 'fs'
+import crypto from 'crypto'
 
 interface BuildOptions {
   target: string
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
       `HOST=0.0.0.0`,
       `OPENCODE_PORT=5551`,
       `AUTH_SECURE_COOKIES=false`,
+      `AUTH_SECRET=${crypto.randomUUID()}${crypto.randomUUID()}`,
       ``,
     ].join('\n'),
   )
