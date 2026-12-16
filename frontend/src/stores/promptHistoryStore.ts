@@ -29,7 +29,7 @@ function loadHistories(): Record<string, string[]> {
 
 function saveHistories(histories: Record<string, string[]>): void {
   const entries = Object.entries(histories).slice(-MAX_SESSIONS)
-  writeStoredValue(PROMPT_HISTORY_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
+  writeStoredValue(PROMPT_HISTORY_STORAGE_KEY, Object.fromEntries(entries))
 }
 
 export const usePromptHistoryStore = create<PromptHistoryStore>((set, get) => ({
