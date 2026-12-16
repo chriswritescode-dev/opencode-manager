@@ -39,14 +39,16 @@ OCM-windows-x64/
 - ✅ Тесты: 47/47 (installer + contract)
 - ✅ Линт: 0 ошибок
 
-### Этап 2 — Tauri WebView2 🔄 В ПРОЦЕССЕ
+### Этап 2 — Tauri WebView2 ✅ ГОТОВ (коммит 6124fc64)
 
 - ✅ Создана структура `desktop/` (src-tauri: Cargo.toml, main.rs, tauri.conf.json, capabilities, icons)
 - ✅ Rust-часть компилируется (`cargo check` — Finished)
-- ✅ Sidecar-бинарники: `ocm-x86_64-pc-windows-msvc.exe` (Windows) + `ocm-x86_64-unknown-linux-gnu` (Linux, для проверки)
+- ✅ Sidecar-бинарники: `ocm-x86_64-pc-windows-msvc.exe` (Windows) + `ocm-x86_64-unknown-linux-gnu` (Linux)
 - ✅ Иконки сгенерированы (32x32, 128x128, 128@2x, icon.ico, icon.icns)
-- 🔄 Сборка `tauri build` (webkit-зависимости установлены)
+- ✅ **Сборка `tauri build` успешна**: deb (57 МБ), rpm (57 МБ), AppImage (132 МБ), pacman
+- ✅ Sidecar `ocm` (114 МБ) включён в пакеты рядом с `ocm-desktop`
 - ✅ CI workflow: `.github/workflows/windows-build.yml`
+- ✅ README: `desktop/README.md`
 
 ### Этап 3 — Полировка ⏳_planned_
 
