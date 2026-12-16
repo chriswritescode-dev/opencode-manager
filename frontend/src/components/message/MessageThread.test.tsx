@@ -738,6 +738,10 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('Session compacted')).toBeInTheDocument()
+    expect(screen.queryByText('Summarizing the previous turn.')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Compaction summary/ }))
+
     expect(screen.getByText('Summarizing the previous turn.')).toBeInTheDocument()
   })
 

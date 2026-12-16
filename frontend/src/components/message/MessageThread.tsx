@@ -344,9 +344,9 @@ function CompactionBanner({ message }: { message: SessionMessageCompaction }) {
     <>
       <MessageDivider label="Session compacted" />
       {message.summary && (
-        <p className="mt-0.5 text-xs text-muted-foreground whitespace-pre-wrap text-center">
-          {message.summary}
-        </p>
+        <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title="Compaction summary">
+          <p className="text-xs text-muted-foreground whitespace-pre-wrap">{message.summary}</p>
+        </CollapsiblePart>
       )}
     </>
   )
