@@ -381,6 +381,7 @@ describe('MessageThread', () => {
       />,
     )
 
+
     expect(screen.getByText('This is a response')).toBeInTheDocument()
     expect(screen.getByText('test-model')).toBeInTheDocument()
   })
@@ -403,6 +404,7 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
 
     expect(screen.getByText('Here is the analysis')).toBeInTheDocument()
     expect(screen.getByText('Review changes')).toBeInTheDocument()
@@ -633,6 +635,7 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
 
     expect(screen.getByText('Run the tests')).toBeInTheDocument()
     expect(screen.getByText('Running the tests now.')).toBeInTheDocument()

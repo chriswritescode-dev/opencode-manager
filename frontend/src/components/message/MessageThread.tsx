@@ -58,6 +58,29 @@ function isSubagentTool(
   return part.type === 'tool' && part.name === 'subagent'
 }
 
+interface ContentGroup {
+  header: AssistantContentItem
+  children: AssistantContentItem[]
+}
+
+function groupAssistantContent(items: AssistantContentItem[]): ContentGroup[] {
+  const groups: ContentGroup[] = []
+  let current: ContentGroup | null = null
+
+  for (const item of items) {
+    if (item.type === 'part' && item.part.type === 'text') {
+      current = { header: item, children: [] }
+      groups.push(current)
+    } else if (current) {
+      current.children.push(item)
+    } else {
+      groups.push({ header: item, children: [] })
+    }
+  }
+
+  return groups
+}
+
 function isArtifactTool(
   part: SessionMessageAssistant['content'][number],
 ): part is SessionMessageAssistantTool {
@@ -514,6 +537,8 @@ const MessageRow = memo(function MessageRow({
     const contentItems: AssistantContentItem[] = groupToolCalls && !simpleChatMode
       ? groupExplorationParts(message.content, showReasoning)
       : message.content.map((part) => ({ type: 'part', part }))
+
+    const groupedContent = groupAssistantContent(contentItems)
     const isFree = (message.cost ?? 0) === 0
     const totalTokens = message.tokens
       ? message.tokens.input + message.tokens.output + message.tokens.reasoning + message.tokens.cache.read
@@ -525,11 +550,11 @@ const MessageRow = memo(function MessageRow({
         data-message-id={message.id}
       >
         <div className="space-y-2">
-          {contentItems.map((item, itemIndex) => (
-            <div key={`${message.id}-${item.type === 'exploration' ? `exploration-${item.parts[0].id}` : `${item.part.type}-${itemIndex}`}`}>
-              {item.type === 'exploration' ? (
+          {groupedContent.map((group, groupIndex) => (
+            <div key={`${message.id}-group-${groupIndex}`}>
+              {group.header.type === 'exploration' ? (
                 <ExplorationGroup
-                  parts={item.parts}
+                  parts={group.header.parts}
                   messageID={message.id}
                   directory={directory}
                   repoFullPath={repoFullPath}
@@ -540,16 +565,48 @@ const MessageRow = memo(function MessageRow({
                 />
               ) : (
                 <MessagePart
-                  part={item.part}
+                  part={group.header.part}
                   messageID={message.id}
                   directory={directory}
                   repoFullPath={repoFullPath}
                   repoLocalPath={repoLocalPath}
-                  shellOutcome={shellOutcomeFor(item.part)}
+                  shellOutcome={shellOutcomeFor(group.header.part)}
                   onFileClick={onFileClick}
                   onChildSessionClick={onChildSessionClick}
                   onOpenWalkthrough={onOpenWalkthrough}
                 />
+              )}
+              {group.children.length > 0 && (
+                <div className="ml-4 mt-1 space-y-0.5 border-l border-border pl-3">
+                  {group.children.map((child, childIndex) => (
+                    <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
+                      {child.type === 'exploration' ? (
+                        <ExplorationGroup
+                          parts={child.parts}
+                          messageID={message.id}
+                          directory={directory}
+                          repoFullPath={repoFullPath}
+                          repoLocalPath={repoLocalPath}
+                          onFileClick={onFileClick}
+                          onChildSessionClick={onChildSessionClick}
+                          onOpenWalkthrough={onOpenWalkthrough}
+                        />
+                      ) : (
+                        <MessagePart
+                          part={child.part}
+                          messageID={message.id}
+                          directory={directory}
+                          repoFullPath={repoFullPath}
+                          repoLocalPath={repoLocalPath}
+                          shellOutcome={shellOutcomeFor(child.part)}
+                          onFileClick={onFileClick}
+                          onChildSessionClick={onChildSessionClick}
+                          onOpenWalkthrough={onOpenWalkthrough}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           ))}

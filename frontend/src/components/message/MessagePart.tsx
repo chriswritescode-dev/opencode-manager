@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Brain, MessageSquare } from 'lucide-react'
+import { Brain } from 'lucide-react'
 import type { SessionMessageAssistant } from '@opencode-manager/shared/opencode'
 import { CollapsiblePart } from './CollapsiblePart'
 import { TextPart } from './TextPart'
@@ -32,11 +32,7 @@ export const MessagePart = memo(function MessagePart({ part, messageID, director
   switch (part.type) {
     case 'text':
       if (!part.text.trim()) return null
-      return (
-        <CollapsiblePart icon={<MessageSquare className="h-3.5 w-3.5" />} title="Response">
-          <TextPart text={part.text} onFileClick={onFileClick} directory={directory} />
-        </CollapsiblePart>
-      )
+      return <TextPart text={part.text} onFileClick={onFileClick} directory={directory} />
     case 'reasoning':
       if (simpleChatMode) return null
       if (!part.text.trim()) return null
