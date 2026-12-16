@@ -803,6 +803,8 @@ export const MessageThread = memo(function MessageThread({
           siblings.push(message)
           map.set(groupStart.id, siblings)
         }
+      } else if (message.type === 'synthetic') {
+        continue
       } else {
         groupStart = null
       }

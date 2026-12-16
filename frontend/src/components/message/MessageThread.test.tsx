@@ -468,6 +468,36 @@ describe('MessageThread', () => {
     expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
   })
 
+  it('keeps grouping assistant steps across synthetic notices', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [textPart('Working on it')]),
+      {
+        id: 'syn-1',
+        type: 'synthetic',
+        text: 'Background task finished',
+        time: { created: Date.now() },
+      } satisfies SessionMessageInfo,
+      assistantMessage('3', [shellTool('git status')]),
+      assistantMessage('4', [shellTool('bun test')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('Working on it')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
+    expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
+  })
+
   it('renders assistant message with text and subagent normally with header', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
 
