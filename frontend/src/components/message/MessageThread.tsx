@@ -540,21 +540,6 @@ const MessageRow = memo(function MessageRow({
         data-message-id={message.id}
       >
         <div className="space-y-1">
-          {textItems.map((item, itemIndex) => (
-            <div key={`${message.id}-text-${itemIndex}`} className="mt-1">
-              <MessagePart
-                part={item.part}
-                messageID={message.id}
-                directory={directory}
-                repoFullPath={repoFullPath}
-                repoLocalPath={repoLocalPath}
-                shellOutcome={shellOutcomeFor(item.part)}
-                onFileClick={onFileClick}
-                onChildSessionClick={onChildSessionClick}
-                onOpenWalkthrough={onOpenWalkthrough}
-              />
-            </div>
-          ))}
           {stepItems.length > 0 && (
             <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${stepItems.length} step${stepItems.length === 1 ? '' : 's'}`}>
               <div className="space-y-0.5">
@@ -589,6 +574,21 @@ const MessageRow = memo(function MessageRow({
               </div>
             </CollapsiblePart>
           )}
+          {textItems.map((item, itemIndex) => (
+            <div key={`${message.id}-text-${itemIndex}`} className="mt-1">
+              <MessagePart
+                part={item.part}
+                messageID={message.id}
+                directory={directory}
+                repoFullPath={repoFullPath}
+                repoLocalPath={repoLocalPath}
+                shellOutcome={shellOutcomeFor(item.part)}
+                onFileClick={onFileClick}
+                onChildSessionClick={onChildSessionClick}
+                onOpenWalkthrough={onOpenWalkthrough}
+              />
+            </div>
+          ))}
           {!simpleChatMode && message.snapshot?.files && (
             <StepFileChanges
               files={message.snapshot.files}
