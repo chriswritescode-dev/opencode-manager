@@ -19,10 +19,10 @@ const OPENCODE_ASSETS: Record<DesktopBuildOptions['target'], { archive: string; 
   darwin: { archive: 'opencode-darwin-x64.zip', binary: 'opencode' },
 }
 
-const SIDECAR_TARGETS: Record<DesktopBuildOptions['target'], { bun: string; triple: string }> = {
-  windows: { bun: 'bun-windows-x64', triple: 'ocm-x86_64-pc-windows-msvc.exe' },
-  linux: { bun: 'bun-linux-x64', triple: 'ocm-x86_64-unknown-linux-gnu' },
-  darwin: { bun: 'bun-darwin-x64', triple: 'ocm-x86_64-apple-darwin' },
+const SIDECAR_TARGETS: Record<DesktopBuildOptions['target'], { bun: string; triple: string; tauriTarget: string }> = {
+  windows: { bun: 'bun-windows-x64', triple: 'ocm-x86_64-pc-windows-gnu.exe', tauriTarget: 'x86_64-pc-windows-gnu' },
+  linux: { bun: 'bun-linux-x64', triple: 'ocm-x86_64-unknown-linux-gnu', tauriTarget: 'x86_64-unknown-linux-gnu' },
+  darwin: { bun: 'bun-darwin-x64', triple: 'ocm-x86_64-apple-darwin', tauriTarget: 'x86_64-apple-darwin' },
 }
 
 function parseTarget(value: string): DesktopBuildOptions['target'] {
@@ -70,10 +70,10 @@ async function main(): Promise<void> {
   await $`bun build backend/src/index.ts --compile --target=${sidecar.bun} --outfile=${path.join('desktop', 'src-tauri', 'binaries', sidecar.triple)}`
 
   console.log('[2/6] Building Tauri application (frontend builds via beforeBuildCommand)...')
-  await $`pnpm --dir desktop tauri build`
+  await $`pnpm --dir desktop tauri build --target ${sidecar.tauriTarget}`
 
   console.log('[3/6] Staging desktop bundles...')
-  const bundleDir = path.join('desktop', 'src-tauri', 'target', 'release', 'bundle')
+  const bundleDir = path.join('desktop', 'src-tauri', 'target', sidecar.tauriTarget, 'release', 'bundle')
   await $`cp -r ${bundleDir}/* ${stageDir}/`
 
   console.log('[4/6] Writing configuration...')
