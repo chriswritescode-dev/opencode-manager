@@ -100,13 +100,24 @@ export async function createIPCServer(context?: string): Promise<IPCServer> {
     hash.update(context)
   }
 
-  const ipcHandlePath = getIPCHandlePath(hash.digest('hex').substring(0, 10))
+  const id = hash.digest('hex').substring(0, 10)
 
-  if (process.platform !== 'win32') {
-    try {
-      await fs.unlink(ipcHandlePath)
-    } catch {
-    }
+  if (process.platform === 'win32') {
+    const port = 47600 + (crypto.randomBytes(2).readUInt16BE(0) % 1000)
+    const ipcHandlePath = `http://127.0.0.1:${port}`
+    return new Promise((resolve, reject) => {
+      server.on('error', reject)
+      server.listen(port, '127.0.0.1', () => {
+        resolve(new IPCServer(server, ipcHandlePath))
+      })
+    })
+  }
+
+  const ipcHandlePath = getIPCHandlePath(id)
+
+  try {
+    await fs.unlink(ipcHandlePath)
+  } catch {
   }
 
   return new Promise((resolve, reject) => {

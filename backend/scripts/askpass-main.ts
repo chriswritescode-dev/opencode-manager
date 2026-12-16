@@ -46,11 +46,10 @@ function main(argv: string[]): void {
     return process.exit(0)
   }
 
-  const opts: http.RequestOptions = {
-    socketPath: ipcHandlePath,
-    path: '/askpass',
-    method: 'POST'
-  }
+  const isTcp = ipcHandlePath.startsWith('http://') || ipcHandlePath.startsWith('https://')
+  const opts: http.RequestOptions = isTcp
+    ? { ...new URL(ipcHandlePath), path: '/askpass', method: 'POST' }
+    : { socketPath: ipcHandlePath, path: '/askpass', method: 'POST' }
 
   console.error(`[askpass-main] Connecting to IPC server at ${ipcHandlePath}`)
 
