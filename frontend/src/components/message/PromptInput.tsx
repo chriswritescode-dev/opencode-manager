@@ -317,7 +317,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const completeSubmittedDraft = useCallback((submitted: ComposerDraft, options?: { keepAttachments?: boolean }) => {
     clearDraftIfUnchanged(sessionID, submitted, options)
     clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, submitted.pastedTexts, options)
-    usePromptHistoryStore.getState().addPrompt(submitted.prompt)
+    usePromptHistoryStore.getState().addPrompt(sessionID, submitted.prompt)
   }, [sessionID, clearDraftIfUnchanged, clearSubmittedPrompt])
 
   const pendingConfirmClearRef = useRef<{
@@ -477,6 +477,15 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       requestVoice()
     }
     clearDraft(sessionID)
+    const draftHistory = usePromptHistoryStore.getState().histories[sessionID]
+    if (draftHistory && draftHistory.length > 0) {
+      const store = usePromptHistoryStore.getState()
+      const existing = store.histories[session.id] ?? []
+      const merged = [...new Set([...existing, ...draftHistory])].slice(-50)
+      usePromptHistoryStore.setState((state) => ({
+        histories: { ...state.histories, [session.id]: merged },
+      }))
+    }
     newSession.onCreated(session)
   }, [clearDraft, isVoiceActive, newSession, requestVoice, sessionID])
 
@@ -1056,8 +1065,8 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     }
     
     if (!showMentionSuggestions && !showSuggestions && prompt.trim() === '' && !isBashMode) {
-      const history = usePromptHistoryStore.getState().history
-      if (history.length > 0) {
+      const history = usePromptHistoryStore.getState().histories[sessionID]
+      if (history && history.length > 0) {
         if (e.key === 'ArrowUp') {
           e.preventDefault()
           setHistoryIndex((prev) => {
