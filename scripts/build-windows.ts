@@ -65,7 +65,8 @@ async function main(): Promise<void> {
   await $`pnpm build:frontend`
 
   console.log('[3/6] Staging frontend...')
-  await $`cp -r frontend/dist ${path.join(stageDir, 'web')}`
+  await mkdir(path.join(stageDir, 'frontend'), { recursive: true })
+  await $`cp -r frontend/dist ${path.join(stageDir, 'frontend', 'dist')}`
 
   console.log('[4/6] Writing configuration...')
   await writeFile(
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
     [
       `PORT=5003`,
       `HOST=0.0.0.0`,
+      `NODE_ENV=production`,
       `OPENCODE_PORT=5551`,
       `AUTH_SECURE_COOKIES=false`,
       `AUTH_SECRET=${crypto.randomUUID()}${crypto.randomUUID()}`,
@@ -89,7 +91,7 @@ async function main(): Promise<void> {
       `  ${exeName}       Backend + API server (port 5003)`,
       `  opencode.exe     OpenCode server (port 5551)`,
       `  launcher.ts      Launch script (opens browser)`,
-      `  web/             Frontend (static)`,
+      `  frontend/dist/   Frontend (static)`,
       `  .env             Configuration`,
       ``,
       `Run:`,

@@ -95,7 +95,7 @@ import {
 import { DEFAULT_AGENTS_MD } from './constants'
 import { LOCAL_OPENCODE_SERVER_ID, NotificationEventType } from '@opencode-manager/shared/schemas'
 
-const PackageJsonSchema = z.object({ version: z.string().optional() })
+const PackageJsonSchema = z.object({ name: z.string().optional(), version: z.string().optional() })
 
 const ServerErrorCodeSchema = z.object({ code: z.string().optional() })
 
@@ -135,14 +135,20 @@ export interface PreviewGatewayServerOptions {
 }
 
 async function getAppVersion(): Promise<string> {
-  try {
-    const packageUrl = new URL('../../package.json', import.meta.url)
-    const packageJsonRaw = await readFile(packageUrl, 'utf-8')
-    const parsedPackageJson = PackageJsonSchema.safeParse(JSON.parse(packageJsonRaw))
-    return parsedPackageJson.success ? parsedPackageJson.data.version ?? 'unknown' : 'unknown'
-  } catch {
-    return 'unknown'
+  const candidates = ['../../package.json', '../../../package.json', '../package.json']
+  for (const candidate of candidates) {
+    try {
+      const packageUrl = new URL(candidate, import.meta.url)
+      const packageJsonRaw = await readFile(packageUrl, 'utf-8')
+      const parsedPackageJson = PackageJsonSchema.safeParse(JSON.parse(packageJsonRaw))
+      if (parsedPackageJson.success && parsedPackageJson.data.name === 'opencode-manager') {
+        return parsedPackageJson.data.version ?? 'unknown'
+      }
+    } catch {
+      continue
+    }
   }
+  return 'unknown'
 }
 
 export function startPreviewGateway({ preview, port, hostname, serveFn = serve }: PreviewGatewayServerOptions) {
