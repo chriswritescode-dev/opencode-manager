@@ -17,6 +17,7 @@ const OPENCODE_ARCH_ALIASES = new Map<string, string>([
 const OPENCODE_PLATFORM_ARCHIVES = new Map<NodeJS.Platform, 'tar.gz' | 'zip'>([
   ['linux', 'tar.gz'],
   ['darwin', 'zip'],
+  ['win32', 'zip'],
 ])
 
 export type OpenCodeVersion = Semver
@@ -88,9 +89,10 @@ export function buildOpenCodeReleaseAsset(
   const arch = OPENCODE_ARCH_ALIASES.get(target.arch)
   if (!arch) throw new Error(`Unsupported OpenCode architecture: ${target.arch}`)
 
+  const platformName = target.platform === 'win32' ? 'windows' : target.platform
   const muslSuffix = target.musl ? '-musl' : ''
   return {
-    url: `${OPENCODE_RELEASE_BASE_URL}/${version}/opencode-${target.platform}-${arch}${muslSuffix}.${archive}`,
+    url: `${OPENCODE_RELEASE_BASE_URL}/${version}/opencode-${platformName}-${arch}${muslSuffix}.${archive}`,
     archive,
   }
 }

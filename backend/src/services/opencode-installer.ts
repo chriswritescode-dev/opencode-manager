@@ -69,7 +69,8 @@ interface CachedOpenCodeReleases {
 let cachedOpenCodeReleases: CachedOpenCodeReleases | null = null
 
 export function resolveOpenCodeBinaryPath(homeDirectory: string): string {
-  return path.join(homeDirectory, '.opencode', 'bin', 'opencode')
+  const binaryName = process.platform === 'win32' ? 'opencode.exe' : 'opencode'
+  return path.join(homeDirectory, '.opencode', 'bin', binaryName)
 }
 
 export function resolveOpenCodeInstallTarget(): OpenCodeInstallTarget {
@@ -159,7 +160,7 @@ export async function installOpenCodeVersion(
     await downloadToFile(response, archivePath)
 
     const extraction = asset.archive === 'zip'
-      ? spawnSync('unzip', ['-o', archivePath, '-d', stagingDirectory], { encoding: 'utf8' })
+      ? spawnSync(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', archivePath, '-C', stagingDirectory] : ['-o', archivePath, '-d', stagingDirectory], { encoding: 'utf8' })
       : spawnSync('tar', ['-xzf', archivePath, '-C', stagingDirectory], { encoding: 'utf8' })
     if (extraction.error) {
       throw new Error(`Failed to extract the OpenCode ${requestedVersion} archive: ${extraction.error.message}`)
@@ -168,7 +169,9 @@ export async function installOpenCodeVersion(
       throw new Error(`Failed to extract the OpenCode ${requestedVersion} archive: ${extraction.stderr || extraction.stdout}`)
     }
 
-    const stagedBinaryPath = path.join(stagingDirectory, 'opencode')
+    const targetPlatform = options.target ?? resolveOpenCodeInstallTarget()
+    const binaryName = targetPlatform.platform === 'win32' ? 'opencode.exe' : 'opencode'
+    const stagedBinaryPath = path.join(stagingDirectory, binaryName)
     await fs.chmod(stagedBinaryPath, 0o755)
 
     const probe = spawnSync(stagedBinaryPath, ['--version'], { encoding: 'utf8' })

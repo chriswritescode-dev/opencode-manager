@@ -31,9 +31,9 @@ function createArchive(directory: string, reportedVersion: string): string {
   return archivePath
 }
 
-function createDarwinArchive(directory: string, reportedVersion: string): string {
+function createDarwinArchive(directory: string, reportedVersion: string, binaryName = 'opencode'): string {
   const content = Buffer.from(`#!/bin/sh\necho "opencode v${reportedVersion}"\n`)
-  const name = Buffer.from('opencode')
+  const name = Buffer.from(binaryName)
   const checksum = crc32(content)
 
   const local = Buffer.alloc(30)
@@ -170,6 +170,22 @@ describe('installOpenCodeVersion', () => {
     expect(calls).toEqual(['https://opencode.ai/files/bin/2.4.2/opencode-darwin-arm64.zip'])
     expect(installedPath).toBe(resolveOpenCodeBinaryPath(homeDirectory))
     expect(statSync(installedPath).mode & 0o777).toBe(0o755)
+    expect(readFileSync(installedPath, 'utf-8')).toContain('2.4.2')
+  })
+
+  it('extracts the win32 zip asset and installs opencode.exe', async () => {
+    const homeDirectory = join(workDirectory, 'home')
+    const archivePath = createDarwinArchive(workDirectory, '2.4.2', 'opencode.exe')
+    const { calls, fetchFn } = createFetch(archivePath)
+
+    const installedPath = await installOpenCodeVersion('2.4.2', {
+      fetch: fetchFn,
+      homeDirectory,
+      target: { platform: 'win32', arch: 'x64', musl: false },
+    })
+
+    expect(calls).toEqual(['https://opencode.ai/files/bin/2.4.2/opencode-windows-x64.zip'])
+    expect(installedPath).toBe(resolveOpenCodeBinaryPath(homeDirectory))
     expect(readFileSync(installedPath, 'utf-8')).toContain('2.4.2')
   })
 

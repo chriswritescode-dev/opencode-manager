@@ -276,8 +276,19 @@ describe('OpenCode v2 contract', () => {
       })
     })
 
+    it('builds zip assets for win32 x64 and arm64', () => {
+      expect(buildOpenCodeReleaseAsset('2.0.15', { platform: 'win32', arch: 'x64', musl: false })).toEqual({
+        url: 'https://opencode.ai/files/bin/2.0.15/opencode-windows-x64.zip',
+        archive: 'zip',
+      })
+      expect(buildOpenCodeReleaseAsset('2.0.15', { platform: 'win32', arch: 'arm64', musl: false })).toEqual({
+        url: 'https://opencode.ai/files/bin/2.0.15/opencode-windows-arm64.zip',
+        archive: 'zip',
+      })
+    })
+
     it('rejects unsupported platforms and architectures', () => {
-      expect(() => buildOpenCodeReleaseAsset('2.0.15', { platform: 'win32', arch: 'x64', musl: false })).toThrow()
+      expect(() => buildOpenCodeReleaseAsset('2.0.15', { platform: 'freebsd', arch: 'x64', musl: false })).toThrow()
       expect(() => buildOpenCodeReleaseAsset('2.0.15', { platform: 'linux', arch: 'ia32', musl: false })).toThrow()
     })
   })

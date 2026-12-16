@@ -115,6 +115,7 @@ export default defineConfig({
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
     "**/dist/**",
+    "dist-windows/**",
     "**/coverage/**",
     "**/node_modules/**",
     "temp/**",
