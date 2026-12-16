@@ -386,6 +386,36 @@ describe('MessageThread', () => {
     expect(screen.getByText('test-model')).toBeInTheDocument()
   })
 
+  it('accumulates sibling assistant steps into one collapsible list', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [textPart('First response')]),
+      assistantMessage('3', [shellTool('git status')]),
+      assistantMessage('4', [reasoningPart('Thinking about it')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('First response')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 steps/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
+    expect(screen.getByText('git status')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Reasoning/ }))
+
+    expect(screen.getByText('Thinking about it')).toBeInTheDocument()
+  })
+
   it('renders assistant message with text and subagent normally with header', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
 

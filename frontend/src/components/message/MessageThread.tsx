@@ -394,6 +394,7 @@ interface MessageRowProps {
   groupToolCalls: boolean
   shellOutcomes: ReadonlyMap<string, ShellNoticeOutcome>
   readOnly: boolean
+  siblingSteps?: SessionMessageAssistant[]
 }
 
 const MessageRow = memo(function MessageRow({
@@ -418,6 +419,7 @@ const MessageRow = memo(function MessageRow({
   groupToolCalls,
   shellOutcomes,
   readOnly,
+  siblingSteps,
 }: MessageRowProps) {
   const messageTextContent = getMessageText(message)
   const shellOutcomeFor = (part: SessionMessageAssistant['content'][number]) =>
@@ -540,6 +542,11 @@ const MessageRow = memo(function MessageRow({
       : message.content.map((part) => ({ type: 'part', part }))
 
     const groupedContent = groupAssistantContent(contentItems)
+    const siblingStepItems: AssistantContentItem[] = (siblingSteps ?? []).flatMap((sibling) =>
+      groupToolCalls && !simpleChatMode
+        ? groupExplorationParts(sibling.content, showReasoning)
+        : sibling.content.map((part) => ({ type: 'part', part })),
+    )
     const isFree = (message.cost ?? 0) === 0
     const totalTokens = message.tokens
       ? message.tokens.input + message.tokens.output + message.tokens.reasoning + message.tokens.cache.read
@@ -551,7 +558,10 @@ const MessageRow = memo(function MessageRow({
         data-message-id={message.id}
       >
         <div className="space-y-2">
-          {groupedContent.map((group, groupIndex) => (
+          {groupedContent.map((group, groupIndex) => {
+            const isLastGroup = groupIndex === groupedContent.length - 1
+            const children = isLastGroup ? [...group.children, ...siblingStepItems] : group.children
+            return (
             <div key={`${message.id}-group-${groupIndex}`}>
               {group.header.type === 'exploration' ? (
                 <ExplorationGroup
@@ -577,10 +587,10 @@ const MessageRow = memo(function MessageRow({
                   onOpenWalkthrough={onOpenWalkthrough}
                 />
               )}
-              {group.children.length > 0 && (
-                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${group.children.length} step${group.children.length === 1 ? '' : 's'}`}>
+              {children.length > 0 && (
+                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${children.length} step${children.length === 1 ? '' : 's'}`}>
                   <div className="space-y-0.5">
-                    {group.children.map((child, childIndex) => (
+                    {children.map((child, childIndex) => (
                       <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
                         {child.type === 'exploration' ? (
                           <ExplorationGroup
@@ -612,7 +622,8 @@ const MessageRow = memo(function MessageRow({
                 </CollapsiblePart>
               )}
             </div>
-          ))}
+            )
+          })}
           {!simpleChatMode && message.snapshot?.files && (
             <StepFileChanges
               files={message.snapshot.files}
@@ -779,6 +790,27 @@ export const MessageThread = memo(function MessageThread({
     setEditingUserMessageId(null)
   }, [])
 
+  const siblingStepsByMessageId = useMemo(() => {
+    const map = new Map<string, SessionMessageAssistant[]>()
+    const groupStarts = new Set<string>()
+    let groupStart: SessionMessageAssistant | null = null
+    for (const message of visibleMessages) {
+      if (message.type === 'assistant') {
+        if (groupStart === null) {
+          groupStart = message
+          groupStarts.add(message.id)
+        } else {
+          const siblings = map.get(groupStart.id) ?? []
+          siblings.push(message)
+          map.set(groupStart.id, siblings)
+        }
+      } else {
+        groupStart = null
+      }
+    }
+    return { map, groupStarts }
+  }, [visibleMessages])
+
   if (visibleMessages.length === 0 && pending.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground">
@@ -789,7 +821,11 @@ export const MessageThread = memo(function MessageThread({
 
   return (
     <div className="flex flex-col space-y-2 p-2 overflow-x-hidden">
-      {visibleMessages.map((message) => (
+      {visibleMessages.map((message) => {
+        if (message.type === 'assistant' && !siblingStepsByMessageId.groupStarts.has(message.id)) {
+          return null
+        }
+        return (
         <MessageRow
           key={message.id}
           message={message}
@@ -813,8 +849,10 @@ export const MessageThread = memo(function MessageThread({
           groupToolCalls={groupToolCalls}
           shellOutcomes={shellOutcomes}
           readOnly={readOnly}
+          siblingSteps={message.type === 'assistant' ? siblingStepsByMessageId.map.get(message.id) : undefined}
         />
-      ))}
+        )
+      })}
       {pending.map((item) => (
         item.type === 'user'
           ? <QueuedPromptRow key={item.id} item={item} />
