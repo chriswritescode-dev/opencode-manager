@@ -228,23 +228,35 @@ export function sessionListQueryServerId(queryKey: readonly unknown[]): string {
 interface SessionListInvalidationState {
   timer: ReturnType<typeof setTimeout> | null
   directories: Set<string>
+  projectIds: Set<string>
   invalidateAll: boolean
+  invalidateAllProjects: boolean
 }
 
 const sessionListInvalidationStates = new WeakMap<QueryClient, Map<string, SessionListInvalidationState>>()
 
+const sessionListKeyOptionsSchema = z.object({
+  allDirectories: z.boolean().optional(),
+  project: z.string().optional(),
+})
+
 function sessionListQueryMatchesDirectories(
   queryKey: readonly unknown[],
-  directories: Set<string>,
+  state: SessionListInvalidationState,
   serverId: string,
 ) {
   if (queryKey[0] !== 'opencode') return false
   if (!SESSION_LIST_QUERY_GROUPS.has(String(queryKey[1]))) return false
   if (sessionListQueryServerId(queryKey) !== serverId) return false
   if (queryKey[1] === ACTIVE_WORK_SESSIONS_QUERY_ROOT) return true
+  const options = sessionListKeyOptionsSchema.safeParse(queryKey[3])
+  if (options.success && options.data.allDirectories) return true
+  if (options.success && options.data.project) {
+    if (state.invalidateAllProjects || state.projectIds.has(options.data.project)) return true
+  }
   const directoryKey = z.string().safeParse(queryKey[2])
   if (!directoryKey.success) return false
-  return directoryKey.data.split('|').some((directory) => directories.has(directory))
+  return directoryKey.data.split('|').some((directory) => state.directories.has(directory))
 }
 
 function flushSessionListInvalidation(
@@ -262,7 +274,7 @@ function flushSessionListInvalidation(
     return
   }
   queryClient.invalidateQueries({
-    predicate: (query) => sessionListQueryMatchesDirectories(query.queryKey, state.directories, serverId),
+    predicate: (query) => sessionListQueryMatchesDirectories(query.queryKey, state, serverId),
   })
 }
 
@@ -271,17 +283,24 @@ export function invalidateSessionListCachesDebounced(
   directory?: string,
   serverId: string = LOCAL_OPENCODE_SERVER_ID,
   delayMs = 200,
+  projectId?: string,
 ) {
   const states = sessionListInvalidationStates.get(queryClient) ?? new Map<string, SessionListInvalidationState>()
   const state = states.get(serverId) ?? {
     timer: null,
     directories: new Set<string>(),
+    projectIds: new Set<string>(),
     invalidateAll: false,
+    invalidateAllProjects: false,
   }
   if (state.timer) clearTimeout(state.timer)
+  if (projectId) {
+    state.projectIds.add(projectId)
+  }
   if (directory) {
     state.directories.add(directory)
-  } else {
+    if (!projectId) state.invalidateAllProjects = true
+  } else if (!projectId) {
     state.invalidateAll = true
   }
   states.set(serverId, state)

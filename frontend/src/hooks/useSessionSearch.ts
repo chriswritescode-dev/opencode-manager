@@ -10,7 +10,7 @@ const DEFAULT_LIMIT = 25
 export interface UseSessionSearchOptions {
   limit?: number
   allDirectories?: boolean
-  project?: { id: string; subpath: string }
+  project?: { id: string; subpath?: string }
   serverId?: string
   initialQuery?: string
   debounceMs?: number
@@ -51,10 +51,10 @@ export function useSessionSearch(directories: string[], options: UseSessionSearc
   const rootSessions = useMemo(
     () =>
       selectRootSessions(sessions ?? [], {
-        directories: project ? undefined : directorySet,
+        directories: project || allDirectories ? undefined : directorySet,
         keyFn: getSessionKey,
       }).filter((session) => !helperSessionIds.has(session.id)),
-    [sessions, directorySet, project, helperSessionIds],
+    [sessions, directorySet, project, allDirectories, helperSessionIds],
   )
 
   const filteredSessions = useMemo(() => {

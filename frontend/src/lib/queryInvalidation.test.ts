@@ -236,6 +236,48 @@ describe('invalidateSessionListCachesDebounced', () => {
     expect(queryClient.getQueryState(remoteActiveWorkKey)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(localActiveWorkKey)?.isInvalidated).toBe(false)
   })
+
+  it('invalidates all-directories lists on the event server only', () => {
+    vi.useFakeTimers()
+    const queryClient = new QueryClient()
+    const localAllKey = ['opencode', 'sessions', '', { allDirectories: true }]
+    const remoteAllKey = ['opencode', 'sessions', '', { allDirectories: true }, 'srv_a']
+    queryClient.setQueryData(localAllKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(remoteAllKey, { pages: [], pageParams: [] })
+
+    invalidateSessionListCachesDebounced(queryClient, '/repo', 'local')
+    vi.advanceTimersByTime(200)
+
+    expect(queryClient.getQueryState(localAllKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(remoteAllKey)?.isInvalidated).toBe(false)
+  })
+
+  it('invalidates only the session list of the matching project id', () => {
+    vi.useFakeTimers()
+    const queryClient = new QueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'p1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'p2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+
+    invalidateSessionListCachesDebounced(queryClient, '/repo', 'local', 200, 'p1')
+    vi.advanceTimersByTime(200)
+
+    expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
+  it('invalidates project-scoped lists when a directory-only event arrives without a project id', () => {
+    vi.useFakeTimers()
+    const queryClient = new QueryClient()
+    const projectKey = ['opencode', 'sessions', '', { project: 'p1' }]
+    queryClient.setQueryData(projectKey, { pages: [], pageParams: [] })
+
+    invalidateSessionListCachesDebounced(queryClient, '/repo')
+    vi.advanceTimersByTime(200)
+
+    expect(queryClient.getQueryState(projectKey)?.isInvalidated).toBe(true)
+  })
 })
 
 describe('invalidateQueryKeysDebounced', () => {

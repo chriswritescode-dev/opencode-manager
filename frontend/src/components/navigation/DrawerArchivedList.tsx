@@ -1,16 +1,20 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ChevronLeft, Trash2 } from 'lucide-react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
-import type { Session } from '@/api/types'
-import { findRemoteProjectForDirectory, remoteProjectName } from '@/api/opencode'
+import type { Repo, Session } from '@/api/types'
+import { findRemoteProjectForSession, remoteProjectName } from '@/api/opencode'
 import { DeleteSessionDialog } from '@/components/session/DeleteSessionDialog'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
-import { useRemoteProjects } from '@/hooks/useRemoteProjects'
+import { useOpenCodeProjects } from '@/hooks/useRemoteProjects'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useSessionLifecycleActions } from '@/hooks/useSessionLifecycleActions'
 import { getRepoDisplayName } from '@/lib/utils'
-import { buildRepoByDirectory } from './sidebar-session-tree'
+import {
+  buildRepoByDirectory,
+  buildRepoByProjectId,
+  resolveLocalSessionRepo,
+} from './sidebar-session-tree'
 import { useInfiniteScrollSentinel } from './useInfiniteScrollSentinel'
 
 interface ArchivedSessionRowProps {
@@ -68,9 +72,12 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
   const [serverId] = useSidebarServerSelection()
   const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
   const { repos } = useNavigableRepos(isLocal)
-  const { projects } = useRemoteProjects(serverId, { enabled: !isLocal })
+  const { projects } = useOpenCodeProjects(serverId)
   const repoByDirectory = useMemo(() => buildRepoByDirectory(repos), [repos])
-  const directories = useMemo(() => (isLocal ? repos.map((repo) => repo.fullPath) : []), [isLocal, repos])
+  const repoByProjectId = useMemo(
+    () => (isLocal ? buildRepoByProjectId(repos, projects) : new Map<string, Repo>()),
+    [isLocal, repos, projects],
+  )
   const {
     data,
     isLoading,
@@ -79,7 +86,7 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useSessionsAcrossDirectories(directories, {
+  } = useSessionsAcrossDirectories([], {
     allDirectories: true,
     archived: true,
     serverId,
@@ -91,17 +98,17 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
       if (!session.time.archived) continue
       const directory = session.location.directory
       if (isLocal) {
-        const repo = repoByDirectory.get(directory)
+        const repo = resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId })
         if (!repo) continue
         entries.push({ session, projectName: getRepoDisplayName(repo) })
       } else {
-        const project = findRemoteProjectForDirectory(projects, directory)
+        const project = findRemoteProjectForSession(projects, session)
         entries.push({ session, projectName: project ? remoteProjectName(project) : directory })
       }
     }
     entries.sort((a, b) => b.session.time.updated - a.session.time.updated)
     return entries
-  }, [data, isLocal, projects, repoByDirectory])
+  }, [data, isLocal, projects, repoByDirectory, repoByProjectId])
 
   const canFetchNextPage = Boolean(hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
   const loadMore = useCallback(() => {

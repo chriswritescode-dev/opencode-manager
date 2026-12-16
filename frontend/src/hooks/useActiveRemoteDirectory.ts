@@ -3,13 +3,14 @@ import { useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import { findRemoteProjectForDirectory } from '@/api/opencode'
+import { findRemoteProjectForDirectory, findRemoteProjectForSession } from '@/api/opencode'
 import { sessionQueryOptions } from '@/hooks/useOpenCode'
 import { useRemoteProjects } from '@/hooks/useRemoteProjects'
 import { parseActivePickerSession, parseServerProjectRoute } from '@/lib/navigation'
 
 export interface ActiveRemoteDirectory {
   directory: string | null
+  projectId: string | null
   isPending: boolean
 }
 
@@ -49,14 +50,19 @@ export function useActiveRemoteDirectory(
   const { projects } = useRemoteProjects(serverId, { enabled: enabled && isRemote })
 
   if (projectRoute?.serverId === serverId) {
-    return { directory: projectRoute.directory, isPending: false }
+    const routeProject = findRemoteProjectForDirectory(projects, projectRoute.directory)
+    return {
+      directory: routeProject?.canonical ?? projectRoute.directory,
+      projectId: routeProject?.id ?? null,
+      isPending: false,
+    }
   }
 
-  const sessionDirectory = sessionQuery.data?.location.directory
+  const session = sessionQuery.data
+  const sessionProject = session ? findRemoteProjectForSession(projects, session) : undefined
   return {
-    directory: sessionDirectory
-      ? findRemoteProjectForDirectory(projects, sessionDirectory)?.canonical ?? sessionDirectory
-      : null,
+    directory: sessionProject?.canonical ?? session?.location.directory ?? null,
+    projectId: sessionProject?.id ?? (session?.projectID || null),
     isPending: Boolean(sessionID) && enabled && sessionQuery.isPending,
   }
 }

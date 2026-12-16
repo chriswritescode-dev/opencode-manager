@@ -22,7 +22,7 @@ import { ResetPermissionsDialog } from '@/components/repo/ResetPermissionsDialog
 import { SessionWorkspaceTools } from './details/SessionWorkspaceTools'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
-import { useRemoteProjectsByActivity } from '@/hooks/useRemoteProjects'
+import { useOpenCodeProjects, useRemoteProjectsByActivity } from '@/hooks/useRemoteProjects'
 import { remoteProjectName } from '@/api/opencode'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useDialogParam } from '@/hooks/useDialogParam'
@@ -30,13 +30,18 @@ import { useTerminalDialogParam } from '@/hooks/useOpenTerminal'
 import { useMobileDrawer } from '@/hooks/useMobileDrawer'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
 import { OpenCodeServerProvider } from '@/contexts/OpenCodeServerContext'
-import { buildRepoByDirectory } from '@/components/navigation/sidebar-session-tree'
+import {
+  buildRepoByDirectory,
+  buildRepoByProjectId,
+  resolveLocalSessionRepo,
+} from '@/components/navigation/sidebar-session-tree'
 import { getSessionPath } from '@/lib/navigation'
 import { getRepoDisplayName } from '@/lib/utils'
 import { DRAFT_PROJECT_LIMIT, rankRecentProjects, resolveDraftProject, type DraftProject } from './draftProjects'
 import { DraftProjectStack } from './DraftProjectStack'
 import { ProjectPickerSheet } from './ProjectPickerSheet'
 import { readPreferredDirectory } from './newSessionDefault'
+import type { Repo } from '@/api/types'
 import type { PageCommandActions } from '@/lib/builtinCommands'
 
 const DRAFT_SESSION_PREFIX = 'new-session:'
@@ -51,6 +56,13 @@ export function NewSessionDraft() {
   const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
   const { repos } = useNavigableRepos(isLocal)
   const repoByDirectory = useMemo(() => buildRepoByDirectory(repos), [repos])
+  const { projects: localProjects } = useOpenCodeProjects(LOCAL_OPENCODE_SERVER_ID, {
+    enabled: isLocal,
+  })
+  const repoByProjectId = useMemo(
+    () => (isLocal ? buildRepoByProjectId(repos, localProjects) : new Map<string, Repo>()),
+    [isLocal, repos, localProjects],
+  )
   const { data: sessions } = useSessionsAcrossDirectories([], {
     allDirectories: isLocal,
     limit: 50,
@@ -100,7 +112,7 @@ export function NewSessionDraft() {
   const projects = useMemo<DraftProject[]>(() => {
     if (isLocal) {
       return rankRecentProjects(sessions, (session) => {
-        const repo = repoByDirectory.get(session.location.directory)
+        const repo = resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId })
         if (!repo) return null
         return { key: String(repo.id), name: getRepoDisplayName(repo), directory: repo.fullPath }
       })
@@ -111,7 +123,7 @@ export function NewSessionDraft() {
       directory: project.canonical,
       updatedAt: activityById.get(project.id) ?? project.time.updated,
     }))
-  }, [activityById, isLocal, remoteProjects, repoByDirectory, sessions])
+  }, [activityById, isLocal, remoteProjects, repoByDirectory, repoByProjectId, sessions])
 
   const allProjects = useMemo<DraftProject[]>(() => {
     if (isLocal) {

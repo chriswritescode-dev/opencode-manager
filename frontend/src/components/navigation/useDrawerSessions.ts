@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { Repo, Session } from '@/api/types'
-import { findRemoteProjectForDirectory, remoteProjectName } from '@/api/opencode'
+import { findRemoteProjectForSession, remoteProjectName } from '@/api/opencode'
 import { useActiveWork, useActivityWindowMinutes } from '@/hooks/useActiveWork'
 import { sessionQueryOptions } from '@/hooks/useOpenCode'
-import { useRemoteProjects } from '@/hooks/useRemoteProjects'
+import { useOpenCodeProjects } from '@/hooks/useRemoteProjects'
+import { useRepoWorktrees } from '@/hooks/useRepoWorktrees'
 import { useSessionPins } from '@/hooks/useSessionPins'
 import { useSessionSearch } from '@/hooks/useSessionSearch'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
@@ -20,8 +21,10 @@ import { getRepoDisplayName } from '@/lib/utils'
 import { getServerSessionPath, getSessionPath } from '@/lib/navigation'
 import {
   buildRepoByDirectory,
+  buildRepoByProjectId,
   combineQuerySessions,
   mergeExtraSessions,
+  resolveLocalSessionRepo,
 } from '@/components/navigation/sidebar-session-tree'
 import { MS_PER_MINUTE } from '@/lib/activeWork'
 
@@ -71,10 +74,12 @@ export function useDrawerSessions(
   const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
   const { repos } = useNavigableRepos(isLocal)
   const repoByDirectory = useMemo(() => buildRepoByDirectory(repos), [repos])
-  const repoPaths = useMemo(() => repos.map((repo) => repo.fullPath), [repos])
   const { data: pins } = useSessionPins()
-  const { projects } = useRemoteProjects(serverId, { enabled: !isLocal })
-  const directories = useMemo(() => (isLocal ? repoPaths : []), [isLocal, repoPaths])
+  const { projects, isFetchingInitial: isProjectsFetching } = useOpenCodeProjects(serverId)
+  const repoByProjectId = useMemo(
+    () => (isLocal ? buildRepoByProjectId(repos, projects) : new Map<string, Repo>()),
+    [isLocal, repos, projects],
+  )
   const {
     query,
     setQuery,
@@ -86,7 +91,7 @@ export function useDrawerSessions(
     isFetchingNextPage,
     isFetchNextPageError,
     fetchNextPage,
-  } = useSessionSearch(directories, {
+  } = useSessionSearch([], {
     allDirectories: true,
     serverId,
     initialQuery: search,
@@ -118,6 +123,21 @@ export function useDrawerSessions(
   const sessions = useMemo(
     () => mergeExtraSessions(filteredSessions, pinnedSessions),
     [filteredSessions, pinnedSessions],
+  )
+
+  const hasUnmatchedLocalSession = useMemo(() => {
+    if (!isLocal || isProjectsFetching) return false
+    return sessions.some(
+      (session) =>
+        !session.parentID &&
+        !session.time.archived &&
+        !resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }),
+    )
+  }, [isLocal, isProjectsFetching, repoByDirectory, repoByProjectId, sessions])
+  const { worktrees } = useRepoWorktrees(repos, hasUnmatchedLocalSession)
+  const worktreeByDirectory = useMemo(
+    () => new Map(worktrees.map((worktree) => [worktree.directory, worktree])),
+    [worktrees],
   )
 
   const windowMinutes = useActivityWindowMinutes()
@@ -159,12 +179,17 @@ export function useDrawerSessions(
       let repo: Repo | null = null
       let projectName: string
       if (isLocal) {
-        const matchedRepo = repoByDirectory.get(directory)
+        const matchedRepo = resolveLocalSessionRepo({
+          session,
+          repoByDirectory,
+          repoByProjectId,
+          worktreeByDirectory,
+        })
         if (!matchedRepo) continue
         repo = matchedRepo
         projectName = getRepoDisplayName(matchedRepo)
       } else {
-        const project = findRemoteProjectForDirectory(projects, directory)
+        const project = findRemoteProjectForSession(projects, session)
         if (!project) continue
         projectName = remoteProjectName(project)
       }
@@ -195,9 +220,11 @@ export function useDrawerSessions(
     projects,
     records,
     repoByDirectory,
+    repoByProjectId,
     serverId,
     sessions,
     trimmedSearch,
+    worktreeByDirectory,
   ])
 
   const pinned = useMemo(() => rows.filter((entry) => entry.isPinned), [rows])

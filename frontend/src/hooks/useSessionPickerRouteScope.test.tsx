@@ -30,6 +30,7 @@ const kitchenProject = {
 
 function renderScope(entry: string, extraRoutes: FetchRoute[] = [], session = makeSession({
   id: 'ses_remote',
+  projectID: 'p1',
   location: { directory: '/home/me/app/packages/web' },
 }), seed?: (queryClient: QueryClient) => void) {
   const server = createSessionServer({
@@ -65,11 +66,39 @@ describe('useSessionPickerRouteScope', () => {
     const { result } = renderScope(
       '/servers/srv_kitchen/sessions/ses_remote',
       [],
-      makeSession({ id: 'ses_remote', location: { directory: '/home/me/other' } }),
+      makeSession({ id: 'ses_remote', projectID: 'p_unknown', location: { directory: '/home/me/other' } }),
     )
 
     await waitFor(() => expect(result.current.remote?.projectDirectory).toBe('/home/me/other'))
     expect(result.current.remote?.isPending).toBe(false)
+  })
+
+  it('resolves a remote worktree session by project ID instead of directory', async () => {
+    const globalProject = {
+      id: 'global',
+      name: 'Home',
+      canonical: '/home/me',
+      time: { created: 1, updated: 2 },
+      sandboxes: [],
+    }
+    const { result } = renderScope(
+      '/servers/srv_kitchen/sessions/ses_remote',
+      [
+        {
+          method: 'GET',
+          path: remoteProjectsPath,
+          respond: () => ({ json: [kitchenProject, globalProject] }),
+        },
+      ],
+      makeSession({
+        id: 'ses_remote',
+        projectID: 'p1',
+        location: { directory: '/home/me/.local/share/opencode/worktree/p1/feat' },
+      }),
+    )
+
+    await waitFor(() => expect(result.current.remote?.projectDirectory).toBe('/home/me/app'))
+    expect(result.current.remote?.projectId).toBe('p1')
   })
 
   it('reports the scope as pending while the session directory resolves', async () => {
@@ -85,11 +114,11 @@ describe('useSessionPickerRouteScope', () => {
     const { result, fetchFake } = renderScope(
       '/servers/srv_kitchen/sessions/ses_remote',
       [{ method: 'GET', path: remoteSessionPath, respond: () => new Promise(() => {}) }],
-      makeSession({ id: 'ses_remote', location: { directory: '/home/me/app/packages/web' } }),
+      makeSession({ id: 'ses_remote', projectID: 'p1', location: { directory: '/home/me/app/packages/web' } }),
       (queryClient) => {
         queryClient.setQueryData(
           ['opencode', 'session', 'ses_remote', '/home/me/app/packages/web', 'srv_kitchen'],
-          makeSession({ id: 'ses_remote', location: { directory: '/home/me/app/packages/web' } }),
+          makeSession({ id: 'ses_remote', projectID: 'p1', location: { directory: '/home/me/app/packages/web' } }),
         )
       },
     )

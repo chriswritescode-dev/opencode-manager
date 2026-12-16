@@ -11,6 +11,7 @@ const resetStore = () => {
     parents: new Map(),
     directories: new Map(),
     sessionServers: new Map(),
+    sessionProjects: new Map(),
     runningShells: new Map(),
     shellRevisions: new Map(),
     shellRevision: 0,
@@ -136,6 +137,37 @@ describe('sessionStatusStore', () => {
 
     expect(useSessionStatus.getState().sessionServers.has('session-remote')).toBe(false)
     expect(useSessionStatus.getState().getStatus('session-remote')).toEqual({ type: 'idle' })
+  })
+
+  it('records a session project and ignores empty project ids', () => {
+    const store = useSessionStatus.getState()
+    const before = store.sessionProjects
+
+    store.setSessionProject('session-a', '')
+
+    expect(useSessionStatus.getState().sessionProjects).toBe(before)
+
+    store.setSessionProject('session-a', 'project-1')
+
+    expect(useSessionStatus.getState().sessionProjects.get('session-a')).toBe('project-1')
+
+    const afterSet = useSessionStatus.getState().sessionProjects
+    useSessionStatus.getState().setSessionProject('session-a', 'project-1')
+
+    expect(useSessionStatus.getState().sessionProjects).toBe(afterSet)
+
+    useSessionStatus.getState().setSessionProject('session-a', 'project-2')
+
+    expect(useSessionStatus.getState().sessionProjects.get('session-a')).toBe('project-2')
+  })
+
+  it('forgets a session project even when it is the only tracked state', () => {
+    const store = useSessionStatus.getState()
+    store.setSessionProject('session-a', 'project-1')
+
+    store.forgetSession('session-a')
+
+    expect(useSessionStatus.getState().sessionProjects.has('session-a')).toBe(false)
   })
 
   it('keeps a more specific live status when a snapshot reports the session as busy', () => {
@@ -277,6 +309,7 @@ describe('sessionStatusStore', () => {
     expect(useSessionStatus.getState().knownSessions.has('child-a')).toBe(true)
     expect(useSessionStatus.getState().getStatus('child-a')).toEqual({ type: 'idle' })
     expect(useSessionStatus.getState().outcomes.get('child-a')).toBe('failed')
+    expect(useSessionStatus.getState().sessionProjects.get('child-a')).toBe('project-1')
   })
 
   it('applies a running child session snapshot as busy', () => {

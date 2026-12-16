@@ -51,7 +51,7 @@ interface UseSessionsAcrossDirectoriesOptions {
   limit?: number
   keepPreviousResults?: boolean
   allDirectories?: boolean
-  project?: { id: string; subpath: string }
+  project?: { id: string; subpath?: string }
   includeChildren?: boolean
   archived?: boolean
   serverId?: string
@@ -91,7 +91,7 @@ export const useSessionsAcrossDirectories = (
   const persistedGcTime = normalizedSearch === undefined ? PERSISTED_CACHE_MAX_AGE_MS : undefined;
   const directoryKey = uniqueDirectories.join('|');
   const childSessionsParam = includeChildren ? {} : { parentID: null };
-  const isQueryEnabled = uniqueDirectories.length > 0 || allDirectories;
+  const isQueryEnabled = uniqueDirectories.length > 0 || allDirectories || projectScoped;
 
   const query = useInfiniteQuery<
     SessionListPage,

@@ -43,9 +43,15 @@ function searchMatches(request: RecordedFetchRequest, session: SessionInfo): boo
   return (session.title ?? '').toLowerCase().includes(search.trim().toLowerCase())
 }
 
+function projectMatches(request: RecordedFetchRequest, session: SessionInfo): boolean {
+  const project = request.searchParams.get('project')
+  return project === null || project === '' || session.projectID === project
+}
+
 function matchingSessions(seed: AppRoutesSeed, request: RecordedFetchRequest): SessionInfo[] {
   return (seed.sessions ?? []).filter(
-    (session) => directoryMatches(request, session) && searchMatches(request, session),
+    (session) =>
+      directoryMatches(request, session) && searchMatches(request, session) && projectMatches(request, session),
   )
 }
 
@@ -105,7 +111,17 @@ function sessionRoutes(prefix: string, seed: AppRoutesSeed): FetchRoute[] {
       path: `${prefix}/location`,
       respond: (request) => {
         const directory = request.searchParams.get('location[directory]') ?? ''
-        return { json: { directory, project: { id: 'project_1', directory, canonical: directory } } }
+        const project = (seed.projects ?? []).find((candidate) => candidate.canonical === directory)
+        return {
+          json: {
+            directory,
+            project: {
+              id: project?.id ?? 'proj_1',
+              directory,
+              canonical: project?.canonical ?? directory,
+            },
+          },
+        }
       },
     },
   ]

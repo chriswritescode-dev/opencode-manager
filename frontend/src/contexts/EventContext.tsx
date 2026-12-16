@@ -322,6 +322,9 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     enabledRemoteServers.forEach((server, index) => {
       for (const project of remoteProjectQueries[index]?.data ?? []) {
         if (project.canonical) keys.add(buildServerDirectoryKey(server.id, project.canonical))
+        for (const sandbox of project.sandboxes ?? []) {
+          if (sandbox) keys.add(buildServerDirectoryKey(server.id, sandbox))
+        }
       }
     })
     return [...keys].sort().join('\n')
@@ -751,6 +754,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           const session = await getSession(lookupID, serverId)
           useSessionStatus.getState().setSessionParent(lookupID, session.parentID ?? null)
           useSessionStatus.getState().setSessionServer(lookupID, serverId)
+          useSessionStatus.getState().setSessionProject(lookupID, session.projectID)
           useSessionStatus.getState().setSessionDirectory(
             lookupID,
             buildServerDirectoryKey(serverId, session.location.directory),
@@ -1047,15 +1051,20 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
         }
         case 'session.created': {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          useSessionStatus.getState().setSessionProject(event.data.sessionID, event.data.projectID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, event.data.projectID)
           if (event.data.parentID !== undefined) {
             useSessionStatus.getState().setSessionParent(event.data.sessionID, event.data.parentID)
           }
           break
         }
+        case 'session.moved': {
+          useSessionStatus.getState().setSessionProject(event.data.sessionID, event.data.projectID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, event.data.projectID)
+          break
+        }
         case 'session.forked':
         case 'session.renamed':
-        case 'session.moved':
         case 'session.metadata.updated':
           invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
           break
@@ -1112,6 +1121,10 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           break
         case 'plugin.updated':
           void invalidateSessionGoalsForLocation(queryClient, serverId, event.directory ?? null)
+          break
+        case 'project.updated':
+        case 'worktree.updated':
+          invalidateQueryKeysDebounced(queryClient, [serverScopedKey(['opencode', 'projects'], serverId)])
           break
         case 'ssh.host-key-request':
           setSSHHostKeyRequest(event.properties)

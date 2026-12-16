@@ -1,6 +1,7 @@
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { useRemoteProjects, useRemoteProjectsByActivity } from './useRemoteProjects'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { useOpenCodeProjects, useRemoteProjects, useRemoteProjectsByActivity } from './useRemoteProjects'
 import { renderHookWithProviders } from '@/test/render'
 import { makeSession, makeOpenCodeServer } from '@/test/fixtures/api'
 import { createSessionServer } from '@/test/fixtures/sessionServer'
@@ -84,6 +85,24 @@ describe('useRemoteProjects', () => {
     expect(fetchFake.findRequests('GET', '/api/opencode-servers')).toHaveLength(0)
   })
 
+  it('fetches local projects for the local server without loading remote servers', async () => {
+    const server = projectServer([createProject('app', { created: 1, updated: 2 })])
+
+    const { result, fetchFake } = renderHookWithProviders(
+      () => useOpenCodeProjects(LOCAL_OPENCODE_SERVER_ID),
+      {
+        ...hookProviders,
+        fetchRoutes: server.routes,
+      },
+    )
+
+    await waitFor(() => expect(result.current.projects).toHaveLength(1))
+    expect(result.current.projects.map((project) => project.id)).toEqual(['app'])
+    expect(result.current.isFetchingInitial).toBe(false)
+    expect(fetchFake.findRequests('GET', '/api/opencode/api/project')).toHaveLength(1)
+    expect(fetchFake.findRequests('GET', '/api/opencode-servers')).toHaveLength(0)
+  })
+
   it('reports the initial loading state while nothing is cached, including a restored pending query', async () => {
     const pendingProjectsRoute: FetchRoute = {
       method: 'GET',
@@ -155,7 +174,7 @@ describe('useRemoteProjectsByActivity', () => {
         createProject('idle', { created: 1, updated: 900, active: 999 }),
         createProject('worked', { created: 1, updated: 100, active: 999 }),
       ],
-      remoteSessions: [makeSession({ id: 'ses_1', location: { directory: '/work/worked' }, time: { created: 1, updated: 500 } })],
+      remoteSessions: [makeSession({ id: 'ses_1', projectID: 'worked', location: { directory: '/work/worked' }, time: { created: 1, updated: 500 } })],
     })
 
     const { result } = renderHookWithProviders(() => useRemoteProjectsByActivity('srv_kitchen'), {
@@ -168,6 +187,37 @@ describe('useRemoteProjectsByActivity', () => {
     expect(result.current.activityById.get('idle')).toBe(900)
   })
 
+  it('credits a worktree session to its projectID instead of a home project', async () => {
+    const homeProject: OpenCodeProject = {
+      id: 'home',
+      name: 'Home',
+      canonical: '/home/user',
+      time: { created: 1, updated: 900 },
+      sandboxes: [],
+    }
+    const server = createSessionServer({
+      remoteServers: [kitchen],
+      projects: [homeProject, createProject('worked', { created: 1, updated: 100 })],
+      remoteSessions: [
+        makeSession({
+          id: 'ses_wt',
+          projectID: 'worked',
+          location: { directory: '/home/user/.local/share/opencode/worktree/abc/worked' },
+          time: { created: 1, updated: 500 },
+        }),
+      ],
+    })
+
+    const { result } = renderHookWithProviders(() => useRemoteProjectsByActivity('srv_kitchen'), {
+      ...hookProviders,
+      fetchRoutes: server.routes,
+    })
+
+    await waitFor(() => expect(result.current.activityById.get('worked')).toBe(500))
+    expect(result.current.activityById.get('home')).toBe(900)
+    expect(result.current.projects.map((project) => project.id)).toEqual(['worked', 'home'])
+  })
+
   it('sorts a project without a session after the session-backed ones', async () => {
     const server = createSessionServer({
       remoteServers: [kitchen],
@@ -175,7 +225,7 @@ describe('useRemoteProjectsByActivity', () => {
         createProject('quiet', { created: 1, updated: 950 }),
         createProject('worked', { created: 1, updated: 100 }),
       ],
-      remoteSessions: [makeSession({ id: 'ses_1', location: { directory: '/work/worked' }, time: { created: 1, updated: 300 } })],
+      remoteSessions: [makeSession({ id: 'ses_1', projectID: 'worked', location: { directory: '/work/worked' }, time: { created: 1, updated: 300 } })],
     })
 
     const { result } = renderHookWithProviders(() => useRemoteProjectsByActivity('srv_kitchen'), {

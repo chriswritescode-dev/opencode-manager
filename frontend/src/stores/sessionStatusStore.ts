@@ -30,6 +30,7 @@ interface SessionStatusStore {
   parents: Map<string, string | null>
   directories: Map<string, string>
   sessionServers: Map<string, string>
+  sessionProjects: Map<string, string>
   runningShells: Map<string, RunningShell>
   shellRevisions: Map<string, number>
   shellRevision: number
@@ -50,6 +51,7 @@ interface SessionStatusStore {
   setSessionParent: (sessionID: string, parentID: string | null) => void
   setSessionDirectory: (sessionID: string, directory: string) => void
   setSessionServer: (sessionID: string, serverId: string) => void
+  setSessionProject: (sessionID: string, projectID: string) => void
   setShellRunning: (shellID: string, sessionID: string, directory: string) => void
   clearShell: (shellID: string) => void
   replaceRunningShells: (directory: string, shells: Array<{ id: string; sessionID: string }>, token: ShellSnapshotToken) => void
@@ -348,6 +350,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
     parents: new Map(),
     directories: new Map(),
     sessionServers: new Map(),
+    sessionProjects: new Map(),
     runningShells: new Map(),
     shellRevisions: new Map(),
     shellRevision: 0,
@@ -401,6 +404,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
     applySessionSnapshot: (sessionID: string, session: SessionInfo, token: StatusSnapshotToken) => {
       releaseSnapshot(token)
       if (isLiveAfterCapture(sessionID, token.revision)) return
+      if (session.projectID) get().setSessionProject(sessionID, session.projectID)
       if (session.time.idle !== undefined) {
         get().setStatus(sessionID, { type: 'idle' })
         if (session.outcome) get().setOutcome(sessionID, session.outcome)
@@ -566,6 +570,16 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
       })
     },
 
+    setSessionProject: (sessionID: string, projectID: string) => {
+      if (!projectID) return
+      if (get().sessionProjects.get(sessionID) === projectID) return
+      set((state) => {
+        const sessionProjects = new Map(state.sessionProjects)
+        sessionProjects.set(sessionID, projectID)
+        return { sessionProjects }
+      })
+    },
+
     setShellRunning: (shellID: string, sessionID: string, directory: string) => {
       const current = get().runningShells.get(shellID)
       if (current && current.sessionID === sessionID && current.directory === directory) {
@@ -654,6 +668,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
         current.parents.has(sessionID) ||
         current.directories.has(sessionID) ||
         current.sessionServers.has(sessionID) ||
+        current.sessionProjects.has(sessionID) ||
         ownsShell
       if (!hasSession && inFlightSnapshots.size === 0) return
 
@@ -665,6 +680,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
         const parents = new Map(state.parents)
         const directories = new Map(state.directories)
         const sessionServers = new Map(state.sessionServers)
+        const sessionProjects = new Map(state.sessionProjects)
         const runningShells = new Map(state.runningShells)
         statuses.delete(sessionID)
         statusCache.delete(sessionID)
@@ -673,6 +689,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
         parents.delete(sessionID)
         directories.delete(sessionID)
         sessionServers.delete(sessionID)
+        sessionProjects.delete(sessionID)
         const removedShellIDs: string[] = []
         for (const [shellID, shell] of runningShells.entries()) {
           if (shell.sessionID !== sessionID) continue
@@ -687,6 +704,7 @@ export const useSessionStatus = create<SessionStatusStore>((set, get) => {
           parents,
           directories,
           sessionServers,
+          sessionProjects,
           runningShells,
           ...(shellTouchPatch(state, removedShellIDs) ?? {}),
           ...(recordRevisionPatch(state, sessionID) ?? {}),

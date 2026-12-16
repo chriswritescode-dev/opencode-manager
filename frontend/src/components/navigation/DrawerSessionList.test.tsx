@@ -91,9 +91,10 @@ interface RenderDrawerOptions {
   isSearching?: boolean
   extraRoutes?: FetchRoute[]
   scrollable?: boolean
+  projects?: OpenCodeProject[]
 }
 
-function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false, extraRoutes = [], scrollable = false }: RenderDrawerOptions = {}) {
+function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false, extraRoutes = [], scrollable = false, projects: seedProjects = [remoteProject] }: RenderDrawerOptions = {}) {
   if (remote) useSidebarServerStore.setState({ serverId: remoteServer.id })
   const capturedPathname = { current: '' }
   const capturedSearch = { current: '' }
@@ -120,7 +121,7 @@ function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions,
         ...appRoutes({
           repos: remote ? [] : [repoA, repoB],
           servers: remote ? [remoteServer] : [],
-          projects: [remoteProject],
+          projects: seedProjects,
           sessions: seed,
           pins: seedPins,
         }),
@@ -184,7 +185,9 @@ describe('DrawerSessionList', () => {
   })
 
   it('hides the Assistant row on a linked server', async () => {
-    const remoteSession = createSession('s-remote', 'Remote session', remoteProject.canonical, 9000)
+    const remoteSession = createSession('s-remote', 'Remote session', remoteProject.canonical, 9000, {
+      projectID: remoteProject.id,
+    })
     renderDrawer({ remote: true, sessions: [remoteSession], pins: [] })
 
     await screen.findByText('Remote session')
@@ -192,6 +195,93 @@ describe('DrawerSessionList', () => {
     expect(screen.queryByRole('button', { name: /Assistant/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
     expect(within(sessionRow('Remote session')).getByText('Remote Alpha')).toBeInTheDocument()
+  })
+
+  it('resolves a remote worktree session by projectID over a home-folder project', async () => {
+    const globalProject: OpenCodeProject = {
+      id: 'global',
+      canonical: '/home/chris',
+      time: { created: 1, updated: 2, active: 0 },
+      sandboxes: [],
+    }
+    const remoteSession = createSession(
+      's-remote-worktree',
+      'Remote worktree session',
+      '/home/chris/.local/share/opencode/worktree/p_remote/wt-1',
+      9000,
+      { projectID: remoteProject.id },
+    )
+    renderDrawer({
+      remote: true,
+      sessions: [remoteSession],
+      pins: [],
+      projects: [globalProject, remoteProject],
+    })
+
+    await screen.findByText('Remote worktree session')
+
+    expect(within(sessionRow('Remote worktree session')).getByText('Remote Alpha')).toBeInTheDocument()
+    expect(within(sessionRow('Remote worktree session')).queryByText('chris')).not.toBeInTheDocument()
+  })
+
+  it('resolves an archived remote worktree session by projectID over a home-folder project', async () => {
+    const globalProject: OpenCodeProject = {
+      id: 'global',
+      canonical: '/home/chris',
+      time: { created: 1, updated: 2, active: 0 },
+      sandboxes: [],
+    }
+    const archivedSession = createSession(
+      's-remote-archived',
+      'Remote archived worktree session',
+      '/home/chris/.local/share/opencode/worktree/p_remote/wt-1',
+      9000,
+      {
+        projectID: remoteProject.id,
+        time: { created: 8000, updated: 9000, archived: true },
+      },
+    )
+    renderDrawer({
+      remote: true,
+      sessions: [archivedSession],
+      pins: [],
+      projects: [globalProject, remoteProject],
+    })
+
+    await screen.findByText('Archived')
+    await userEvent.click(screen.getByRole('button', { name: 'Archived' }))
+    expect(await screen.findByText('Remote archived worktree session')).toBeInTheDocument()
+
+    const titleNode = screen.getByText('Remote archived worktree session')
+    const row = titleNode.parentElement
+    if (!row) throw new Error('No archived session row')
+    expect(within(row).getByText('Remote Alpha')).toBeInTheDocument()
+    expect(within(row).queryByText('chris')).not.toBeInTheDocument()
+  })
+
+  it('resolves a local worktree session by projectID through local OpenCode projects', async () => {
+    const localProject: OpenCodeProject = {
+      id: 'local_alpha',
+      canonical: '/repos/a',
+      time: { created: 1, updated: 2, active: 0 },
+      sandboxes: [],
+    }
+    const worktreeSession = createSession(
+      's-local-worktree',
+      'Local worktree session',
+      '/home/chris/.local/share/opencode/worktree/local_alpha/wt-1',
+      9000,
+      { projectID: localProject.id },
+    )
+    renderDrawer({
+      sessions: [worktreeSession],
+      pins: [],
+      projects: [localProject],
+    })
+
+    await screen.findByText('Local worktree session')
+
+    expect(within(sessionRow('Local worktree session')).getByText('Alpha')).toBeInTheDocument()
   })
 
   it('prefers needs-input over running and running over unread', async () => {
@@ -311,7 +401,9 @@ describe('DrawerSessionList', () => {
   })
 
   it('deletes a linked-server row through that server endpoint', async () => {
-    const remoteSession = createSession('s-remote', 'Remote delete session', remoteProject.canonical, 9000)
+    const remoteSession = createSession('s-remote', 'Remote delete session', remoteProject.canonical, 9000, {
+      projectID: remoteProject.id,
+    })
     const { user, fetchFake } = renderDrawer({ remote: true, route: '/', sessions: [remoteSession], pins: [] })
     await screen.findByText('Remote delete session')
 

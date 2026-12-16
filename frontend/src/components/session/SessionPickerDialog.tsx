@@ -28,7 +28,12 @@ import { RemoteProjectNavList } from '@/components/navigation/RemoteProjectNav'
 import { PickerSearchBar } from '@/components/session/PickerSearchBar'
 import { optionId, usePickerCursor, usePickerKeyNav } from '@/components/session/picker-cursor'
 import { partitionSessions } from '@/components/session/session-partition'
-import { buildRepoByDirectory, isRepoReady } from '@/components/navigation/sidebar-session-tree'
+import {
+  buildRepoByDirectory,
+  buildRepoByProjectId,
+  isRepoReady,
+  resolveLocalSessionRepo,
+} from '@/components/navigation/sidebar-session-tree'
 import { useDeleteSession } from '@/hooks/useOpenCode'
 import { useActiveWork, useActivityWindowMinutes } from '@/hooks/useActiveWork'
 import { activeWorkSessionsQueryKey } from '@/lib/queryInvalidation'
@@ -37,6 +42,7 @@ import { useSessionSearch } from '@/hooks/useSessionSearch'
 import { useSessionPins, useToggleSessionPin } from '@/hooks/useSessionPins'
 import { usePersistentBoolean } from '@/hooks/usePersistentBoolean'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
+import { useOpenCodeProjects } from '@/hooks/useRemoteProjects'
 import { useSessionStatusForSession } from '@/stores/sessionStatusStore'
 import { useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
 import { useSettings } from '@/hooks/useSettings'
@@ -75,6 +81,7 @@ export interface RemotePickerScope {
   serverId: string
   serverName?: string
   projectDirectory?: string
+  projectId?: string
   isPending?: boolean
 }
 
@@ -601,6 +608,9 @@ function SessionPickerContent({
   searchTrailing,
 }: SessionPickerContentProps) {
   const { repos } = useNavigableRepos()
+  const { projects: localProjects } = useOpenCodeProjects(LOCAL_OPENCODE_SERVER_ID, {
+    enabled: allProjects,
+  })
   const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const optionBaseId = useId()
@@ -610,6 +620,11 @@ function SessionPickerContent({
     if (currentRepo) map.set(currentRepo.fullPath, currentRepo)
     return map
   }, [repos, currentRepo])
+
+  const repoByProjectId = useMemo(
+    () => (allProjects ? buildRepoByProjectId(repos, localProjects) : new Map<string, Repo>()),
+    [allProjects, repos, localProjects],
+  )
 
   const serverId = useOpenCodeServerId()
   const locationQuery = useQuery({
@@ -653,8 +668,9 @@ function SessionPickerContent({
   const isPickerLoading = isLoading || locationPending
 
   const resolveRepo = useCallback(
-    (session: Session) => repoByDirectory.get(session.location.directory) ?? currentRepo,
-    [repoByDirectory, currentRepo],
+    (session: Session) =>
+      resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }) ?? currentRepo,
+    [repoByDirectory, repoByProjectId, currentRepo],
   )
 
   const {
@@ -1002,6 +1018,7 @@ interface RemoteSessionPickerContentProps {
   open: boolean
   serverName?: string
   projectDirectory?: string
+  projectId?: string
   isPending?: boolean
   activeSessionID?: string
   onSelectSession: (session: Session) => void
@@ -1014,6 +1031,7 @@ function RemoteSessionPickerContent({
   open,
   serverName,
   projectDirectory,
+  projectId,
   isPending = false,
   activeSessionID,
   onSelectSession,
@@ -1024,6 +1042,10 @@ function RemoteSessionPickerContent({
   const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const optionBaseId = useId()
+  const projectOption = useMemo(
+    () => (projectId ? { id: projectId } : undefined),
+    [projectId],
+  )
 
   const {
     query,
@@ -1037,7 +1059,8 @@ function RemoteSessionPickerContent({
     isFetchNextPageError,
     canFetchNextPage,
   } = useSessionSearch(projectDirectory ? [projectDirectory] : [], {
-    allDirectories: projectDirectory === undefined && !isPending,
+    allDirectories: projectDirectory === undefined && !projectId && !isPending,
+    project: projectOption,
   })
 
   const sections = useMemo(
@@ -1415,6 +1438,7 @@ function SessionPickerPanelBody({
               open={open}
               serverName={remote.serverName}
               projectDirectory={remote.projectDirectory}
+              projectId={remote.projectId}
               isPending={remote.isPending}
               activeSessionID={activeSessionID}
               onSelectSession={(session) => onSelectRemoteSession?.(session, remote.serverId)}

@@ -28,7 +28,7 @@ interface RemoteProjectCardProps {
 
 function RemoteProjectCard({ project, serverId, activityAt }: RemoteProjectCardProps) {
   const navigate = useNavigate()
-  const activityState = useProjectActivityState(serverId, project.canonical)
+  const activityState = useProjectActivityState(serverId, project)
 
   return (
     <RepoCardShell
