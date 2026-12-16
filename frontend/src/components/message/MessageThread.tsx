@@ -588,38 +588,59 @@ const MessageRow = memo(function MessageRow({
                 />
               )}
               {children.length > 0 && (
-                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${children.length} step${children.length === 1 ? '' : 's'}`}>
-                  <div className="space-y-0.5">
-                    {children.map((child, childIndex) => (
-                      <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
-                        {child.type === 'exploration' ? (
-                          <ExplorationGroup
-                            parts={child.parts}
-                            messageID={message.id}
-                            directory={directory}
-                            repoFullPath={repoFullPath}
-                            repoLocalPath={repoLocalPath}
-                            onFileClick={onFileClick}
-                            onChildSessionClick={onChildSessionClick}
-                            onOpenWalkthrough={onOpenWalkthrough}
-                          />
-                        ) : (
-                          <MessagePart
-                            part={child.part}
-                            messageID={message.id}
-                            directory={directory}
-                            repoFullPath={repoFullPath}
-                            repoLocalPath={repoLocalPath}
-                            shellOutcome={shellOutcomeFor(child.part)}
-                            onFileClick={onFileClick}
-                            onChildSessionClick={onChildSessionClick}
-                            onOpenWalkthrough={onOpenWalkthrough}
-                          />
-                        )}
+                <>
+                  {children.map((child, childIndex) => (
+                    child.type === 'part' && child.part.type === 'text' ? (
+                      <div key={`${message.id}-group-${groupIndex}-text-${childIndex}`} className="mt-2">
+                        <MessagePart
+                          part={child.part}
+                          messageID={message.id}
+                          directory={directory}
+                          repoFullPath={repoFullPath}
+                          repoLocalPath={repoLocalPath}
+                          shellOutcome={shellOutcomeFor(child.part)}
+                          onFileClick={onFileClick}
+                          onChildSessionClick={onChildSessionClick}
+                          onOpenWalkthrough={onOpenWalkthrough}
+                        />
                       </div>
-                    ))}
-                  </div>
-                </CollapsiblePart>
+                    ) : null
+                  ))}
+                  <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${children.filter((child) => child.type === 'exploration' || (child.type === 'part' && child.part.type !== 'text')).length} steps`}>
+                    <div className="space-y-0.5">
+                      {children.map((child, childIndex) => (
+                        child.type === 'part' && child.part.type === 'text' ? null : (
+                          <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
+                            {child.type === 'exploration' ? (
+                              <ExplorationGroup
+                                parts={child.parts}
+                                messageID={message.id}
+                                directory={directory}
+                                repoFullPath={repoFullPath}
+                                repoLocalPath={repoLocalPath}
+                                onFileClick={onFileClick}
+                                onChildSessionClick={onChildSessionClick}
+                                onOpenWalkthrough={onOpenWalkthrough}
+                              />
+                            ) : (
+                              <MessagePart
+                                part={child.part}
+                                messageID={message.id}
+                                directory={directory}
+                                repoFullPath={repoFullPath}
+                                repoLocalPath={repoLocalPath}
+                                shellOutcome={shellOutcomeFor(child.part)}
+                                onFileClick={onFileClick}
+                                onChildSessionClick={onChildSessionClick}
+                                onOpenWalkthrough={onOpenWalkthrough}
+                              />
+                            )}
+                          </div>
+                        )
+                      ))}
+                    </div>
+                  </CollapsiblePart>
+                </>
               )}
             </div>
             )

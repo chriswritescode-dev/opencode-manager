@@ -416,6 +416,27 @@ describe('MessageThread', () => {
     expect(screen.getByText('Thinking about it')).toBeInTheDocument()
   })
 
+  it('renders sibling text parts visibly outside the steps list', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [shellTool('git status')]),
+      assistantMessage('3', [textPart('The answer is here')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('The answer is here')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
+  })
+
   it('renders assistant message with text and subagent normally with header', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
 
