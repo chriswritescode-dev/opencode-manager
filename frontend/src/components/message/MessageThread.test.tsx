@@ -142,6 +142,8 @@ describe('MessageThread', () => {
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
 
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
     const summary = screen.getByRole('button', { name: /Explored: 2 reads/ })
     expect(screen.queryByText('/repo/a.ts')).not.toBeInTheDocument()
     expect(screen.getByText('pnpm test')).toBeInTheDocument()
@@ -159,6 +161,8 @@ describe('MessageThread', () => {
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
 
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
     expect(screen.queryByText(/Explored/)).not.toBeInTheDocument()
     expect(screen.getByText('/repo/a.ts')).toBeInTheDocument()
   })
@@ -175,6 +179,8 @@ describe('MessageThread', () => {
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
 
+    fireEvent.click(screen.getByRole('button', { name: /3 steps/ }))
+
     expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
     expect(screen.getAllByRole('button', { name: /Explored: 1 read/ })).toHaveLength(2)
   })
@@ -184,6 +190,8 @@ describe('MessageThread', () => {
     const messages = [assistantMessage('1', [imageReadTool('r1')])]
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
 
     expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
     expect(screen.queryByText('read')).toBeNull()
@@ -301,6 +309,8 @@ describe('MessageThread', () => {
       <MessageThread sessionID="test-session" messages={messages} pending={[]} />,
     )
 
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByText('completed')).toBeInTheDocument()
     expect(screen.queryByText('unavailable')).not.toBeInTheDocument()
     expect(container.querySelector('.animate-spin')).toBeNull()
@@ -405,10 +415,11 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('First response')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 steps/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
     expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show shell details' }))
-
     expect(screen.getByRole('button', { name: /Reasoning/ })).toBeInTheDocument()
   })
 
@@ -430,6 +441,10 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('The answer is here')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /1 step/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
   })
 
@@ -453,6 +468,10 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
+    expect(screen.getByRole('button', { name: /4 steps/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /4 steps/ }))
 
     expect(screen.getAllByRole('button', { name: /Reasoning/ })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
@@ -478,6 +497,9 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('Here is the analysis')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByText('Review changes')).toBeInTheDocument()
     expect(screen.getByText('test-model')).toBeInTheDocument()
   })
@@ -501,6 +523,8 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 steps/ }))
 
     expect(screen.getByText('Thinking it over')).toBeInTheDocument()
     expect(screen.getByText('bun test')).toBeInTheDocument()
@@ -530,6 +554,8 @@ describe('MessageThread', () => {
       />,
     )
 
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByText('Review changes')).toBeInTheDocument()
     expect(screen.getByText('Provider authentication failed')).toBeInTheDocument()
     expect(screen.getByText('invalid key')).toBeInTheDocument()
@@ -556,6 +582,8 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
 
     expect(screen.getByText('Review changes')).toBeInTheDocument()
     expect(screen.getByText('Retry attempt 2')).toBeInTheDocument()
