@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { $ } from 'bun'
-import { mkdir, rm, writeFile, stat, readdir } from 'fs/promises'
+import { mkdir, rm, writeFile, stat, readdir, copyFile } from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
 
@@ -70,11 +70,24 @@ async function main(): Promise<void> {
   await $`bun build backend/src/index.ts --compile --target=${sidecar.bun} --outfile=${path.join('desktop', 'src-tauri', 'binaries', sidecar.triple)}`
 
   console.log('[2/6] Building Tauri application (frontend builds via beforeBuildCommand)...')
-  await $`pnpm --dir desktop tauri build --target ${sidecar.tauriTarget}`
+  if (options.target === 'windows') {
+    await $`pnpm --dir desktop tauri build --target ${sidecar.tauriTarget} --no-bundle`
+  } else {
+    await $`pnpm --dir desktop tauri build --target ${sidecar.tauriTarget}`
+  }
 
-  console.log('[3/6] Staging desktop bundles...')
-  const bundleDir = path.join('desktop', 'src-tauri', 'target', sidecar.tauriTarget, 'release', 'bundle')
-  await $`cp -r ${bundleDir}/* ${stageDir}/`
+  console.log('[3/6] Staging portable application...')
+  const binDir = path.join('desktop', 'src-tauri', 'target', sidecar.tauriTarget, 'release')
+  if (options.target === 'windows') {
+    await copyFile(path.join(binDir, 'ocm-desktop.exe'), path.join(stageDir, 'ocm-desktop.exe'))
+    await copyFile(
+      path.join('desktop', 'src-tauri', 'binaries', sidecar.triple),
+      path.join(stageDir, sidecar.triple),
+    )
+  } else {
+    const bundleDir = path.join(binDir, 'bundle')
+    await $`cp -r ${bundleDir}/* ${stageDir}/`
+  }
 
   console.log('[4/6] Writing configuration...')
   await writeFile(
@@ -115,14 +128,21 @@ async function main(): Promise<void> {
   await writeFile(
     path.join(stageDir, 'README.txt'),
     [
-      `OCM Desktop ${options.version} — ${options.target}`,
+      `OCM Desktop ${options.version} — ${options.target} (portable)`,
       ``,
-      `Native windowed application built with Tauri.`,
+      `Portable windowed application. No installation required:`,
+      `unzip into any folder and launch the executable.`,
+      ``,
+      `Contents:`,
+      `  ocm-desktop.exe                     Desktop window (WebView2 on Windows)`,
+      `  ocm-x86_64-pc-windows-gnu.exe       Backend sidecar (port 5003)`,
+      `  opencode.exe                        OpenCode server (port 5551)`,
+      `  .env                                Configuration`,
       ``,
       `Run:`,
-      `  Launch the OpenCode Manager executable — opens a native window`,
-      `  with the OCM UI. The backend and OpenCode server start`,
-      `  automatically as bundled sidecars.`,
+      `  Launch ocm-desktop.exe — opens a native window with the`,
+      `  OCM UI. The backend and OpenCode server start automatically`,
+      `  next to the executable.`,
       ``,
       `All data is stored in a workspace/ directory next to the`,
       `application. Copy the whole folder to move to another machine.`,
@@ -134,13 +154,19 @@ async function main(): Promise<void> {
   await mkdir(artifactsDir, { recursive: true })
   console.log('\nCreating artifact archives...')
   const entries = await readdir(stageDir)
-  for (const entry of entries) {
-    const entryPath = path.join(stageDir, entry)
-    const entryStats = await stat(entryPath)
-    if (!entryStats.isDirectory()) continue
-    const archiveName = `OCM-Desktop-${options.version}-${options.target}-${entry}.zip`
-    await $`cd ${stageDir} && zip -r -q ${path.join(artifactsDir, archiveName)} ${entry}`
+  if (options.target === 'windows') {
+    const archiveName = `OCM-Desktop-${options.version}-windows-portable.zip`
+    await $`cd ${stageDir} && zip -r -q ${path.join(artifactsDir, archiveName)} .`
     console.log(`  Archive: artifacts/${archiveName}`)
+  } else {
+    for (const entry of entries) {
+      const entryPath = path.join(stageDir, entry)
+      const entryStats = await stat(entryPath)
+      if (!entryStats.isDirectory()) continue
+      const archiveName = `OCM-Desktop-${options.version}-${options.target}-${entry}.zip`
+      await $`cd ${stageDir} && zip -r -q ${path.join(artifactsDir, archiveName)} ${entry}`
+      console.log(`  Archive: artifacts/${archiveName}`)
+    }
   }
 
   console.log(`\n=== Build complete ===`)
