@@ -36,6 +36,10 @@ const renderPart = (ui: React.ReactElement, options: { serverId?: string } = {})
   })
 }
 
+const expandResponse = () => {
+  fireEvent.click(screen.getByRole('button', { name: /Response/ }))
+}
+
 const textPart = (text: string): SessionMessageAssistantText => ({ type: 'text', text })
 
 const reasoningPart = (text: string): SessionMessageAssistantReasoning => ({ type: 'reasoning', text })
@@ -74,8 +78,13 @@ describe('MessagePart', () => {
     })
   })
 
-  it('renders a text part', () => {
+  it('renders a text part collapsed by default and expands on click', () => {
     renderPart(<MessagePart part={textPart('Hello, this is a text message')} />)
+
+    expect(screen.getByRole('button', { name: /Response/ })).toBeInTheDocument()
+    expect(screen.queryByText('Hello, this is a text message')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Response/ }))
 
     expect(screen.getByText('Hello, this is a text message')).toBeInTheDocument()
   })
@@ -88,6 +97,8 @@ describe('MessagePart', () => {
         onFileClick={onFileClick}
       />,
     )
+
+    expandResponse()
 
     fireEvent.click(screen.getByRole('link', { name: 'recap' }))
     expect(onFileClick).toHaveBeenCalledWith('recaps/daily-overview.html')
@@ -105,6 +116,8 @@ describe('MessagePart', () => {
         )}
       />,
     )
+
+    expandResponse()
 
     expect(container.querySelector('iframe')).toBeNull()
     expect(container.querySelector('script')).toBeNull()
@@ -124,6 +137,8 @@ describe('MessagePart', () => {
         <MessagePart part={textPart('![shot](docs/shot.png)')} directory="/workspace/repos/app" />,
       )
 
+      expandResponse()
+
       expect(screen.getByAltText('shot')).toHaveAttribute(
         'src',
         getFileApiUrl('/workspace/repos/app/docs/shot.png', { params: { raw: true } }),
@@ -132,6 +147,8 @@ describe('MessagePart', () => {
 
     it('loads an absolute image through the raw file API without a directory', () => {
       renderPart(<MessagePart part={textPart('![a](/workspace/x/a.png)')} />)
+
+      expandResponse()
 
       expect(screen.getByAltText('a')).toHaveAttribute(
         'src',
@@ -146,12 +163,16 @@ describe('MessagePart', () => {
         />,
       )
 
+      expandResponse()
+
       expect(screen.getByAltText('d')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
       expect(screen.getByAltText('raw')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
     })
 
     it('keeps an external image source', () => {
       renderPart(<MessagePart part={textPart('![h](https://example.com/a.png)')} />)
+
+      expandResponse()
 
       expect(screen.getByAltText('h')).toHaveAttribute('src', 'https://example.com/a.png')
     })
@@ -161,6 +182,8 @@ describe('MessagePart', () => {
         <MessagePart part={textPart('![x](data:text/html,hello)')} />,
       )
 
+      expandResponse()
+
       expect(container.querySelector('img')).toBeNull()
     })
 
@@ -169,6 +192,8 @@ describe('MessagePart', () => {
         <MessagePart part={textPart('[![logo](https://example.com/a.png)](https://example.com)')} />,
       )
 
+      expandResponse()
+
       const link = screen.getByRole('link')
       expect(within(link).getByAltText('logo')).toHaveAttribute('src', 'https://example.com/a.png')
       expect(within(link).queryByRole('button')).toBeNull()
@@ -176,6 +201,8 @@ describe('MessagePart', () => {
 
     it('renders an expand button for an unlinked image', () => {
       renderPart(<MessagePart part={textPart('![logo](https://example.com/a.png)')} />)
+
+      expandResponse()
 
       expect(screen.getByRole('button', { name: 'Expand image: logo' })).toBeInTheDocument()
     })

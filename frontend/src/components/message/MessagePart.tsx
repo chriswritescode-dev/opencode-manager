@@ -33,7 +33,7 @@ export const MessagePart = memo(function MessagePart({ part, messageID, director
     case 'text':
       if (!part.text.trim()) return null
       return (
-        <CollapsiblePart icon={<MessageSquare className="h-3.5 w-3.5" />} title="Response" defaultOpen>
+        <CollapsiblePart icon={<MessageSquare className="h-3.5 w-3.5" />} title="Response">
           <TextPart text={part.text} onFileClick={onFileClick} directory={directory} />
         </CollapsiblePart>
       )
