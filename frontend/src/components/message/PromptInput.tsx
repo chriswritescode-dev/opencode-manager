@@ -1064,38 +1064,27 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       }
     }
     
-    if (!showMentionSuggestions && !showSuggestions && prompt.trim() === '' && !isBashMode) {
+    if (!showMentionSuggestions && !showSuggestions && !isBashMode && (prompt.trim() === '' || historyIndex !== null)) {
       const history = usePromptHistoryStore.getState().histories[sessionID]
-      if (history && history.length > 0) {
+      if (history && history.length > 0 && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
         if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          setHistoryIndex((prev) => {
-            const next = prev === null ? history.length - 1 : Math.max(0, prev - 1)
-            const value = history[next]
-            if (value !== undefined) {
-              if (prev === null) setSavedPrompt(prompt)
-              setPrompt(value)
-            }
-            return next
-          })
-          return
+          const next = historyIndex === null ? history.length - 1 : Math.max(0, historyIndex - 1)
+          if (historyIndex === null) setSavedPrompt(prompt)
+          setPrompt(history[next])
+          setHistoryIndex(next)
+        } else if (historyIndex !== null) {
+          const next = historyIndex + 1
+          if (next >= history.length) {
+            setPrompt(savedPrompt ?? '')
+            setSavedPrompt(null)
+            setHistoryIndex(null)
+          } else {
+            setPrompt(history[next])
+            setHistoryIndex(next)
+          }
         }
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          setHistoryIndex((prev) => {
-            if (prev === null) return prev
-            const next = prev + 1
-            if (next >= history.length) {
-              setPrompt(savedPrompt ?? '')
-              setSavedPrompt(null)
-              return null
-            }
-            const value = history[next]
-            if (value !== undefined) setPrompt(value)
-            return next
-          })
-          return
-        }
+        return
       }
     }
 

@@ -459,4 +459,54 @@ describe('PromptInput composer layout', () => {
       expect(list.compareDocumentPosition(promptTextarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
   })
+
+  describe('prompt history navigation', () => {
+    it('cycles through session history with ArrowUp and back to empty with ArrowDown', async () => {
+      const { usePromptHistoryStore } = await import('@/stores/promptHistoryStore')
+      usePromptHistoryStore.setState({ histories: { 'test-session': ['first prompt', 'second prompt', 'third prompt'] } })
+
+      await renderPromptInput({ sessionID: 'test-session' })
+
+      const textarea = promptTextarea()
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('third prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('second prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('first prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('first prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('second prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('third prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('')
+    })
+
+    it('exits history mode when the user types', async () => {
+      const { usePromptHistoryStore } = await import('@/stores/promptHistoryStore')
+      usePromptHistoryStore.setState({ histories: { 'test-session': ['saved prompt'] } })
+
+      await renderPromptInput({ sessionID: 'test-session' })
+
+      const textarea = promptTextarea()
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('saved prompt')
+
+      fireEvent.change(textarea, { target: { value: 'typing new' } })
+      expect(textarea.value).toBe('typing new')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('typing new')
+    })
+  })
 })
