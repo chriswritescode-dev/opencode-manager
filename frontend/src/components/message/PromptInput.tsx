@@ -566,7 +566,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (isStreamingResponse) {
       onScrollToBottom()
       const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-      if (matchedCommand && commandInput) {
+      if (matchedCommand && commandInput && !isBashMode) {
         submitServerCommand(
           matchedCommand,
           commandInput,

@@ -148,6 +148,24 @@ describe('PromptInput command submission', () => {
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
   })
 
+  it('does not run a server command in bash mode while streaming', async () => {
+    const runCommand = vi.fn(() => ({ status: 204 }))
+    const { fetchFake } = await renderCommandInput({
+      commands: [reviewCommand],
+      isStreamingResponse: true,
+      runCommand,
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(screen.getByTestId('composer-mode-badge')).toHaveTextContent('BASH')
+    fireEvent.change(promptTextarea(), { target: { value: '/review x' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeUndefined()
+    expect(runCommand).not.toHaveBeenCalled()
+  })
+
   it('runs a known built-in command while streaming instead of sending a prompt', async () => {
     const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
     const { fetchFake } = await renderCommandInput({ commandActions, isStreamingResponse: true })
