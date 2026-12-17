@@ -13,6 +13,7 @@ interface CommandSubmission {
   files?: PromptFileInput[]
   agents?: PromptAgentInput[]
   skills?: PromptSkillInput[]
+  delivery?: 'steer' | 'queue'
 }
 
 interface CommandHandlerProps {
@@ -57,13 +58,16 @@ export function useCommandHandler({
           files: submission.files,
           agents: submission.agents,
           skills: submission.skills,
+          delivery: submission.delivery,
         },
         serverId,
       )
       return true
     } catch (error) {
       showToast.error(`Command failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
-      setSessionStatus(effectiveSessionID, { type: 'idle' })
+      if (submission.delivery === undefined || useSessionStatus.getState().getStatus(effectiveSessionID).type === 'idle') {
+        setSessionStatus(effectiveSessionID, { type: 'idle' })
+      }
       return false
     }
   }, [actions, sessionID, model, syncSelection, currentAgent, setSessionStatus, serverId])

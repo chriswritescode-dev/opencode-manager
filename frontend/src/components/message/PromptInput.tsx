@@ -504,11 +504,80 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
+    if (!isStreamingResponse && isPromptSubmitPending) return
+
+    const commandPrompt = parseCommandPrompt(prompt)
+    const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
+    const commandInput = matchedCommand && commandPrompt
+      ? parsePromptToInput(
+          composePromptWithPastedTexts(commandPrompt.args?.trim() || '', pastedTexts),
+          attachedFiles,
+          agentNames,
+          skillIds,
+          imageAttachments,
+        )
+      : undefined
+
+    const submitServerCommand = (
+      command: CommandInfo,
+      parsed: ParsedPromptInput,
+      targetSessionID: string,
+      draftSession: SessionInfo | null,
+      delivery?: ComposerDelivery,
+    ) => {
+      recordCommand(command.name)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+      void executeCommand(command, {
+        text: parsed.text,
+        files: parsed.files,
+        agents: parsed.agents,
+        skills: parsed.skills,
+        delivery,
+      }, targetSessionID).then((shouldClear) => {
+        if (!shouldClear) return
+        completeSubmittedDraft(submitted)
+        setStoredAgent(targetSessionID, currentMode)
+        notifyDraftCreated(draftSession)
+      })
+    }
+
+    if (matchedCommand && commandInput && isBuiltinCommand(matchedCommand)) {
+      recordCommand(matchedCommand.name)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+
+      void executeCommand(matchedCommand, {
+        text: commandInput.text,
+        files: commandInput.files,
+        agents: commandInput.agents,
+        skills: commandInput.skills,
+      }).then((shouldClear) => {
+        if (!shouldClear) return
+        const keepAttachments = submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0
+        if (keepAttachments) {
+          completeSubmittedDraft(submitted, { keepAttachments: true })
+          showToast.info('Built-in commands do not use attachments; they were kept')
+          return
+        }
+        completeSubmittedDraft(submitted)
+      })
+      return
+    }
+
     if (isStreamingResponse) {
       onScrollToBottom()
-      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
       const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-      if (isGoalArmed && !isBashMode && !isExactCommandPrompt(prompt)) {
+      if (matchedCommand && commandInput && !isBashMode) {
+        submitServerCommand(
+          matchedCommand,
+          commandInput,
+          sessionID,
+          null,
+          resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
+        )
+        return
+      }
+      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+      if (isGoalArmed && !isBashMode) {
         const goalStarted = await startArmedGoal(parsed)
         if (!goalStarted) return
         setStoredAgent(sessionID, currentMode)
@@ -529,40 +598,6 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
         () => completeSubmittedDraft(submitted),
       )
       setStoredAgent(sessionID, currentMode)
-      return
-    }
-
-    if (isPromptSubmitPending) return
-
-    const commandPrompt = parseCommandPrompt(prompt)
-    const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
-
-    if (matchedCommand && isBuiltinCommand(matchedCommand)) {
-      recordCommand(matchedCommand.name)
-      const parsed = parsePromptToInput(
-        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
-        attachedFiles,
-        agentNames,
-        skillIds,
-        imageAttachments,
-      )
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-
-      void executeCommand(matchedCommand, {
-        text: parsed.text,
-        files: parsed.files,
-        agents: parsed.agents,
-        skills: parsed.skills,
-      }).then((shouldClear) => {
-        if (!shouldClear) return
-        const keepAttachments = submitted.attachedFiles.size > 0 || submitted.imageAttachments.length > 0
-        if (keepAttachments) {
-          completeSubmittedDraft(submitted, { keepAttachments: true })
-          showToast.info('Built-in commands do not use attachments; they were kept')
-          return
-        }
-        completeSubmittedDraft(submitted)
-      })
       return
     }
 
@@ -594,28 +629,8 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       return
     }
 
-    if (matchedCommand) {
-      recordCommand(matchedCommand.name)
-      const parsed = parsePromptToInput(
-        composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
-        attachedFiles,
-        agentNames,
-        skillIds,
-        imageAttachments,
-      )
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-
-      void executeCommand(matchedCommand, {
-        text: parsed.text,
-        files: parsed.files,
-        agents: parsed.agents,
-        skills: parsed.skills,
-      }, targetSessionID).then((shouldClear) => {
-        if (!shouldClear) return
-        completeSubmittedDraft(submitted)
-        setStoredAgent(targetSessionID, currentMode)
-        notifyDraftCreated(draftSession)
-      })
+    if (matchedCommand && commandInput) {
+      submitServerCommand(matchedCommand, commandInput, targetSessionID, draftSession)
       return
     }
 
@@ -1109,6 +1124,10 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     const mentionTrigger = detectMentionTrigger(value, cursorPosition)
     
     if (mentionTrigger) {
+      if (showSuggestions) {
+        setShowSuggestions(false)
+        setSuggestionQuery('')
+      }
       setMentionQuery(mentionTrigger.query)
       setMentionRange({ start: mentionTrigger.start, end: mentionTrigger.end })
       setShowMentionSuggestions(true)

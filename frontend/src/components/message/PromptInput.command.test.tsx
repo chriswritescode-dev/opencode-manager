@@ -131,6 +131,52 @@ describe('PromptInput command submission', () => {
     })
   })
 
+  it('runs a loaded plugin command while streaming instead of sending a prompt', async () => {
+    const { fetchFake } = await renderCommandInput({
+      commands: [{ name: 'auto-approve', description: 'Toggle auto-approve' }],
+      isStreamingResponse: true,
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/auto-approve' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject({
+      name: 'auto-approve',
+      delivery: 'queue',
+    })
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
+  })
+
+  it('does not run a server command in bash mode while streaming', async () => {
+    const runCommand = vi.fn(() => ({ status: 204 }))
+    const { fetchFake } = await renderCommandInput({
+      commands: [reviewCommand],
+      isStreamingResponse: true,
+      runCommand,
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '!' } })
+    expect(screen.getByTestId('composer-mode-badge')).toHaveTextContent('BASH')
+    fireEvent.change(promptTextarea(), { target: { value: '/review x' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeUndefined()
+    expect(runCommand).not.toHaveBeenCalled()
+  })
+
+  it('runs a known built-in command while streaming instead of sending a prompt', async () => {
+    const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
+    const { fetchFake } = await renderCommandInput({ commandActions, isStreamingResponse: true })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/btw hi' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(commandActions.askSideQuestion).toHaveBeenCalledWith('hi'))
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
+  })
+
   it('submits a known built-in command on plain Enter', async () => {
     const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
     await renderCommandInput({ commandActions })
@@ -308,6 +354,21 @@ describe('PromptInput command submission', () => {
 
     fireEvent.keyDown(promptTextarea(), { key: backward })
     await waitFor(() => expect(selectedSuggestionLabel()).toBe(initial))
+  })
+
+  it('shows only mention suggestions when switching from a command trigger to a mention trigger', async () => {
+    await renderCommandInput()
+
+    fireEvent.change(promptTextarea(), { target: { value: '/', selectionStart: 1 } })
+    await waitFor(() => expect(screen.getByTestId('prompt-suggestions')).toHaveTextContent('/review'))
+
+    fireEvent.change(promptTextarea(), { target: { value: '/ @', selectionStart: 3 } })
+    await waitFor(() => {
+      const lists = screen.getAllByTestId('prompt-suggestions')
+      expect(lists).toHaveLength(1)
+      expect(lists[0]).toHaveTextContent('reviewer')
+      expect(lists[0]).not.toHaveTextContent('/review')
+    })
   })
 
   it('keeps the composer frame out of a compositing layer so the iOS caret stays aligned', async () => {

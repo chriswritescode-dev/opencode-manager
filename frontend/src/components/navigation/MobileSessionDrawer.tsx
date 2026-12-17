@@ -16,9 +16,10 @@ interface MobileSessionDrawerProps {
   isOpen: boolean
   progress: number
   onClose: () => void
+  isDragging?: boolean
 }
 
-export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSessionDrawerProps) {
+export function MobileSessionDrawer({ isOpen, progress, onClose, isDragging = false }: MobileSessionDrawerProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const { open: openSettings } = useSettingsDialog()
@@ -80,7 +81,12 @@ export function MobileSessionDrawer({ isOpen, progress, onClose }: MobileSession
       inert={!isOpen}
       data-state={isOpen ? 'open' : 'closed'}
       className="fixed inset-y-0 left-0 z-0 flex w-[min(78vw,400px)] touch-pan-y flex-col border-r border-border bg-background pt-safe"
-      style={{ transform: `scale(${scale})`, transformOrigin: 'left center', opacity: 0.6 + 0.4 * progress }}
+      style={{
+        transform: `scale(${scale})`,
+        transformOrigin: 'left center',
+        opacity: 0.6 + 0.4 * progress,
+        transition: isDragging ? undefined : 'transform 200ms ease-out, opacity 200ms ease-out',
+      }}
     >
       <div className="flex-1 touch-pan-y overflow-y-auto min-h-0">
         <div

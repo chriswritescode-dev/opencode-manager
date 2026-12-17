@@ -1,13 +1,15 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { OpenCodeServer, OpenCodeServerStatus } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
+import type { JsonObject } from '@opencode-manager/shared/utils'
 import type { FetchRoute } from '@/test/fetchFake'
 import { installPointerCapture } from '@/test/browserFakes'
-import { renderWithProviders } from '@/test/render'
+import { connectTestEventStream, renderWithProviders } from '@/test/render'
 import { appRoutes } from '@/test/fixtures/appRoutes'
+import { permissionAsked, sessionStatusUpdated } from '@/test/fixtures/events'
 import { makeOpenCodeServer, makeRepo, makeSession } from '@/test/fixtures/api'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import { MobileSessionDrawer } from './MobileSessionDrawer'
@@ -40,10 +42,18 @@ interface RenderOptions {
   statuses?: OpenCodeServerStatus[]
   routes?: FetchRoute[]
   sessions?: SessionInfo[]
+  serverId?: string
 }
 
-function renderDrawer({ servers = [], statuses = [], routes = [], sessions = localSessions }: RenderOptions = {}) {
+function renderDrawer({
+  servers = [],
+  statuses = [],
+  routes = [],
+  sessions = localSessions,
+  serverId = LOCAL_OPENCODE_SERVER_ID,
+}: RenderOptions = {}) {
   installPointerCapture()
+  useSidebarServerStore.setState({ serverId })
   const user = userEvent.setup()
   const result = renderWithProviders(
     <MobileSessionDrawer isOpen progress={1} onClose={() => undefined} />,
@@ -60,6 +70,19 @@ function renderDrawer({ servers = [], statuses = [], routes = [], sessions = loc
   )
 
   return { ...result, user }
+}
+
+async function dispatchEvents(
+  eventStream: Parameters<typeof connectTestEventStream>[0],
+  events: JsonObject[],
+) {
+  await connectTestEventStream(eventStream)
+  act(() => {
+    for (const event of events) eventStream?.message(event)
+  })
+  await act(async () => {
+    await Promise.resolve()
+  })
 }
 
 function serverTrigger(): HTMLElement {
@@ -112,6 +135,155 @@ describe('DrawerServerSwitcher', () => {
 
     expect(await screen.findByText(SERVER_SWITCH_FAILED_NOTICE)).toBeInTheDocument()
     await waitFor(() => expect(useSidebarServerStore.getState().serverId).toBe(LOCAL_OPENCODE_SERVER_ID))
+  })
+
+  it('shows an attention dot on the trigger when another linked server needs input', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const office = makeOpenCodeServer({ id: 'srv_office', name: 'Office' })
+    const { eventStream } = renderDrawer({
+      servers: [kitchen, office],
+      statuses: [status('srv_kitchen', true), status('srv_office', true)],
+    })
+
+    await dispatchEvents(eventStream, [
+      permissionAsked(
+        { id: 'perm-1', sessionID: 'ses_office', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/srv/office', serverId: 'srv_office' },
+      ),
+    ])
+
+    expect(await screen.findByRole('img', { name: 'Office needs input' })).toBeInTheDocument()
+  })
+
+  it('shows an attention dot on the trigger when another linked server is running', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+    })
+
+    await dispatchEvents(eventStream, [
+      sessionStatusUpdated(
+        'ses_kitchen',
+        { type: 'busy' },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    expect(await screen.findByRole('img', { name: 'Kitchen is running' })).toBeInTheDocument()
+  })
+
+  it('shows local attention on the trigger while a linked server is selected', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+      serverId: 'srv_kitchen',
+    })
+
+    await dispatchEvents(eventStream, [
+      permissionAsked(
+        { id: 'perm-local', sessionID: 'ses_local', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/repo' },
+      ),
+    ])
+
+    expect(await screen.findByRole('img', { name: 'OC Manager needs input' })).toBeInTheDocument()
+  })
+
+  it('shows the selected server activity indicator without an attention dot for the selected server', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+      serverId: 'srv_kitchen',
+    })
+
+    await dispatchEvents(eventStream, [
+      permissionAsked(
+        { id: 'perm-kitchen', sessionID: 'ses_kitchen', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    expect(await screen.findByRole('img', { name: 'Session needs input' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Kitchen needs input' })).not.toBeInTheDocument()
+  })
+
+  it('shows the selected server running indicator on the trigger', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+      serverId: 'srv_kitchen',
+    })
+
+    await dispatchEvents(eventStream, [
+      sessionStatusUpdated(
+        'ses_kitchen',
+        { type: 'busy' },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    expect(await screen.findByRole('img', { name: 'Sessions running' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Kitchen is running' })).not.toBeInTheDocument()
+  })
+
+  it('shows per-server activity indicators inside the opened server menu', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const office = makeOpenCodeServer({ id: 'srv_office', name: 'Office' })
+    const { user, eventStream } = renderDrawer({
+      servers: [kitchen, office],
+      statuses: [status('srv_kitchen', true), status('srv_office', true)],
+    })
+
+    await dispatchEvents(eventStream, [
+      sessionStatusUpdated('ses_local', { type: 'busy' }, { directory: '/repo' }),
+      permissionAsked(
+        { id: 'perm-kitchen', sessionID: 'ses_kitchen', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    await user.click(serverTrigger())
+
+    const localItem = await screen.findByRole('menuitem', { name: new RegExp(LOCAL_SERVER_LABEL) })
+    const kitchenItem = screen.getByRole('menuitem', { name: /Kitchen/ })
+    const officeItem = screen.getByRole('menuitem', { name: /Office/ })
+    expect(within(localItem).getByRole('img', { name: 'Sessions running' })).toBeInTheDocument()
+    expect(within(kitchenItem).getByRole('img', { name: 'Session needs input' })).toBeInTheDocument()
+    expect(within(officeItem).queryByRole('img', { name: 'Session needs input' })).not.toBeInTheDocument()
+    expect(within(officeItem).queryByRole('img', { name: 'Sessions running' })).not.toBeInTheDocument()
+  })
+
+  it('falls back to the local server when the stored selection is not enabled', async () => {
+    const kitchen = makeOpenCodeServer({ id: 'srv_kitchen', name: 'Kitchen' })
+    const { user, eventStream } = renderDrawer({
+      servers: [kitchen],
+      statuses: [status('srv_kitchen', true)],
+      serverId: 'srv_disabled',
+    })
+
+    await dispatchEvents(eventStream, [
+      sessionStatusUpdated('ses_local', { type: 'busy' }, { directory: '/repo' }),
+      permissionAsked(
+        { id: 'perm-kitchen', sessionID: 'ses_kitchen', action: 'shell', resources: ['ls'], metadata: {} },
+        { directory: '/srv/kitchen', serverId: 'srv_kitchen' },
+      ),
+    ])
+
+    expect(await screen.findByRole('button', { name: `Switch server, current: ${LOCAL_SERVER_LABEL}` })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Sessions running' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Kitchen needs input' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'OC Manager is running' })).not.toBeInTheDocument()
+
+    await user.click(serverTrigger())
+
+    const localItem = await screen.findByRole('menuitem', { name: new RegExp(LOCAL_SERVER_LABEL) })
+    const kitchenItem = screen.getByRole('menuitem', { name: /Kitchen/ })
+    expect(localItem).toHaveAttribute('aria-current', 'true')
+    expect(kitchenItem).not.toHaveAttribute('aria-current', 'true')
   })
 })
 

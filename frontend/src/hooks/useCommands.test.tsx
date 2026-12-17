@@ -4,7 +4,7 @@ import type { CommandInfo } from '@opencode-manager/shared/opencode'
 import { useCommands } from './useCommands'
 import { BUILTIN_COMMANDS } from '@/lib/builtinCommands'
 import { useRecentCommandsStore } from '@/stores/recentCommandsStore'
-import { renderHookWithProviders } from '@/test/render'
+import { createTestQueryClient, renderHookWithProviders } from '@/test/render'
 import type { FetchRoute } from '@/test/fetchFake'
 
 const hookProviders = {
@@ -144,6 +144,26 @@ describe('useCommands', () => {
         (request) => request.searchParams.get('location[directory]'),
       ),
     ).toEqual(['/repo-a', '/repo-b'])
+  })
+
+  it('fetches loaded commands on mount even when queries have a stale time', async () => {
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({
+      ...queryClient.getDefaultOptions(),
+      queries: { ...queryClient.getDefaultOptions().queries, staleTime: 10_000 },
+    })
+    const { result, fetchFake } = renderHookWithProviders(() => useCommands({ directory: '/repo' }), {
+      ...hookProviders,
+      queryClient,
+      fetchRoutes: [
+        commandsRoute(() => [{ name: 'auto-approve', description: 'Toggle auto-approve' }]),
+      ],
+    })
+
+    await waitFor(() => {
+      expect(result.current.findCommand('auto-approve')).toBeDefined()
+    })
+    expect(fetchFake.findRequests('GET', '/api/opencode/api/command')).toHaveLength(1)
   })
 
   it('finds only exact command names, ignoring case', () => {
