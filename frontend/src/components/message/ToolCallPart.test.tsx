@@ -674,7 +674,7 @@ describe('ToolCallPart open walkthrough action', () => {
 })
 
 describe('ToolCallPart shell preview', () => {
-  it('shows only the tail of a long shell output until the details are opened', async () => {
+  it('shows the command collapsed until the details are opened', async () => {
     const lines = Array.from({ length: 25 }, (_, index) => `line ${index + 1}`)
 
     await renderTool(
@@ -696,9 +696,9 @@ describe('ToolCallPart shell preview', () => {
     )
 
     const preview = await screen.findByRole('button', { name: 'Show shell details' })
-    expect(within(preview).getByText('(15 earlier lines)')).toBeInTheDocument()
-    expect(preview.textContent).toMatch(/\bline 25\b/)
+    expect(preview.textContent).toMatch(/\$ seq 25/)
     expect(preview.textContent).not.toMatch(/\bline 1\b/)
+    expect(preview.textContent).not.toMatch(/\bline 25\b/)
   })
 })
 
@@ -724,7 +724,7 @@ describe('ToolCallPart shell details scrolling', () => {
     try {
       await renderTool(<ToolCallPart part={completedShell()} messageID="msg_1" />, { expandToolCalls: true })
 
-      expect(await screen.findByText('Command:')).toBeInTheDocument()
+      expect(screen.getAllByText((_content, element) => element?.textContent?.includes('$ seq 25') ?? false).length).toBeGreaterThan(0)
       expect(scrollIntoView).not.toHaveBeenCalled()
     } finally {
       Element.prototype.scrollIntoView = originalScrollIntoView
@@ -736,11 +736,14 @@ describe('ToolCallPart shell details scrolling', () => {
     try {
       await renderTool(<ToolCallPart part={completedShell()} messageID="msg_1" />)
 
-      expect(screen.queryByText('Command:')).not.toBeInTheDocument()
+      const button = screen.getByRole('button', { name: 'Show shell details' })
+      expect(button.textContent).toContain('$ seq 25')
+      expect(button.textContent).not.toContain('line 24')
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Show shell details' }))
+      fireEvent.click(button)
 
-      expect(screen.getByText('Command:')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show shell details' }).textContent).toContain('$ seq 25')
+      expect(screen.getByText((_content, element) => element?.tagName === 'PRE' && element.textContent === 'line 24\nline 25')).toBeInTheDocument()
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
       expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' })
     } finally {

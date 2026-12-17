@@ -47,9 +47,6 @@ export function getRelativePath(filePath: string): string {
   return filePath
 }
 
-const PATCH_PREVIEW_LINE_COUNT = 8
-const MOBILE_PATCH_PREVIEW_LINE_COUNT = 4
-
 interface FileToolRenderProps {
   part: SessionMessageAssistantTool
   filediff?: FileDiff
@@ -76,9 +73,6 @@ function FileToolRender({ part, filediff, filePath, content, toolName, onFileCli
   const detailsTitle = relativePath ? `${toolName} ${relativePath}` : toolName
   const diffRows = useMemo(() => (filediff ? parseUnifiedDiff(filediff.patch) : []), [filediff])
   const language = useMemo(() => detectLanguage(filePath ?? ''), [filePath])
-  const previewLineCount = isMobile ? MOBILE_PATCH_PREVIEW_LINE_COUNT : PATCH_PREVIEW_LINE_COUNT
-  const previewRows = diffRows.slice(0, previewLineCount)
-  const hiddenLineCount = diffRows.length - previewRows.length
 
   const getDuration = () => {
     if (part.time.ran === undefined || part.time.completed === undefined) return ''
@@ -125,7 +119,7 @@ function FileToolRender({ part, filediff, filePath, content, toolName, onFileCli
             </span>
           </button>
 
-          {!detailsOpen && previewRows.length > 0 && (
+          {!detailsOpen && diffRows.length > 0 && (
             <div className="mt-1">
               <button
                 type="button"
@@ -133,17 +127,8 @@ function FileToolRender({ part, filediff, filePath, content, toolName, onFileCli
                 aria-label={`Show diff for ${relativePath ?? toolName}`}
                 className="block w-full text-left"
               >
-                <DiffLines rows={previewRows} language={language} />
+                <DiffLines rows={diffRows.slice(0, 1)} language={language} />
               </button>
-              {hiddenLineCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen(true)}
-                  className="text-muted-foreground text-xs transition-colors hover:text-foreground"
-                >
-                  ({hiddenLineCount} more lines)
-                </button>
-              )}
             </div>
           )}
 

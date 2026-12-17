@@ -4,7 +4,7 @@ import { readFile } from 'fs/promises'
 import { z } from 'zod'
 import { opencodeServerManager } from '../services/opencode-single-server'
 import type { OpenCodeSupervisor } from '../services/opencode-supervisor'
-import { compareSemver, normalizeSemver, parseSemver } from '@opencode-manager/shared/utils'
+import { compareParsedSemver, normalizeSemver, parseSemver } from '@opencode-manager/shared/utils'
 import { githubFetch } from '../utils/github'
 import { logger } from '../utils/logger'
 import { SandboxRuntimeService } from '../services/sandbox/runtime'
@@ -30,6 +30,7 @@ const GitHubReleaseSchema = z.object({
 })
 
 const PackageJsonSchema = z.object({
+  name: z.string().optional(),
   version: z.string().optional(),
 })
 
@@ -85,16 +86,23 @@ async function fetchLatestRelease(): Promise<CachedRelease | null> {
   }
 }
 
-const opencodeManagerVersionPromise = (async (): Promise<string | null> => {
-  try {
-    const packageUrl = new URL('../../../package.json', import.meta.url)
-    const packageJsonRaw = await readFile(packageUrl, 'utf-8')
-    const parsedPackageJson = PackageJsonSchema.safeParse(JSON.parse(packageJsonRaw))
-    return parsedPackageJson.success ? parsedPackageJson.data.version ?? null : null
-  } catch {
-    return null
+async function readManagerVersion(): Promise<string | null> {
+  const candidates = ['../../../package.json', '../../package.json', '../package.json']
+  for (const candidate of candidates) {
+    try {
+      const packageUrl = new URL(candidate, import.meta.url)
+      const packageJsonRaw = await readFile(packageUrl, 'utf-8')
+      const parsedPackageJson = PackageJsonSchema.safeParse(JSON.parse(packageJsonRaw))
+      if (!parsedPackageJson.success || parsedPackageJson.data.name !== 'opencode-manager') continue
+      return parsedPackageJson.data.version ?? null
+    } catch {
+      continue
+    }
   }
-})()
+  return null
+}
+
+const opencodeManagerVersionPromise = readManagerVersion()
 
 export type HealthSupervisor = Pick<OpenCodeSupervisor, 'getStatus' | 'checkNow'>
 
@@ -235,9 +243,11 @@ export function createHealthRoutes(
     }
 
     const latestVersion = normalizeSemver(latestRelease.tagName)
-    const isUpdateAvailable = parseSemver(currentVersion) !== null
-      && parseSemver(latestVersion) !== null
-      && compareSemver(currentVersion, latestVersion) < 0
+    const currentParsed = parseSemver(currentVersion)
+    const latestParsed = parseSemver(latestVersion)
+    const isUpdateAvailable = currentParsed !== null
+      && latestParsed !== null
+      && compareParsedSemver(currentParsed, latestParsed) < 0
 
     return c.json({
       currentVersion,

@@ -459,4 +459,95 @@ describe('PromptInput composer layout', () => {
       expect(list.compareDocumentPosition(promptTextarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
   })
+
+  describe('prompt history navigation', () => {
+    it('accumulates submitted prompts into per-session history', async () => {
+      const { usePromptHistoryStore } = await import('@/stores/promptHistoryStore')
+      usePromptHistoryStore.setState({ histories: {} })
+
+      await renderPromptInput({ sessionID: 'test-session' })
+
+      const textarea = promptTextarea()
+
+      fireEvent.change(textarea, { target: { value: 'first message' } })
+      fireEvent.click(screen.getByTitle('Send'))
+
+      await waitFor(() => {
+        expect(usePromptHistoryStore.getState().histories['test-session']).toContain('first message')
+      })
+
+      fireEvent.change(textarea, { target: { value: 'second message' } })
+      fireEvent.click(screen.getByTitle('Send'))
+
+      await waitFor(() => {
+        const history = usePromptHistoryStore.getState().histories['test-session']
+        expect(history).toContain('first message')
+        expect(history).toContain('second message')
+      })
+    })
+
+    it('cycles through session history with ArrowUp and back to empty with ArrowDown', async () => {
+      const { usePromptHistoryStore } = await import('@/stores/promptHistoryStore')
+      usePromptHistoryStore.setState({ histories: { 'test-session': ['first prompt', 'second prompt', 'third prompt'] } })
+
+      await renderPromptInput({ sessionID: 'test-session' })
+
+      const textarea = promptTextarea()
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('third prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('second prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('first prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('first prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('second prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('third prompt')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(textarea.value).toBe('')
+    })
+
+    it('persists per-session history to localStorage', async () => {
+      const { usePromptHistoryStore, PROMPT_HISTORY_STORAGE_KEY } = await import('@/stores/promptHistoryStore')
+      const { z } = await import('zod')
+      usePromptHistoryStore.setState({ histories: {} })
+      localStorage.removeItem(PROMPT_HISTORY_STORAGE_KEY)
+
+      usePromptHistoryStore.getState().addPrompt('session-a', 'hello from A')
+      usePromptHistoryStore.getState().addPrompt('session-b', 'hello from B')
+
+      const stored = localStorage.getItem(PROMPT_HISTORY_STORAGE_KEY)
+      expect(stored).not.toBeNull()
+      const parsed = z.record(z.string(), z.array(z.string())).parse(JSON.parse(stored ?? ''))
+      expect(parsed['session-a']).toContain('hello from A')
+      expect(parsed['session-b']).toContain('hello from B')
+    })
+
+    it('exits history mode when the user types', async () => {
+      const { usePromptHistoryStore } = await import('@/stores/promptHistoryStore')
+      usePromptHistoryStore.setState({ histories: { 'test-session': ['saved prompt'] } })
+
+      await renderPromptInput({ sessionID: 'test-session' })
+
+      const textarea = promptTextarea()
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('saved prompt')
+
+      fireEvent.change(textarea, { target: { value: 'typing new' } })
+      expect(textarea.value).toBe('typing new')
+
+      fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+      expect(textarea.value).toBe('typing new')
+    })
+  })
 })

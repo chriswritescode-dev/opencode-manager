@@ -13,6 +13,8 @@ import { FolderOpen, Upload, RefreshCw, X } from 'lucide-react'
 import type { FileInfo } from '@/types/files'
 import { useMobile } from '@/hooks/useMobile'
 import { getFileApiUrl, useFile } from '@/api/files'
+import { fetchRemoteDirectory, fetchRemoteFile } from '@/api/serverFiles'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 
 const fileSavedDetailSchema = z.object({ path: z.string(), content: z.string().optional() })
 
@@ -31,6 +33,7 @@ interface FileBrowserProps {
   onPreviewStateChange?: (isOpen: boolean) => void
   allowNavigateAboveBase?: boolean
   compact?: boolean
+  serverId?: string
 }
 
 interface UploadItem {
@@ -133,7 +136,7 @@ function getUploadItemsFromFileList(fileList: FileList): UploadItem[] {
   return items
 }
 
-export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(function FileBrowser({ basePath = '', onFileSelect, embedded = false, initialSelectedFile, onDirectoryLoad, onPreviewStateChange, allowNavigateAboveBase = false, compact = false }, ref) {
+export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(function FileBrowser({ basePath = '', onFileSelect, embedded = false, initialSelectedFile, onDirectoryLoad, onPreviewStateChange, allowNavigateAboveBase = false, compact = false, serverId }, ref) {
   const [currentPath, setCurrentPath] = useState(basePath)
   const [files, setFiles] = useState<FileInfo | null>(null)
   const [selectedFile, setSelectedFile] = useState<FileInfo | null>(null)
@@ -150,13 +153,25 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
   const isMobile = useMobile()
   const stacked = isMobile || compact
 
-  const { data: initialFileData, error: initialFileError } = useFile(initialSelectedFile)
+  const isRemote = serverId !== undefined && serverId !== LOCAL_OPENCODE_SERVER_ID
 
-useEffect(() => {
-  if (initialFileError) {
-    setError(initialFileError.message)
-  }
-}, [initialFileError])
+  const { data: initialFileData, error: initialFileError } = useFile(isRemote ? undefined : initialSelectedFile)
+
+  const [remoteInitialFile, setRemoteInitialFile] = useState<FileInfo | null>(null)
+  useEffect(() => {
+    if (!isRemote || !initialSelectedFile) return
+    let cancelled = false
+    fetchRemoteFile(serverId, initialSelectedFile)
+      .then((file) => { if (!cancelled) setRemoteInitialFile(file) })
+      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load file') })
+    return () => { cancelled = true }
+  }, [isRemote, serverId, initialSelectedFile])
+
+  useEffect(() => {
+    if (initialFileError) {
+      setError(initialFileError.message)
+    }
+  }, [initialFileError])
 
   const loadFiles = useCallback(async (path: string) => {
     const request = ++loadRequestRef.current
@@ -164,12 +179,16 @@ useEffect(() => {
     setError(null)
     
     try {
-      const response = await fetch(getFileApiUrl(path))
-      if (!response.ok) {
-        throw new Error(`Failed to load files: ${response.statusText}`)
+      let data: FileInfo
+      if (isRemote) {
+        data = await fetchRemoteDirectory(serverId, path)
+      } else {
+        const response = await fetch(getFileApiUrl(path))
+        if (!response.ok) {
+          throw new Error(`Failed to load files: ${response.statusText}`)
+        }
+        data = await response.json()
       }
-      
-      const data = await response.json()
       if (request !== loadRequestRef.current) return
       setFiles(data)
       setCurrentPath(path)
@@ -180,7 +199,7 @@ useEffect(() => {
     } finally {
       if (request === loadRequestRef.current) setLoading(false)
     }
-  }, [onDirectoryLoad])
+  }, [onDirectoryLoad, isRemote, serverId])
 
   const normalizePath = useCallback((path: string) => {
     const normalized = path
@@ -240,14 +259,17 @@ useEffect(() => {
   }), [currentPath, goToParentDirectory, canNavigateUp])
 
   const openFilePath = useCallback(async (path: string) => {
-    setLoading(true)
     try {
-      const response = await fetch(getFileApiUrl(path))
-      if (!response.ok) {
-        throw new Error(`Failed to load file: ${response.statusText}`)
+      let fullFileData: FileInfo
+      if (isRemote) {
+        fullFileData = await fetchRemoteFile(serverId, path)
+      } else {
+        const response = await fetch(getFileApiUrl(path))
+        if (!response.ok) {
+          throw new Error(`Failed to load file: ${response.statusText}`)
+        }
+        fullFileData = await response.json()
       }
-      
-      const fullFileData: FileInfo = await response.json()
       if (fullFileData.isDirectory) {
         setSelectedFile(null)
         setIsPreviewModalOpen(false)
@@ -266,10 +288,8 @@ useEffect(() => {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load file')
       setSelectedFile(null)
-    } finally {
-      setLoading(false)
     }
-  }, [onFileSelect, stacked, onPreviewStateChange, loadFiles])
+  }, [onFileSelect, stacked, onPreviewStateChange, loadFiles, isRemote, serverId])
 
   const handleFileSelect = useCallback(async (file: FileInfo) => {
     if (file.isDirectory) {
@@ -280,15 +300,43 @@ useEffect(() => {
     await openFilePath(file.path)
   }, [openFilePath])
 
+  const loadDirectoryIntoTree = useCallback(async (path: string): Promise<FileInfo | null> => {
+    try {
+      let data: FileInfo
+      if (isRemote) {
+        data = await fetchRemoteDirectory(serverId, path)
+      } else {
+        const response = await fetch(getFileApiUrl(path))
+        if (!response.ok) {
+          throw new Error(`Failed to load directory: ${response.statusText}`)
+        }
+        data = await response.json()
+      }
+
+      const updateTree = (nodes: FileInfo[]): FileInfo[] =>
+        nodes.map((node) =>
+          node.path === path
+            ? { ...node, children: data.children }
+            : node.isDirectory && node.children
+              ? { ...node, children: updateTree(node.children) }
+              : node,
+        )
+
+      setFiles((current) =>
+        current?.children ? { ...current, children: updateTree(current.children) } : current,
+      )
+      return data
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load directory')
+      return null
+    }
+  }, [isRemote, serverId])
+
   const handleCloseModal = useCallback(() => {
     setIsPreviewModalOpen(false)
     setSelectedFile(null)
     onPreviewStateChange?.(false)
   }, [onPreviewStateChange])
-
-  const handleDirectoryClick = (path: string) => {
-    loadFiles(path)
-  }
 
   const handleRefresh = () => {
     loadFiles(currentPath)
@@ -455,22 +503,24 @@ useEffect(() => {
     loadFiles(basePath)
   }, [basePath, loadFiles])
 
-  useEffect(() => {
-    if (!initialFileData) return
-    setError(null)
-    if (initialFileData.isDirectory) {
-      setSelectedFile(null)
-      void loadFiles(initialFileData.path)
-      return
-    }
-    setSelectedFile(initialFileData)
-  }, [initialFileData, loadFiles])
+  const effectiveInitialFile = isRemote ? remoteInitialFile : initialFileData
 
   useEffect(() => {
-    if (!initialFileData || initialFileData.isDirectory || !stacked) return
+    if (!effectiveInitialFile) return
+    setError(null)
+    if (effectiveInitialFile.isDirectory) {
+      setSelectedFile(null)
+      void loadFiles(effectiveInitialFile.path)
+      return
+    }
+    setSelectedFile(effectiveInitialFile)
+  }, [effectiveInitialFile, loadFiles])
+
+  useEffect(() => {
+    if (!effectiveInitialFile || effectiveInitialFile.isDirectory || !stacked) return
     setIsPreviewModalOpen(true)
     onPreviewStateChange?.(true)
-  }, [initialFileData, stacked, onPreviewStateChange])
+  }, [effectiveInitialFile, stacked, onPreviewStateChange])
 
   useEffect(() => {
     const handleFileSaved = (event: Event) => {
@@ -602,62 +652,56 @@ useEffect(() => {
         )}
         
         {uploadDialog}
-        
-        <div className="flex-1 flex overflow-hidden min-h-0 h-full">
-          {compact && !isMobile && isPreviewModalOpen && selectedFile && !selectedFile.isDirectory ? (
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <FilePreview key={selectedFile.path} file={selectedFile} isMobileModal onCloseModal={handleCloseModal} onOpenFile={openFilePath} />
-            </div>
-          ) : (
-          <div className={`${stacked ? 'w-full' : 'w-[30%]'} border-r border-border px-1 md:px-4 flex flex-col min-h-0 h-full`}>
-            <div className="flex items-center gap-2 mb-4 mt-4 flex-shrink-0">
-              <Input
-                placeholder="Search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1"
-              />
-              <Button variant="outline" size="sm" aria-label="Refresh files" onClick={handleRefresh}>
-                <RefreshCw className="w-4 h-4" />
-              </Button>
-              <FileOperations
-                onUpload={handleUpload}
-                onCreate={handleCreateFile}
-                
-              />
-            </div>
-            
-            {error && (
-              <div className="text-sm text-destructive bg-destructive/10 p-2 rounded mb-4 flex-shrink-0">
-                {error}
-              </div>
-            )}
-            
-            <div className="flex-1 overflow-y-auto min-h-0">
-              {loading ? (
-                <div className="flex items-center justify-center h-64">
-                  <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : (
-                <FileTree
-                  files={filteredFiles || []}
-                  onFileSelect={handleFileSelect}
-                  onDirectoryClick={handleDirectoryClick}
-                  selectedFile={selectedFile}
-                  onDelete={handleDelete}
-                  onRename={handleRename}
-                  currentPath={currentPath}
-                  basePath={basePath}
-                  onNavigateUp={goToParentDirectory}
-                  canNavigateUp={showNavigateUp}
+
+        <div className="flex-1 flex flex-col overflow-hidden min-h-0 h-full">
+          <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+            <div className={`${stacked ? 'w-full' : 'w-full md:w-[40%]'} border-b md:border-r md:border-b-0 border-border px-1 md:px-4 flex flex-col min-h-0 h-full`}>
+              <div className="flex items-center gap-2 mb-4 mt-4 flex-shrink-0">
+                <Input
+                  placeholder="Search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="flex-1"
                 />
+                <Button variant="outline" size="sm" aria-label="Refresh files" onClick={handleRefresh}>
+                  <RefreshCw className="w-4 h-4" />
+                </Button>
+                <FileOperations
+                  onUpload={handleUpload}
+                  onCreate={handleCreateFile}
+
+                />
+              </div>
+
+              {error && (
+                <div className="text-sm text-destructive bg-destructive/10 p-2 rounded mb-4 flex-shrink-0">
+                  {error}
+                </div>
               )}
+
+              <div className="flex-1 overflow-y-auto min-h-0">
+                {loading && !files ? (
+                  <div className="flex items-center justify-center h-64">
+                    <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : (
+                  <FileTree
+                    files={filteredFiles || []}
+                    onFileSelect={handleFileSelect}
+                    onLoadDirectory={loadDirectoryIntoTree}
+                    selectedFile={selectedFile}
+                    onDelete={handleDelete}
+                    onRename={handleRename}
+                    currentPath={currentPath}
+                    basePath={basePath}
+                    onNavigateUp={goToParentDirectory}
+                    canNavigateUp={showNavigateUp}
+                  />
+                )}
+              </div>
             </div>
-          </div>
-          )}
-          
-          {!stacked && (
-            <div className="flex-1 overflow-y-auto min-h-0 h-full">
+
+            <div className="flex-1 overflow-y-auto min-h-0 h-full border-t md:border-t-0 md:border-l border-border">
               {selectedFile && !selectedFile.isDirectory ? (
                 <FilePreview key={selectedFile.path} file={selectedFile} onOpenFile={openFilePath} />
               ) : (
@@ -666,7 +710,7 @@ useEffect(() => {
                 </div>
               )}
             </div>
-          )}
+          </div>
         </div>
 
         <MobileFilePreviewModal 
@@ -733,7 +777,7 @@ useEffect(() => {
               />
             </div>
             
-            {loading ? (
+            {loading && !files ? (
               <div className="flex items-center justify-center h-64">
                 <RefreshCw className="w-6 h-6 animate-spin" />
               </div>
@@ -742,7 +786,7 @@ useEffect(() => {
                 <FileTree
                   files={filteredFiles || []}
                   onFileSelect={handleFileSelect}
-                  onDirectoryClick={handleDirectoryClick}
+                  onLoadDirectory={loadDirectoryIntoTree}
                   selectedFile={selectedFile}
                   onDelete={handleDelete}
                   onRename={handleRename}

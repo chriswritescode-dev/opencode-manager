@@ -144,6 +144,9 @@ describe('MessageThread', () => {
 
     const summary = screen.getByRole('button', { name: /Explored: 2 reads/ })
     expect(screen.queryByText('/repo/a.ts')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByText('pnpm test')).toBeInTheDocument()
 
     fireEvent.click(summary)
@@ -158,6 +161,8 @@ describe('MessageThread', () => {
     const messages = [assistantMessage('1', [readTool('r1', '/repo/a.ts'), readTool('r2', '/repo/b.ts')])]
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
 
     expect(screen.queryByText(/Explored/)).not.toBeInTheDocument()
     expect(screen.getByText('/repo/a.ts')).toBeInTheDocument()
@@ -174,6 +179,8 @@ describe('MessageThread', () => {
     ]
 
     renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
 
     expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'data:image/png;base64,aGVsbG8=')
     expect(screen.getAllByRole('button', { name: /Explored: 1 read/ })).toHaveLength(2)
@@ -381,8 +388,114 @@ describe('MessageThread', () => {
       />,
     )
 
+
     expect(screen.getByText('This is a response')).toBeInTheDocument()
     expect(screen.getByText('test-model')).toBeInTheDocument()
+  })
+
+  it('accumulates sibling assistant steps into one collapsible list', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [textPart('First response')]),
+      assistantMessage('3', [shellTool('git status')]),
+      assistantMessage('4', [reasoningPart('Thinking about it')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('First response')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 steps/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
+    expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reasoning/ })).toBeInTheDocument()
+  })
+
+  it('renders sibling text parts visibly outside the steps list', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [shellTool('git status')]),
+      assistantMessage('3', [textPart('The answer is here')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('The answer is here')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show shell details' })).toBeInTheDocument()
+  })
+
+  it('renders multiple consecutive steps as separate rows', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: true, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [
+        reasoningPart('First thought'),
+        shellTool('git status'),
+        reasoningPart('Second thought'),
+        shellTool('bun test'),
+      ]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 steps/ }))
+
+    expect(screen.getAllByRole('button', { name: /Reasoning/ })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
+  })
+
+  it('keeps grouping assistant steps across synthetic notices', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
+
+    const messages = [
+      userMessage('1', 'Hello'),
+      assistantMessage('2', [textPart('Working on it')]),
+      {
+        id: 'syn-1',
+        type: 'synthetic',
+        text: 'Background task finished',
+        time: { created: Date.now() },
+      } satisfies SessionMessageInfo,
+      assistantMessage('3', [shellTool('git status')]),
+      assistantMessage('4', [shellTool('bun test')]),
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={messages}
+        pending={[]}
+      />,
+    )
+
+    expect(screen.getByText('Working on it')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+
+    expect(screen.getAllByRole('button', { name: 'Show shell details' })).toHaveLength(2)
   })
 
   it('renders assistant message with text and subagent normally with header', () => {
@@ -405,6 +518,9 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('Here is the analysis')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /1 step/ }))
+
     expect(screen.getByText('Review changes')).toBeInTheDocument()
     expect(screen.getByText('test-model')).toBeInTheDocument()
   })
@@ -428,6 +544,8 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
 
     expect(screen.getByText('Thinking it over')).toBeInTheDocument()
     expect(screen.getByText('bun test')).toBeInTheDocument()
@@ -620,6 +738,10 @@ describe('MessageThread', () => {
     )
 
     expect(screen.getByText('Session compacted')).toBeInTheDocument()
+    expect(screen.queryByText('Summarizing the previous turn.')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Compaction summary/ }))
+
     expect(screen.getByText('Summarizing the previous turn.')).toBeInTheDocument()
   })
 
@@ -633,6 +755,7 @@ describe('MessageThread', () => {
         pending={[]}
       />,
     )
+
 
     expect(screen.getByText('Run the tests')).toBeInTheDocument()
     expect(screen.getByText('Running the tests now.')).toBeInTheDocument()

@@ -13,6 +13,7 @@ import { useUserBash } from '@/stores/userBashStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useComposerDraftStore, type ComposerDraft } from '@/stores/composerDraftStore'
+import { usePromptHistoryStore } from '@/stores/promptHistoryStore'
 import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { useRecentCommandsStore } from '@/stores/recentCommandsStore'
 import { useHasBackgroundActivity, useSessionStatusForSession } from '@/stores/sessionStatusStore'
@@ -196,6 +197,8 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const [mentionRange, setMentionRange] = useState<{ start: number, end: number } | null>(null)
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0)
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
+  const [savedPrompt, setSavedPrompt] = useState<string | null>(null)
   const [localMode, setLocalMode] = useState<string | null>(null)
   const [isPromptFocused, setIsPromptFocused] = useState(isDraft)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
@@ -314,6 +317,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   const completeSubmittedDraft = useCallback((submitted: ComposerDraft, options?: { keepAttachments?: boolean }) => {
     clearDraftIfUnchanged(sessionID, submitted, options)
     clearSubmittedPrompt(submitted.prompt, submitted.attachedFiles, submitted.imageAttachments, submitted.pastedTexts, options)
+    usePromptHistoryStore.getState().addPrompt(sessionID, submitted.prompt)
   }, [sessionID, clearDraftIfUnchanged, clearSubmittedPrompt])
 
   const pendingConfirmClearRef = useRef<{
@@ -473,6 +477,15 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       requestVoice()
     }
     clearDraft(sessionID)
+    const draftHistory = usePromptHistoryStore.getState().histories[sessionID]
+    if (draftHistory && draftHistory.length > 0) {
+      const store = usePromptHistoryStore.getState()
+      const existing = store.histories[session.id] ?? []
+      const merged = [...new Set([...existing, ...draftHistory])].slice(-50)
+      usePromptHistoryStore.setState((state) => ({
+        histories: { ...state.histories, [session.id]: merged },
+      }))
+    }
     newSession.onCreated(session)
   }, [clearDraft, isVoiceActive, newSession, requestVoice, sessionID])
 
@@ -1066,6 +1079,30 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       }
     }
     
+    if (!showMentionSuggestions && !showSuggestions && !isBashMode && (prompt.trim() === '' || historyIndex !== null)) {
+      const history = usePromptHistoryStore.getState().histories[sessionID]
+      if (history && history.length > 0 && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
+        if (e.key === 'ArrowUp') {
+          const next = historyIndex === null ? history.length - 1 : Math.max(0, historyIndex - 1)
+          if (historyIndex === null) setSavedPrompt(prompt)
+          setPrompt(history[next])
+          setHistoryIndex(next)
+        } else if (historyIndex !== null) {
+          const next = historyIndex + 1
+          if (next >= history.length) {
+            setPrompt(savedPrompt ?? '')
+            setSavedPrompt(null)
+            setHistoryIndex(null)
+          } else {
+            setPrompt(history[next])
+            setHistoryIndex(next)
+          }
+        }
+        return
+      }
+    }
+
     if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey || (!e.shiftKey && (isMobile || isExactCommandPrompt(prompt))))) {
       e.preventDefault()
       if (isMobile) {
@@ -1077,7 +1114,12 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value
-    
+
+    if (historyIndex !== null) {
+      setHistoryIndex(null)
+      setSavedPrompt(null)
+    }
+
     if (isDraft && value.startsWith('!') && !isBashMode) {
       showDraftHint()
       return

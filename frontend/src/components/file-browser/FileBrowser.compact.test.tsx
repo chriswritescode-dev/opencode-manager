@@ -53,30 +53,20 @@ function renderBrowser(props: { compact?: boolean } = {}) {
 }
 
 describe('FileBrowser compact', () => {
-  it('renders a single full-width column without the desktop preview pane', async () => {
+  it('renders the file list with a preview pane in the embedded layout', async () => {
     renderBrowser({ compact: true })
 
     expect(await screen.findByText('notes.txt')).toBeInTheDocument()
-    expect(screen.queryByText('Select a file to preview')).not.toBeInTheDocument()
-
-    const column = screen.getByPlaceholderText('Search').closest('.border-r')
-    expect(column).toHaveClass('w-full')
-    expect(column).not.toHaveClass('w-[30%]')
+    expect(screen.getByText('Select a file to preview')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search')).toBeInTheDocument()
   })
 
-  it('shows the inline preview when a file is opened and returns to the list on close', async () => {
+  it('shows the preview when a file is opened', async () => {
     renderBrowser({ compact: true })
 
     fireEvent.click(await screen.findByText('notes.txt'))
 
-    await waitFor(() => expect(screen.queryByPlaceholderText('Search')).not.toBeInTheDocument())
-    expect(screen.getByText('hello world')).toBeInTheDocument()
-    expect(screen.getByTitle('Close preview')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByTitle('Close preview'))
-
-    await waitFor(() => expect(screen.getByPlaceholderText('Search')).toBeInTheDocument())
-    expect(screen.queryByText('hello world')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('hello world')).toBeInTheDocument())
   })
 
   it('keeps the split desktop layout when compact is not set', async () => {

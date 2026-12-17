@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { Pencil, Loader2 } from 'lucide-react'
+import { Pencil, Loader2, Layers } from 'lucide-react'
 import { z } from 'zod'
 import { assistantText, formatOpenCodeModelRef } from '@opencode-manager/shared/opencode'
 import type {
@@ -15,6 +15,7 @@ import type {
   SessionMessageShell,
 } from '@opencode-manager/shared/opencode'
 import { MessagePart } from './MessagePart'
+import { CollapsiblePart } from './CollapsiblePart'
 import { MessageError } from './MessageError'
 import { RetryPart } from './RetryPart'
 import { StepFileChanges } from './StepFileChanges'
@@ -58,6 +59,30 @@ function isSubagentTool(
   return part.type === 'tool' && part.name === 'subagent'
 }
 
+interface ContentGroup {
+  header: AssistantContentItem
+  children: AssistantContentItem[]
+}
+
+function groupAssistantContent(items: AssistantContentItem[]): ContentGroup[] {
+  const groups: ContentGroup[] = []
+  let current: ContentGroup | null = null
+
+  for (const item of items) {
+    if (item.type === 'part' && item.part.type === 'text') {
+      current = { header: item, children: [] }
+      groups.push(current)
+    } else if (current) {
+      current.children.push(item)
+    } else {
+      current = { header: item, children: [] }
+      groups.push(current)
+    }
+  }
+
+  return groups
+}
+
 function isArtifactTool(
   part: SessionMessageAssistant['content'][number],
 ): part is SessionMessageAssistantTool {
@@ -67,7 +92,6 @@ function isArtifactTool(
 function hasRenderableContent(
   message: SessionMessageInfo,
   simpleChatMode: boolean,
-  showReasoning: boolean,
 ): boolean {
   switch (message.type) {
     case 'user':
@@ -76,7 +100,7 @@ function hasRenderableContent(
       if (!simpleChatMode && (message.snapshot?.files?.length ?? 0) > 0) return true
       return message.content.some((part) => {
         if (part.type === 'text') return part.text.trim().length > 0
-        if (part.type === 'reasoning') return !simpleChatMode && showReasoning && part.text.trim().length > 0
+        if (part.type === 'reasoning') return !simpleChatMode && part.text.trim().length > 0
         if (part.type === 'tool') {
           return !simpleChatMode || isSubagentTool(part) || isArtifactTool(part) || hasToolRenderableImages(part)
         }
@@ -320,9 +344,9 @@ function CompactionBanner({ message }: { message: SessionMessageCompaction }) {
     <>
       <MessageDivider label="Session compacted" />
       {message.summary && (
-        <p className="mt-0.5 text-xs text-muted-foreground whitespace-pre-wrap text-center">
-          {message.summary}
-        </p>
+        <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title="Compaction summary">
+          <p className="text-xs text-muted-foreground whitespace-pre-wrap">{message.summary}</p>
+        </CollapsiblePart>
       )}
     </>
   )
@@ -371,6 +395,7 @@ interface MessageRowProps {
   groupToolCalls: boolean
   shellOutcomes: ReadonlyMap<string, ShellNoticeOutcome>
   readOnly: boolean
+  siblingSteps?: SessionMessageAssistant[]
 }
 
 const MessageRow = memo(function MessageRow({
@@ -395,6 +420,7 @@ const MessageRow = memo(function MessageRow({
   groupToolCalls,
   shellOutcomes,
   readOnly,
+  siblingSteps,
 }: MessageRowProps) {
   const messageTextContent = getMessageText(message)
   const shellOutcomeFor = (part: SessionMessageAssistant['content'][number]) =>
@@ -405,7 +431,7 @@ const MessageRow = memo(function MessageRow({
   const canUndoUserMessage = !readOnly && isLastUserMessage && !isSessionBusy && onUndoMessage
 
   if (message.type === 'user') {
-    if (!hasRenderableContent(message, simpleChatMode, showReasoning)) return null
+    if (!hasRenderableContent(message, simpleChatMode)) return null
 
     return (
       <div
@@ -482,7 +508,7 @@ const MessageRow = memo(function MessageRow({
 
   if (message.type === 'assistant') {
     const hasError = message.error !== undefined
-    if (!hasRenderableContent(message, simpleChatMode, showReasoning) && !hasError && !message.retry) {
+    if (!hasRenderableContent(message, simpleChatMode) && !hasError && !message.retry) {
       return null
     }
 
@@ -515,10 +541,19 @@ const MessageRow = memo(function MessageRow({
     const contentItems: AssistantContentItem[] = groupToolCalls && !simpleChatMode
       ? groupExplorationParts(message.content, showReasoning)
       : message.content.map((part) => ({ type: 'part', part }))
+
+    const siblingStepItems: AssistantContentItem[] = (siblingSteps ?? []).flatMap((sibling) =>
+      groupToolCalls && !simpleChatMode
+        ? groupExplorationParts(sibling.content, showReasoning)
+        : sibling.content.map((part) => ({ type: 'part', part })),
+    )
     const isFree = (message.cost ?? 0) === 0
     const totalTokens = message.tokens
       ? message.tokens.input + message.tokens.output + message.tokens.reasoning + message.tokens.cache.read
       : 0
+
+    const allItems = [...contentItems, ...siblingStepItems]
+    const groups = groupAssistantContent(allItems)
 
     return (
       <div
@@ -526,11 +561,11 @@ const MessageRow = memo(function MessageRow({
         data-message-id={message.id}
       >
         <div className="space-y-2">
-          {contentItems.map((item, itemIndex) => (
-            <div key={`${message.id}-${item.type === 'exploration' ? `exploration-${item.parts[0].id}` : `${item.part.type}-${itemIndex}`}`}>
-              {item.type === 'exploration' ? (
+          {groups.map((group, groupIndex) => (
+            <div key={`${message.id}-group-${groupIndex}`}>
+              {group.header.type === 'exploration' ? (
                 <ExplorationGroup
-                  parts={item.parts}
+                  parts={group.header.parts}
                   messageID={message.id}
                   directory={directory}
                   repoFullPath={repoFullPath}
@@ -541,16 +576,50 @@ const MessageRow = memo(function MessageRow({
                 />
               ) : (
                 <MessagePart
-                  part={item.part}
+                  part={group.header.part}
                   messageID={message.id}
                   directory={directory}
                   repoFullPath={repoFullPath}
                   repoLocalPath={repoLocalPath}
-                  shellOutcome={shellOutcomeFor(item.part)}
+                  shellOutcome={shellOutcomeFor(group.header.part)}
                   onFileClick={onFileClick}
                   onChildSessionClick={onChildSessionClick}
                   onOpenWalkthrough={onOpenWalkthrough}
                 />
+              )}
+              {group.children.length > 0 && (
+                <CollapsiblePart icon={<Layers className="h-3.5 w-3.5" />} title={`${group.children.length} step${group.children.length === 1 ? '' : 's'}`}>
+                  <div className="space-y-0.5">
+                    {group.children.map((child, childIndex) => (
+                      <div key={`${message.id}-group-${groupIndex}-child-${childIndex}`}>
+                        {child.type === 'exploration' ? (
+                          <ExplorationGroup
+                            parts={child.parts}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        ) : (
+                          <MessagePart
+                            part={child.part}
+                            messageID={message.id}
+                            directory={directory}
+                            repoFullPath={repoFullPath}
+                            repoLocalPath={repoLocalPath}
+                            shellOutcome={shellOutcomeFor(child.part)}
+                            onFileClick={onFileClick}
+                            onChildSessionClick={onChildSessionClick}
+                            onOpenWalkthrough={onOpenWalkthrough}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </CollapsiblePart>
               )}
             </div>
           ))}
@@ -720,6 +789,29 @@ export const MessageThread = memo(function MessageThread({
     setEditingUserMessageId(null)
   }, [])
 
+  const siblingStepsByMessageId = useMemo(() => {
+    const map = new Map<string, SessionMessageAssistant[]>()
+    const groupStarts = new Set<string>()
+    let groupStart: SessionMessageAssistant | null = null
+    for (const message of visibleMessages) {
+      if (message.type === 'assistant') {
+        if (groupStart === null) {
+          groupStart = message
+          groupStarts.add(message.id)
+        } else {
+          const siblings = map.get(groupStart.id) ?? []
+          siblings.push(message)
+          map.set(groupStart.id, siblings)
+        }
+      } else if (message.type === 'synthetic') {
+        continue
+      } else {
+        groupStart = null
+      }
+    }
+    return { map, groupStarts }
+  }, [visibleMessages])
+
   if (visibleMessages.length === 0 && pending.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground">
@@ -730,7 +822,11 @@ export const MessageThread = memo(function MessageThread({
 
   return (
     <div className="flex flex-col space-y-2 p-2 overflow-x-hidden">
-      {visibleMessages.map((message) => (
+      {visibleMessages.map((message) => {
+        if (message.type === 'assistant' && !siblingStepsByMessageId.groupStarts.has(message.id)) {
+          return null
+        }
+        return (
         <MessageRow
           key={message.id}
           message={message}
@@ -754,8 +850,10 @@ export const MessageThread = memo(function MessageThread({
           groupToolCalls={groupToolCalls}
           shellOutcomes={shellOutcomes}
           readOnly={readOnly}
+          siblingSteps={message.type === 'assistant' ? siblingStepsByMessageId.map.get(message.id) : undefined}
         />
-      ))}
+        )
+      })}
       {pending.map((item) => (
         item.type === 'user'
           ? <QueuedPromptRow key={item.id} item={item} />
