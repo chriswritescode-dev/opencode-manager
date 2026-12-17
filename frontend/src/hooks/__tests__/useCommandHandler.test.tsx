@@ -6,6 +6,7 @@ import { createTestQueryClient, renderHookWithProviders } from '@/test/render'
 import { createCommandActionsMock } from '@/test/test-utils'
 import { useCommandHandler } from '../useCommandHandler'
 import { BUILTIN_COMMANDS, type CommandActions } from '@/lib/builtinCommands'
+import { useSessionStatus } from '@/stores/sessionStatusStore'
 
 const builtinCommand = (name: string) => {
   const command = BUILTIN_COMMANDS.find((candidate) => candidate.name === name)
@@ -30,6 +31,7 @@ interface HandlerProps {
   model?: { providerID: string; id: string; variant?: string }
   currentAgent?: string
   failModelSwitch?: boolean
+  failCommand?: boolean
 }
 
 interface HandlerHarness {
@@ -42,7 +44,11 @@ interface HandlerHarness {
 function renderHandler(props: HandlerProps = {}): HandlerHarness {
   const actions = props.actions ?? createCommandActionsMock()
   const routes: FetchRoute[] = [
-    { method: 'POST', path: `${sessionPath}/command`, respond: () => ({ status: 204 }) },
+    {
+      method: 'POST',
+      path: `${sessionPath}/command`,
+      respond: () => (props.failCommand ? { status: 500, text: 'command failed' } : { status: 204 }),
+    },
     {
       method: 'POST',
       path: `${sessionPath}/model`,
@@ -131,6 +137,18 @@ describe('useCommandHandler', () => {
     })
   })
 
+  it('forwards delivery to the command endpoint when provided', async () => {
+    const handler = renderHandler()
+
+    await handler.executeCommand({ name: 'review' }, { text: 'the diff', delivery: 'queue' })
+
+    expect(handler.fetchFake.lastRequest('POST', `${sessionPath}/command`)?.body).toEqual({
+      name: 'review',
+      text: 'the diff',
+      delivery: 'queue',
+    })
+  })
+
   it('unknown command runs the V2 command with the parsed payload', async () => {
     const handler = renderHandler()
     const files = [{ uri: 'file:///test/dir/src/App.tsx', name: 'App.tsx', mention: { start: 0, end: 8, text: '@App.tsx' } }]
@@ -192,5 +210,33 @@ describe('useCommandHandler', () => {
 
     expect(cleared).toBe(false)
     expect(handler.fetchFake.findRequests('POST', `${sessionPath}/command`)).toHaveLength(0)
+  })
+
+  it('keeps a busy session busy when a queued command fails', async () => {
+    const handler = renderHandler({ failCommand: true })
+    useSessionStatus.getState().setStatus('test-session-id', { type: 'busy' })
+
+    try {
+      const cleared = await handler.executeCommand({ name: 'review' }, { text: '', delivery: 'queue' })
+
+      expect(cleared).toBe(false)
+      expect(useSessionStatus.getState().getStatus('test-session-id')).toEqual({ type: 'busy' })
+    } finally {
+      useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
+    }
+  })
+
+  it('resets a busy session to idle when a direct command fails', async () => {
+    const handler = renderHandler({ failCommand: true })
+    useSessionStatus.getState().setStatus('test-session-id', { type: 'busy' })
+
+    try {
+      const cleared = await handler.executeCommand({ name: 'review' }, { text: '' })
+
+      expect(cleared).toBe(false)
+      expect(useSessionStatus.getState().getStatus('test-session-id')).toEqual({ type: 'idle' })
+    } finally {
+      useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
+    }
   })
 })
