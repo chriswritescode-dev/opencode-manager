@@ -504,35 +504,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
-    if (isStreamingResponse) {
-      onScrollToBottom()
-      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-      if (isGoalArmed && !isBashMode && !isExactCommandPrompt(prompt)) {
-        const goalStarted = await startArmedGoal(parsed)
-        if (!goalStarted) return
-        setStoredAgent(sessionID, currentMode)
-        completeSubmittedDraft(submitted)
-        return
-      }
-      void runAfterSend(
-        sendPrompt.mutateAsync({
-          sessionID,
-          text: parsed.text,
-          files: parsed.files,
-          agents: parsed.agents,
-          skills: parsed.skills,
-          model: modelRef ?? undefined,
-          agent: currentMode,
-          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
-        }),
-        () => completeSubmittedDraft(submitted),
-      )
-      setStoredAgent(sessionID, currentMode)
-      return
-    }
-
-    if (isPromptSubmitPending) return
+    if (!isStreamingResponse && isPromptSubmitPending) return
 
     const commandPrompt = parseCommandPrompt(prompt)
     const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
@@ -563,6 +535,56 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
         }
         completeSubmittedDraft(submitted)
       })
+      return
+    }
+
+    if (isStreamingResponse) {
+      onScrollToBottom()
+      const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+      if (isGoalArmed && !isBashMode && !isExactCommandPrompt(prompt)) {
+        const goalStarted = await startArmedGoal(parsed)
+        if (!goalStarted) return
+        setStoredAgent(sessionID, currentMode)
+        completeSubmittedDraft(submitted)
+        return
+      }
+      if (matchedCommand) {
+        recordCommand(matchedCommand.name)
+        const commandParsed = parsePromptToInput(
+          composePromptWithPastedTexts(commandPrompt ? commandPrompt.args?.trim() || '' : '', pastedTexts),
+          attachedFiles,
+          agentNames,
+          skillIds,
+          imageAttachments,
+        )
+        void executeCommand(matchedCommand, {
+          text: commandParsed.text,
+          files: commandParsed.files,
+          agents: commandParsed.agents,
+          skills: commandParsed.skills,
+          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
+        }).then((shouldClear) => {
+          if (!shouldClear) return
+          completeSubmittedDraft(submitted)
+          setStoredAgent(sessionID, currentMode)
+        })
+        return
+      }
+      void runAfterSend(
+        sendPrompt.mutateAsync({
+          sessionID,
+          text: parsed.text,
+          files: parsed.files,
+          agents: parsed.agents,
+          skills: parsed.skills,
+          model: modelRef ?? undefined,
+          agent: currentMode,
+          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
+        }),
+        () => completeSubmittedDraft(submitted),
+      )
+      setStoredAgent(sessionID, currentMode)
       return
     }
 

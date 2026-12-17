@@ -131,6 +131,34 @@ describe('PromptInput command submission', () => {
     })
   })
 
+  it('runs a loaded plugin command while streaming instead of sending a prompt', async () => {
+    const { fetchFake } = await renderCommandInput({
+      commands: [{ name: 'auto-approve', description: 'Toggle auto-approve' }],
+      isStreamingResponse: true,
+    })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/auto-approve' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject({
+      name: 'auto-approve',
+      delivery: 'queue',
+    })
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
+  })
+
+  it('runs a known built-in command while streaming instead of sending a prompt', async () => {
+    const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
+    const { fetchFake } = await renderCommandInput({ commandActions, isStreamingResponse: true })
+
+    fireEvent.change(promptTextarea(), { target: { value: '/btw hi' } })
+    fireEvent.click(screen.getByTitle('Queue message'))
+
+    await waitFor(() => expect(commandActions.askSideQuestion).toHaveBeenCalledWith('hi'))
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
+  })
+
   it('submits a known built-in command on plain Enter', async () => {
     const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
     await renderCommandInput({ commandActions })

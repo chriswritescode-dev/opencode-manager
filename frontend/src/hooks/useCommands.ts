@@ -33,6 +33,7 @@ export function useCommands(options: UseCommandsOptions = {}) {
     queryFn: async () => listCommands(directory, serverId),
     enabled,
     initialData: [],
+    initialDataUpdatedAt: 0,
   })
 
   const commands = useMemo(() => {

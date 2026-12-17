@@ -131,6 +131,18 @@ describe('useCommandHandler', () => {
     })
   })
 
+  it('forwards delivery to the command endpoint when provided', async () => {
+    const handler = renderHandler()
+
+    await handler.executeCommand({ name: 'review' }, { text: 'the diff', delivery: 'queue' })
+
+    expect(handler.fetchFake.lastRequest('POST', `${sessionPath}/command`)?.body).toEqual({
+      name: 'review',
+      text: 'the diff',
+      delivery: 'queue',
+    })
+  })
+
   it('unknown command runs the V2 command with the parsed payload', async () => {
     const handler = renderHandler()
     const files = [{ uri: 'file:///test/dir/src/App.tsx', name: 'App.tsx', mention: { start: 0, end: 8, text: '@App.tsx' } }]

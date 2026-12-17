@@ -13,6 +13,7 @@ interface CommandSubmission {
   files?: PromptFileInput[]
   agents?: PromptAgentInput[]
   skills?: PromptSkillInput[]
+  delivery?: 'steer' | 'queue'
 }
 
 interface CommandHandlerProps {
@@ -57,6 +58,7 @@ export function useCommandHandler({
           files: submission.files,
           agents: submission.agents,
           skills: submission.skills,
+          delivery: submission.delivery,
         },
         serverId,
       )

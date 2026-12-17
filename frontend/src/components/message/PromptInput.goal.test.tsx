@@ -175,12 +175,13 @@ describe('PromptInput goal mode', () => {
     await armGoal()
     fireEvent.click(screen.getByTitle('Queue message'))
 
-    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
-    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
-      text: '/review the diff',
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject({
+      name: 'review',
+      text: 'the diff',
       delivery: 'queue',
     })
-    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeUndefined()
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
   })
 
   it('disables goal mode when the server has no goal support', async () => {
