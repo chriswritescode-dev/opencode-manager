@@ -42,6 +42,7 @@ RUN echo "Installing gh and CLI tooling (cachebust=${TOOLS_CACHEBUST})" && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates curl jq less ripgrep sudo tree file procps \
+        libnss3-tools \
         python3-pip python3-venv python-is-python3 \
         iproute2 iputils-ping bind9-dnsutils bind9-host net-tools \
         netcat-openbsd traceroute lsof rsync && \

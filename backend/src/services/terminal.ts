@@ -92,7 +92,7 @@ export class TerminalService {
     const localEnv = this.target.includeLocalEnv
       ? {
           ...this.credentialProvider.getGhCliEnv({ cwd: directory }),
-          ...(await this.repoEnvService.resolveForDirectory(directory)).env,
+          ...(await this.repoEnvService.resolveForDirectory(directory, { kind: 'reveal' })).env,
         }
       : {}
     const ptyInput: MutablePtyCreateInput = {

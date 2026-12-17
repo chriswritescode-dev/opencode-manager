@@ -22,7 +22,7 @@ type RepoProjectFileInput = z.input<typeof RepoProjectFileSchema>
 
 const gitAuthService = createGitAuthService()
 
-const EMPTY = { env: {}, maskValues: [] }
+const EMPTY = { env: {}, maskValues: [], hiddenSecrets: [] }
 
 let probeDir: string
 let probeLogPath: string
@@ -228,6 +228,7 @@ describe('RepoEnvService', () => {
     expect(await repoEnvService.resolveForDirectory(root)).toEqual({
       env: { TOKEN: 'registered-token' },
       maskValues: ['registered-token'],
+      hiddenSecrets: [],
     })
   })
 
@@ -272,6 +273,79 @@ describe('RepoEnvService', () => {
     const result = await repoEnvService.resolveForDirectory(root)
 
     expect(result.maskValues).toEqual(['longvalue'])
+  })
+
+  describe('hidden secrets', () => {
+    const hiddenBinding = {
+      name: 'HID',
+      value: 'hidden-value',
+      allowedHosts: ['api.example.com'],
+    }
+
+    async function createHiddenRepo(): Promise<string> {
+      const root = createTempDir('ocm-repo-env-')
+      initGitRepo(root)
+      const repo = registerRepo(root)
+      writeProjectFile(root, {
+        version: 1,
+        env: {
+          A: '${{ secrets.HID }}',
+          B: 'Bearer ${{ secrets.HID }}',
+          C: '${{ secrets.PLAIN }}',
+        },
+      })
+      secretsService.set('secret', repo.id, null, 'HID', 'hidden-value', {
+        agentHidden: true,
+        allowedHosts: ['api.example.com'],
+      })
+      secretsService.set('secret', repo.id, null, 'PLAIN', 'plain-value')
+      await trust(root, repo)
+      return root
+    }
+
+    it('withholds hidden values by default without masking or duplicating them', async () => {
+      const root = await createHiddenRepo()
+
+      const result = await repoEnvService.resolveForDirectory(root)
+
+      expect(result.env).toEqual({ A: '', B: 'Bearer ', C: 'plain-value' })
+      expect(result.maskValues).toEqual(['plain-value'])
+      expect(result.hiddenSecrets).toEqual([hiddenBinding])
+    })
+
+    it('reveals hidden values to callers that request them', async () => {
+      const root = await createHiddenRepo()
+
+      const result = await repoEnvService.resolveForDirectory(root, { kind: 'reveal' })
+
+      expect(result.env).toEqual({ A: 'hidden-value', B: 'Bearer hidden-value', C: 'plain-value' })
+      expect(result.maskValues).toEqual(['plain-value'])
+      expect(result.hiddenSecrets).toEqual([hiddenBinding])
+    })
+
+    it('substitutes one placeholder per hidden secret for sandboxed callers', async () => {
+      const root = await createHiddenRepo()
+      const placeholderFor = vi.fn((name: string) => `ocm-secret-${name}`)
+
+      const result = await repoEnvService.resolveForDirectory(root, { kind: 'placeholder', placeholderFor })
+
+      expect(result.env).toEqual({ A: 'ocm-secret-HID', B: 'Bearer ocm-secret-HID', C: 'plain-value' })
+      expect(result.maskValues).toEqual(['plain-value'])
+      expect(result.hiddenSecrets).toEqual([hiddenBinding])
+      expect(placeholderFor).toHaveBeenCalledTimes(2)
+      expect(placeholderFor).toHaveBeenCalledWith('HID', hiddenBinding)
+    })
+
+    it('keeps a hidden secret with an empty host list hidden', async () => {
+      const root = await createHiddenRepo()
+      db.prepare("UPDATE secrets SET allowed_hosts = '[]' WHERE name = 'HID'").run()
+
+      const result = await repoEnvService.resolveForDirectory(root)
+
+      expect(result.env).toEqual({ A: '', B: 'Bearer ', C: 'plain-value' })
+      expect(result.maskValues).toEqual(['plain-value'])
+      expect(result.hiddenSecrets).toEqual([{ ...hiddenBinding, allowedHosts: [] }])
+    })
   })
 
   it('returns an empty result and warns when the secrets resolver fails', async () => {

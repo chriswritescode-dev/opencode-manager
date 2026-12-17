@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { SettingsList, SettingsListRow } from '@/components/ui/settings-list'
 import { DeleteDialog } from '@/components/ui/delete-dialog'
 import { useDeleteSecret, useSecretEntries, useSetSecret } from '@/hooks/useSecrets'
@@ -14,8 +15,10 @@ import { showToast } from '@/lib/toast'
 import { formatShortRelativeTime } from '@/lib/utils'
 import {
   EnvironmentNameSchema,
+  SecretAllowedHostSchema,
   SecretNameSchema,
   SecretValueSchema,
+  SetSecretRequestSchema,
   type SecretEntry,
   type SecretKind,
 } from '@opencode-manager/shared/schemas'
@@ -85,6 +88,8 @@ interface SecretFormState {
   name: string
   value: string
   environment: string
+  agentHidden: boolean
+  allowedHosts: string
 }
 
 interface SecretKindPanelProps {
@@ -98,6 +103,8 @@ function SecretKindPanel({ scope, kind }: SecretKindPanelProps) {
   const nameId = useId()
   const environmentId = useId()
   const valueId = useId()
+  const hiddenId = useId()
+  const hostsId = useId()
 
   const entriesQuery = useSecretEntries(scope, kind)
   const setSecret = useSetSecret(scope)
@@ -113,13 +120,19 @@ function SecretKindPanel({ scope, kind }: SecretKindPanelProps) {
   const startAdd = () => {
     setIsEditing(false)
     setFormError(null)
-    setForm({ name: '', value: '', environment: '' })
+    setForm({ name: '', value: '', environment: '', agentHidden: false, allowedHosts: '' })
   }
 
   const startEdit = (entry: SecretEntry) => {
     setIsEditing(true)
     setFormError(null)
-    setForm({ name: entry.name, value: '', environment: entry.environment ?? '' })
+    setForm({
+      name: entry.name,
+      value: '',
+      environment: entry.environment ?? '',
+      agentHidden: entry.agentHidden ?? false,
+      allowedHosts: entry.allowedHosts?.join(', ') ?? '',
+    })
   }
 
   const cancelForm = () => {
@@ -155,9 +168,43 @@ function SecretKindPanel({ scope, kind }: SecretKindPanelProps) {
       environment = environmentResult.data
     }
 
+    const allowedHosts: string[] = []
+    if (kind === 'secret' && form.agentHidden) {
+      const rawHosts = form.allowedHosts
+        .split(/[\n,]+/)
+        .map((host) => host.trim())
+        .filter(Boolean)
+      for (const rawHost of rawHosts) {
+        const hostResult = SecretAllowedHostSchema.safeParse(rawHost)
+        if (!hostResult.success) {
+          setFormError(hostResult.error.issues[0]?.message ?? 'Invalid allowed host')
+          return
+        }
+        allowedHosts.push(hostResult.data)
+      }
+    }
+
+    const requestResult = SetSecretRequestSchema.safeParse({
+      value: valueResult.data,
+      environment,
+      agentHidden: kind === 'secret' ? form.agentHidden : undefined,
+      allowedHosts: kind === 'secret' && form.agentHidden ? allowedHosts : undefined,
+    })
+    if (!requestResult.success) {
+      setFormError(requestResult.error.issues[0]?.message ?? `Invalid ${meta.label.toLowerCase()}`)
+      return
+    }
+
     setFormError(null)
     try {
-      await setSecret.mutateAsync({ kind, name: nameResult.data, value: valueResult.data, environment })
+      await setSecret.mutateAsync({
+        kind,
+        name: nameResult.data,
+        value: requestResult.data.value,
+        environment: requestResult.data.environment,
+        agentHidden: kind === 'secret' ? requestResult.data.agentHidden : undefined,
+        allowedHosts: requestResult.data.allowedHosts,
+      })
       showToast.success(`${meta.label} ${isEditing ? 'updated' : 'saved'}`)
       cancelForm()
     } catch (error) {
@@ -229,6 +276,36 @@ function SecretKindPanel({ scope, kind }: SecretKindPanelProps) {
             />
           </div>
 
+          {kind === 'secret' && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={hiddenId}
+                  checked={form.agentHidden}
+                  onCheckedChange={(checked) => setForm({ ...form, agentHidden: checked === true })}
+                />
+                <Label htmlFor={hiddenId}>Hide from agents</Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Agents see a placeholder. Only HTTPS request headers to the allowed hosts get the real value. Your
+                terminals get the real value.
+              </p>
+              {form.agentHidden && (
+                <div className="space-y-1">
+                  <Label htmlFor={hostsId}>Allowed hosts</Label>
+                  <Input
+                    id={hostsId}
+                    value={form.allowedHosts}
+                    onChange={(event) => setForm({ ...form, allowedHosts: event.target.value })}
+                    placeholder="api.example.com, *.example.com"
+                    className="font-mono"
+                    autoComplete="off"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           {formError && (
             <p role="alert" className="text-xs text-destructive">
               {formError}
@@ -264,11 +341,23 @@ function SecretKindPanel({ scope, kind }: SecretKindPanelProps) {
             key={`${entry.name}\u0000${entry.environment ?? ''}`}
             className="flex-row items-center gap-2 py-2.5"
             title={<span className="font-mono">{entry.name}</span>}
-            badges={entry.environment ? <Badge variant="secondary">{entry.environment}</Badge> : undefined}
+            badges={
+              entry.environment || (kind === 'secret' && entry.agentHidden) ? (
+                <span className="flex shrink-0 items-center gap-1">
+                  {entry.environment && <Badge variant="secondary">{entry.environment}</Badge>}
+                  {kind === 'secret' && entry.agentHidden && (
+                    <Badge variant="outline">Hidden from agents</Badge>
+                  )}
+                </span>
+              ) : undefined
+            }
             description={
               <span>
                 Updated {formatShortRelativeTime(new Date(entry.updatedAt))}
                 {kind === 'variable' && entry.value !== undefined ? ` · ${entry.value}` : ''}
+                {kind === 'secret' && entry.agentHidden && entry.allowedHosts && entry.allowedHosts.length > 0
+                  ? ` · ${entry.allowedHosts.join(', ')}`
+                  : ''}
               </span>
             }
             trailing={

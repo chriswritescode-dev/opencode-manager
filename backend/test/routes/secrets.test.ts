@@ -158,6 +158,103 @@ describe('secret routes', () => {
     expect((await app.request('/secrets/token', { method: 'DELETE' })).status).toBe(404)
   })
 
+  it('stores an agent hidden secret with normalized allowed hosts and never returns its value', async () => {
+    const put = await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        value: 'super-secret',
+        agentHidden: true,
+        allowedHosts: [' API.Example.com ', '*.example.org', 'api.example.com'],
+      }),
+    })
+    expect(put.status).toBe(204)
+
+    const items = await readItems(await app.request('/secrets'))
+    expect(items).toEqual([
+      expect.objectContaining({
+        name: 'TOKEN',
+        environment: null,
+        agentHidden: true,
+        allowedHosts: ['api.example.com', '*.example.org'],
+      }),
+    ])
+    expect(items[0]).not.toHaveProperty('value')
+  })
+
+  it('rejects invalid hidden secret host configuration', async () => {
+    const bodies = [
+      { value: 'v', agentHidden: true },
+      { value: 'v', agentHidden: true, allowedHosts: ['*'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['*.com'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['*.io'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['https://example.com'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['example.com:443'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['example.com/path'] },
+      { value: 'v', agentHidden: true, allowedHosts: ['10.0.0.1'] },
+      {
+        value: 'v',
+        agentHidden: true,
+        allowedHosts: Array.from({ length: 21 }, (_, index) => `host${index}.example.com`),
+      },
+      { value: 'v', allowedHosts: ['example.com'] },
+    ]
+
+    for (const body of bodies) {
+      const res = await app.request('/secrets/token', {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify(body),
+      })
+      expect(res.status, JSON.stringify(body)).toBe(400)
+      expect(await res.json()).toMatchObject({ error: expect.any(String) })
+    }
+  })
+
+  it('rejects hiding a variable', async () => {
+    const res = await app.request('/variables/log_level', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'debug', agentHidden: true, allowedHosts: ['example.com'] }),
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'Only secrets can be hidden from agents' })
+  })
+
+  it('keeps hidden settings when a secret is saved again without agentHidden', async () => {
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v', agentHidden: true, allowedHosts: ['example.com'] }),
+    })
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v2' }),
+    })
+
+    const items = await readItems(await app.request('/secrets'))
+    expect(items).toEqual([
+      expect.objectContaining({ name: 'TOKEN', agentHidden: true, allowedHosts: ['example.com'] }),
+    ])
+  })
+
+  it('clears hidden settings when a secret is saved with agentHidden false', async () => {
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v', agentHidden: true, allowedHosts: ['example.com'] }),
+    })
+    await app.request('/secrets/token', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ value: 'v2', agentHidden: false }),
+    })
+
+    const items = await readItems(await app.request('/secrets'))
+    expect(items).toEqual([expect.objectContaining({ name: 'TOKEN', agentHidden: false, allowedHosts: [] })])
+  })
+
   it('stores repository secrets against the repo and never returns values', async () => {
     const repoId = seedRepo(db).id
 

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Database } from 'bun:sqlite'
 import { selectRow } from '../../src/db/rows'
 import { SecretsService, SecretsServiceError } from '../../src/services/secrets'
-import { decryptSecret } from '../../src/utils/crypto'
+import { decryptSecret, encryptSecret } from '../../src/utils/crypto'
 import { ASSISTANT_REPO_ID } from '@opencode-manager/shared/utils'
 import { createTestDatabase } from '../helpers/test-database'
 import { testLogEntries } from '../helpers/log-assertions'
@@ -138,6 +138,102 @@ describe('SecretsService', () => {
     const otherRepo = service.resolveValues(8, 'prod')
     expect(otherRepo.secrets).toEqual({ GLOBAL_ONLY: 'g' })
     expect(otherRepo.vars).toEqual({ VAR_GLOBAL: 'vg' })
+  })
+
+  it('stores hidden settings for secrets and exposes them without values', () => {
+    service.set('secret', null, null, 'TOKEN', 'super-secret', {
+      agentHidden: true,
+      allowedHosts: ['api.example.com', '*.example.org'],
+    })
+
+    expect(service.list('secret', null)).toEqual([
+      expect.objectContaining({
+        name: 'TOKEN',
+        environment: null,
+        agentHidden: true,
+        allowedHosts: ['api.example.com', '*.example.org'],
+      }),
+    ])
+    expect(service.list('secret', null)[0]).not.toHaveProperty('value')
+    expect(service.resolveValues(1, null).hidden).toEqual({
+      TOKEN: ['api.example.com', '*.example.org'],
+    })
+  })
+
+  it('keeps hidden settings when an entry is saved without them', () => {
+    service.set('secret', null, null, 'TOKEN', 'first', {
+      agentHidden: true,
+      allowedHosts: ['api.example.com'],
+    })
+    service.set('secret', null, null, 'TOKEN', 'second')
+
+    expect(service.list('secret', null)).toEqual([
+      expect.objectContaining({ name: 'TOKEN', agentHidden: true, allowedHosts: ['api.example.com'] }),
+    ])
+    expect(service.resolveValues(1, null)).toMatchObject({
+      secrets: { TOKEN: 'second' },
+      hidden: { TOKEN: ['api.example.com'] },
+    })
+  })
+
+  it('clears hidden settings when an entry is saved with agentHidden false', () => {
+    service.set('secret', null, null, 'TOKEN', 'first', {
+      agentHidden: true,
+      allowedHosts: ['api.example.com'],
+    })
+    service.set('secret', null, null, 'TOKEN', 'second', { agentHidden: false, allowedHosts: [] })
+
+    expect(service.list('secret', null)).toEqual([
+      expect.objectContaining({ name: 'TOKEN', agentHidden: false, allowedHosts: [] }),
+    ])
+    expect(service.resolveValues(1, null).hidden).toEqual({})
+  })
+
+  it('rejects hiding a variable', () => {
+    const error = catchThrownError(() =>
+      service.set('variable', null, null, 'LOG_LEVEL', 'debug', {
+        agentHidden: true,
+        allowedHosts: ['api.example.com'],
+      }),
+    )
+
+    expect(error).toBeInstanceOf(SecretsServiceError)
+    expect(error instanceof SecretsServiceError ? error.statusCode : null).toBe(400)
+  })
+
+  it('reports hidden state from the winning scope', () => {
+    service.set('secret', null, null, 'SHARED', 'global', {
+      agentHidden: true,
+      allowedHosts: ['global.example.com'],
+    })
+    service.set('secret', 7, null, 'SHARED', 'repo')
+
+    expect(service.resolveValues(7, null).hidden).not.toHaveProperty('SHARED')
+    expect(service.resolveValues(8, null).hidden.SHARED).toEqual(['global.example.com'])
+
+    service.set('secret', 7, 'prod', 'SHARED', 'prod', {
+      agentHidden: true,
+      allowedHosts: ['prod.example.com'],
+    })
+
+    expect(service.resolveValues(7, 'prod').hidden.SHARED).toEqual(['prod.example.com'])
+    expect(service.resolveValues(7, null).hidden).not.toHaveProperty('SHARED')
+  })
+
+  it('withholds a hidden secret with malformed allowed hosts and logs only the name', () => {
+    const now = Date.now()
+    db.prepare(
+      'INSERT INTO secrets (kind, repo_id, environment, name, value, agent_hidden, allowed_hosts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('secret', null, '', 'BROKEN_HOSTS', encryptSecret('super-secret'), 1, 'not-json', now, now)
+
+    const resolved = service.resolveValues(1, null)
+    expect(resolved.secrets.BROKEN_HOSTS).toBe('super-secret')
+    expect(resolved.hidden.BROKEN_HOSTS).toEqual([])
+
+    const warnings = testLogEntries('warn')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.message).toContain('BROKEN_HOSTS')
+    expect(warnings[0]?.message).not.toContain('super-secret')
   })
 
   it('skips a secret that cannot be decrypted and logs only its name', () => {

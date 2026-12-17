@@ -15,9 +15,21 @@ const DIRECTORY_CACHE_TTL_MS = 60_000
 const DIRECTORY_CACHE_LIMIT = 500
 const REPO_FILE_RELATIVE_PATH = path.join('.ocm', 'project.json')
 
+export interface HiddenSecretBinding {
+  name: string
+  value: string
+  allowedHosts: string[]
+}
+
+export type HiddenSecretPolicy =
+  | { kind: 'withhold' }
+  | { kind: 'reveal' }
+  | { kind: 'placeholder'; placeholderFor: (name: string, binding: HiddenSecretBinding) => string }
+
 export interface ResolvedRepoEnv {
   env: Record<string, string>
   maskValues: string[]
+  hiddenSecrets: HiddenSecretBinding[]
 }
 
 interface DirectoryResolution {
@@ -33,7 +45,7 @@ interface RepoFileResolution {
 }
 
 function emptyResult(): ResolvedRepoEnv {
-  return { env: {}, maskValues: [] }
+  return { env: {}, maskValues: [], hiddenSecrets: [] }
 }
 
 function entrySignature(target: string): string {
@@ -62,7 +74,10 @@ export class RepoEnvService {
     private readonly secretsService: SecretsService,
   ) {}
 
-  async resolveForDirectory(cwd: string): Promise<ResolvedRepoEnv> {
+  async resolveForDirectory(
+    cwd: string,
+    policy: HiddenSecretPolicy = { kind: 'withhold' },
+  ): Promise<ResolvedRepoEnv> {
     try {
       this.syncCacheEpoch()
       const directory = await this.resolveDirectory(cwd)
@@ -82,6 +97,21 @@ export class RepoEnvService {
 
       const resolved = this.secretsService.resolveValues(directory.projectRepo.id, repoFile.file.environment ?? null)
       const maskValues = new Set<string>()
+      const hiddenSecrets = new Map<string, HiddenSecretBinding>()
+
+      const hiddenValue = (name: string, value: string, allowedHosts: string[]): string => {
+        const binding: HiddenSecretBinding = { name, value, allowedHosts }
+        if (!hiddenSecrets.has(name)) {
+          hiddenSecrets.set(name, binding)
+        }
+        if (policy.kind === 'reveal') {
+          return value
+        }
+        if (policy.kind === 'placeholder') {
+          return policy.placeholderFor(name, binding)
+        }
+        return ''
+      }
 
       const lookup = (reference: EnvExpressionReference): string | undefined => {
         const values = reference.context === 'secrets' ? resolved.secrets : resolved.vars
@@ -90,6 +120,10 @@ export class RepoEnvService {
           return undefined
         }
         if (reference.context === 'secrets') {
+          const allowedHosts = resolved.hidden[reference.name]
+          if (allowedHosts !== undefined) {
+            return hiddenValue(reference.name, found, allowedHosts)
+          }
           maskValues.add(found)
         }
         return found
@@ -103,6 +137,7 @@ export class RepoEnvService {
       return {
         env,
         maskValues: [...maskValues].filter((value) => value.length >= 4).sort((a, b) => b.length - a.length),
+        hiddenSecrets: [...hiddenSecrets.values()].sort((a, b) => a.name.localeCompare(b.name)),
       }
     } catch (error) {
       logger.warn(`Failed to resolve repository environment for ${cwd}`, error)

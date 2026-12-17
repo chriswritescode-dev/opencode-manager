@@ -80,7 +80,7 @@ describe('SecretsManager', () => {
     expect(await screen.findByText('Secret saved')).toBeInTheDocument()
     const put = result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')
     expect(put?.path).toBe('/api/repos/7/secrets/MY_KEY')
-    expect(put?.body).toEqual({ value: 's3cret' })
+    expect(put?.body).toEqual({ value: 's3cret', agentHidden: false })
   })
 
   it('saves a multi-line secret value through the textarea', async () => {
@@ -101,7 +101,10 @@ describe('SecretsManager', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
-      expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({ value: pem }),
+      expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({
+        value: pem,
+        agentHidden: false,
+      }),
     )
   })
 
@@ -119,6 +122,7 @@ describe('SecretsManager', () => {
       expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({
         value: 'value',
         environment: 'e2e',
+        agentHidden: false,
       }),
     )
   })
@@ -135,7 +139,10 @@ describe('SecretsManager', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
-      expect(result.fetchFake.lastRequest('PUT', '/api/secrets/:name')?.body).toEqual({ value: 'value' }),
+      expect(result.fetchFake.lastRequest('PUT', '/api/secrets/:name')?.body).toEqual({
+        value: 'value',
+        agentHidden: false,
+      }),
     )
   })
 
@@ -155,6 +162,7 @@ describe('SecretsManager', () => {
       expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({
         value: 'new-value',
         environment: 'e2e',
+        agentHidden: false,
       }),
     )
   })
@@ -223,5 +231,101 @@ describe('SecretsManager', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Name is reserved for Manager or the runtime')
+  })
+
+  it('saves a hidden secret with its allowed hosts', async () => {
+    const user = userEvent.setup()
+    const result = renderManager()
+
+    await user.click(await screen.findByRole('button', { name: /Add secret/i }))
+    await user.type(screen.getByLabelText('Secret name'), 'STRIPE_KEY')
+    await user.type(screen.getByLabelText('Secret value'), 'sk-live')
+    await user.click(screen.getByRole('checkbox', { name: 'Hide from agents' }))
+    await user.type(screen.getByLabelText('Allowed hosts'), 'api.example.com, *.example.com')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({
+        value: 'sk-live',
+        agentHidden: true,
+        allowedHosts: ['api.example.com', '*.example.com'],
+      }),
+    )
+  })
+
+  it('rejects a hidden secret without an allowed host', async () => {
+    const user = userEvent.setup()
+    const result = renderManager()
+
+    await user.click(await screen.findByRole('button', { name: /Add secret/i }))
+    await user.type(screen.getByLabelText('Secret name'), 'STRIPE_KEY')
+    await user.type(screen.getByLabelText('Secret value'), 'sk-live')
+    await user.click(screen.getByRole('checkbox', { name: 'Hide from agents' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/at least one allowed host/i)
+    expect(result.fetchFake.findRequests('PUT', '/api/repos/7/secrets/:name')).toHaveLength(0)
+  })
+
+  it('preloads and clears the hidden settings when editing', async () => {
+    const user = userEvent.setup()
+    const result = renderManager(repoScope, {
+      secrets: [
+        {
+          name: 'STRIPE_KEY',
+          environment: 'e2e',
+          updatedAt: Date.now(),
+          agentHidden: true,
+          allowedHosts: ['api.example.com', '*.example.com'],
+        },
+      ],
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Update STRIPE_KEY' }))
+    expect(screen.getByRole('checkbox', { name: 'Hide from agents' })).toBeChecked()
+    expect(screen.getByLabelText('Allowed hosts')).toHaveValue('api.example.com, *.example.com')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Hide from agents' }))
+    expect(screen.queryByLabelText('Allowed hosts')).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Secret value'), 'rotated')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(result.fetchFake.lastRequest('PUT', '/api/repos/7/secrets/:name')?.body).toEqual({
+        value: 'rotated',
+        environment: 'e2e',
+        agentHidden: false,
+      }),
+    )
+  })
+
+  it('shows hidden secrets with their allowed hosts', async () => {
+    renderManager(repoScope, {
+      secrets: [
+        {
+          name: 'STRIPE_KEY',
+          environment: 'e2e',
+          updatedAt: Date.now(),
+          agentHidden: true,
+          allowedHosts: ['api.stripe.com'],
+        },
+      ],
+    })
+
+    expect(await screen.findByText('STRIPE_KEY')).toBeInTheDocument()
+    expect(screen.getByText('Hidden from agents')).toBeInTheDocument()
+    expect(screen.getByText(/api\.stripe\.com/)).toBeInTheDocument()
+  })
+
+  it('hides the agent controls for variables', async () => {
+    const user = userEvent.setup()
+    renderManager()
+
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }))
+    await user.click(await screen.findByRole('button', { name: /Add variable/i }))
+
+    expect(screen.queryByText('Hide from agents')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Allowed hosts')).not.toBeInTheDocument()
   })
 })

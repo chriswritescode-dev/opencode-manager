@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { TerminalService, TerminalNotFoundError } from '../../src/services/terminal'
 import type { OpenCodeClient } from '../../src/services/opencode/client'
 import type { CredentialProvider } from '../../src/services/credential-provider'
+import type { HiddenSecretPolicy } from '../../src/services/repo-env'
 import { createStubOpenCodeClient, sessionInfo, type OpenCodeApiOverrides } from '../helpers/stub-opencode-client'
 import { createStubRepoEnvService } from '../helpers/stub-repo-env-service'
 import { FakePeer, FakeWebSocket } from '../helpers/fake-websocket'
@@ -239,10 +240,34 @@ describe('TerminalService', () => {
 
       await service.create('/repo', { kind: 'shell', name: 'Terminal', env: { FOO: 'bar', SHARED: 'input' } })
 
-      expect(repoEnvService.resolveForDirectory).toHaveBeenCalledWith('/repo')
+      expect(repoEnvService.resolveForDirectory).toHaveBeenCalledWith('/repo', { kind: 'reveal' })
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({ env: { GH_TOKEN: 'gh', REPO_VAR: 'repo', FOO: 'bar', SHARED: 'input' } }),
       )
+    })
+
+    it('passes a hidden secret value through to a local terminal', async () => {
+      let captured: PtyCreateInput | undefined
+      const create = vi.fn<PtyApi['create']>(async (input) => {
+        captured = input
+        return { location: { directory: '/repo' }, data: createPty({ id: 'pty-new', title: 'Terminal' }) }
+      })
+      const repoEnvService = {
+        resolveForDirectory: vi.fn(async (_cwd: string, policy: HiddenSecretPolicy = { kind: 'withhold' }) => ({
+          env: { HIDDEN: policy.kind === 'reveal' ? 'hidden-value' : '' },
+          maskValues: [],
+          hiddenSecrets: [{ name: 'HIDDEN', value: 'hidden-value', allowedHosts: ['api.example.com'] }],
+        })),
+      }
+      const service = new TerminalService(
+        { client: createClient({ create }), baseUrl: () => 'http://127.0.0.1:5551', includeLocalEnv: true },
+        createCredentialProvider(),
+        repoEnvService,
+      )
+
+      await service.create('/repo', { kind: 'shell', name: 'Terminal' })
+
+      expect(captured?.env).toEqual({ HIDDEN: 'hidden-value' })
     })
   })
 
