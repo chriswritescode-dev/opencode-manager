@@ -212,14 +212,17 @@ describe('useCommandHandler', () => {
     expect(handler.fetchFake.findRequests('POST', `${sessionPath}/command`)).toHaveLength(0)
   })
 
-  it('keeps a streaming session busy when a queued command fails', async () => {
+  it('keeps a busy session busy when a queued command fails', async () => {
     const handler = renderHandler({ failCommand: true })
     useSessionStatus.getState().setStatus('test-session-id', { type: 'busy' })
 
-    const cleared = await handler.executeCommand({ name: 'review' }, { text: '', delivery: 'queue' })
+    try {
+      const cleared = await handler.executeCommand({ name: 'review' }, { text: '', delivery: 'queue' })
 
-    expect(cleared).toBe(false)
-    expect(useSessionStatus.getState().getStatus('test-session-id')).toEqual({ type: 'busy' })
-    useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
+      expect(cleared).toBe(false)
+      expect(useSessionStatus.getState().getStatus('test-session-id')).toEqual({ type: 'busy' })
+    } finally {
+      useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
+    }
   })
 })
