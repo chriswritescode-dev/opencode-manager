@@ -152,6 +152,41 @@ describe('RemoteProject', () => {
     expect(request?.searchParams.get('project')).toBeNull()
   })
 
+  it('scopes to the route directory when opening a subdirectory inside a project', async () => {
+    const subSession = makeSession({
+      id: 'ses_sub',
+      projectID: project.id,
+      title: 'Subdirectory work',
+      location: { directory: '/home/me/app/packages/ui' },
+    })
+    const { fetchFake } = renderProject({
+      route: '/servers/srv_kitchen/projects?directory=%2Fhome%2Fme%2Fapp%2Fpackages%2Fui',
+      sessions: [remoteSession, subSession],
+    })
+
+    expect(await screen.findByText('Subdirectory work')).toBeInTheDocument()
+    expect(screen.queryByText('Remote work')).not.toBeInTheDocument()
+    const request = fetchFake.lastRequest('GET', '/api/opencode/servers/srv_kitchen/api/session')
+    expect(request?.searchParams.get('directory')).toBe('/home/me/app/packages/ui')
+    expect(request?.searchParams.get('project')).toBeNull()
+  })
+
+  it('scopes by project ID when opening a sandbox root of the project', async () => {
+    const sandboxProject: OpenCodeProject = {
+      ...project,
+      sandboxes: ['/home/me/app/sandboxes/feat'],
+    }
+    const { fetchFake } = renderProject({
+      route: '/servers/srv_kitchen/projects?directory=%2Fhome%2Fme%2Fapp%2Fsandboxes%2Ffeat',
+      projects: [sandboxProject],
+    })
+
+    expect(await screen.findByText('Remote work')).toBeInTheDocument()
+    const request = fetchFake.lastRequest('GET', '/api/opencode/servers/srv_kitchen/api/session')
+    expect(request?.searchParams.get('project')).toBe('prj_1')
+    expect(request?.searchParams.get('directory')).toBeNull()
+  })
+
   it('opens a session from the session list on the remote session route', async () => {
     const user = userEvent.setup()
     const { capturedPathname } = renderProject()

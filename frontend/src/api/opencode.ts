@@ -92,22 +92,23 @@ export function findRemoteProjectById(
   return projectID ? projects.find((project) => project.id === projectID) : undefined
 }
 
+function normalizeProjectPath(path: string): string {
+  const trimmed = path.replace(/\/+$/, '')
+  return trimmed || '/'
+}
+
 export function findRemoteProjectForDirectory(
   projects: readonly OpenCodeProject[],
   directory: string,
 ): OpenCodeProject | undefined {
-  const normalize = (path: string) => {
-    const trimmed = path.replace(/\/+$/, '')
-    return trimmed || '/'
-  }
-  const normalizedDirectory = normalize(directory)
+  const normalizedDirectory = normalizeProjectPath(directory)
   let owner: OpenCodeProject | undefined
   let ownerRootLength = -1
   for (const project of projects) {
     const roots = [project.canonical, ...project.sandboxes]
     for (const root of roots) {
       if (!root) continue
-      const normalizedRoot = normalize(root)
+      const normalizedRoot = normalizeProjectPath(root)
       const matches =
         normalizedDirectory === normalizedRoot ||
         (normalizedRoot === '/'
@@ -123,14 +124,23 @@ export function findRemoteProjectForDirectory(
   return owner
 }
 
+export function isRemoteProjectRoot(project: OpenCodeProject, directory: string): boolean {
+  const normalizedDirectory = normalizeProjectPath(directory)
+  const roots = [project.canonical, ...project.sandboxes]
+  return roots.some((root) => Boolean(root) && normalizeProjectPath(root) === normalizedDirectory)
+}
+
 export function findRemoteProjectForSession(
   projects: readonly OpenCodeProject[],
   session: Pick<SessionInfo, 'projectID' | 'location'>,
 ): OpenCodeProject | undefined {
-  if (session.projectID) {
+  if (session.projectID && session.projectID !== GLOBAL_OPENCODE_PROJECT_ID) {
     return findRemoteProjectById(projects, session.projectID)
   }
-  return findRemoteProjectForDirectory(projects, session.location.directory)
+  return (
+    findRemoteProjectById(projects, session.projectID) ??
+    findRemoteProjectForDirectory(projects, session.location.directory)
+  )
 }
 
 export type VcsInfo = Awaited<ReturnType<OpenCodeApi['vcs']['get']>>['data']

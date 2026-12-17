@@ -54,6 +54,7 @@ interface RenderOptions {
   projects?: FetchRoute['respond']
   sessions?: SessionInfo[]
   sessionNextCursor?: string
+  sessionResponder?: FetchRoute['respond']
 }
 
 function RemoteListHarness({ serverId, search = '' }: { serverId: string; search?: string }) {
@@ -77,6 +78,15 @@ function renderRemote(options: RenderOptions = {}) {
     path: '/api/opencode/servers/:serverId/api/project',
     respond: options.projects ?? (() => ({ json: [alpha, beta] })),
   }
+  const sessionResponderRoutes: FetchRoute[] = options.sessionResponder
+    ? [
+        {
+          method: 'GET',
+          path: '/api/opencode/servers/:serverId/api/session',
+          respond: options.sessionResponder,
+        },
+      ]
+    : []
   const result = renderWithProviders(
     <>
       <RemoteListHarness serverId="srv_kitchen" search={options.search} />
@@ -87,6 +97,7 @@ function renderRemote(options: RenderOptions = {}) {
       events: true,
       fetchRoutes: [
         projectsRoute,
+        ...sessionResponderRoutes,
         ...appRoutes({
           servers: options.servers ?? [kitchen],
           statuses: options.statuses ?? [connectedStatus(true)],
@@ -318,6 +329,47 @@ describe('RemoteProjectNavList', () => {
     expect(await screen.findByRole('button', { name: /Session wt1/ })).toBeInTheDocument()
     expect(screen.getByText('Alpha')).toBeInTheDocument()
     expect(screen.queryByText('Home')).not.toBeInTheDocument()
+  })
+
+  it('searches remote sessions with a higher limit and loads more pages', async () => {
+    const { fetchFake } = renderRemote({
+      search: 'needle',
+      projects: () => ({ json: [alpha, beta] }),
+      sessionResponder: (request) => {
+        if (request.searchParams.get('cursor') === 'page_2') {
+          return {
+            json: {
+              data: [createSession('needle-two', '/projects/beta', Date.now() - 1000, 'p2')],
+              cursor: {},
+            },
+          }
+        }
+        if (request.searchParams.get('search') !== 'needle') {
+          return { json: { data: [], cursor: {} } }
+        }
+        return {
+          json: {
+            data: [createSession('needle-one', '/projects/alpha', Date.now(), 'p1')],
+            cursor: { next: 'page_2' },
+          },
+        }
+      },
+    })
+
+    expect(await screen.findByRole('button', { name: /Session needle-one/ })).toBeInTheDocument()
+    const searchRequest = sessionRequests(fetchFake).find(
+      (request) => request.searchParams.get('search') === 'needle',
+    )
+    expect(searchRequest?.searchParams.get('limit')).toBe('50')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+
+    expect(await screen.findByRole('button', { name: /Session needle-two/ })).toBeInTheDocument()
+    expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(
+      sessionRequests(fetchFake).some((request) => request.searchParams.get('cursor') === 'page_2'),
+    ).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
   })
 
   it('lights the activity indicator on the owning project for a busy worktree session', async () => {

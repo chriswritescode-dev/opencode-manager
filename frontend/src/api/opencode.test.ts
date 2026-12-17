@@ -18,6 +18,7 @@ import {
   findRemoteProjectForDirectory,
   findRemoteProjectForSession,
   forkSession,
+  isRemoteProjectRoot,
   getSession,
   interruptSession,
   listCommands,
@@ -858,6 +859,48 @@ describe('project helpers', () => {
 
     expect(findRemoteProjectForDirectory(projects, '/home/user/sandboxes/work/src')?.id).toBe('p_work')
     expect(findRemoteProjectForDirectory(projects, '/home/user/other')?.id).toBe('p_home')
+  })
+
+  it('falls back to directory matching when a session has the global projectID and no global project exists', () => {
+    const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 })]
+
+    expect(findRemoteProjectForSession(projects, session('ses_global', '/work/alpha/src', 300, 'global'))?.id).toBe(
+      'p1',
+    )
+  })
+
+  it('uses the global project entry when one exists for a global projectID session', () => {
+    const projects = [
+      project('global', 'Global', '/work/global', { created: 1, updated: 2 }),
+      project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 }),
+    ]
+
+    expect(findRemoteProjectForSession(projects, session('ses_global', '/work/alpha', 300, 'global'))?.id).toBe(
+      'global',
+    )
+  })
+
+  it('returns undefined for an unknown non-global projectID without falling back to directory matching', () => {
+    const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 })]
+
+    expect(
+      findRemoteProjectForSession(projects, session('ses_unknown', '/work/alpha', 300, 'p_unknown')),
+    ).toBeUndefined()
+  })
+
+  it('recognizes canonical, trailing-slash, and sandbox roots as project roots', () => {
+    const entry = project(
+      'p1',
+      'Alpha',
+      '/work/alpha',
+      { created: 1, updated: 2 },
+      ['/home/user/sandboxes/alpha'],
+    )
+
+    expect(isRemoteProjectRoot(entry, '/work/alpha')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/work/alpha/')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/home/user/sandboxes/alpha')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/work/alpha/packages/ui')).toBe(false)
   })
 
   it('credits worktree sessions to their projectID project instead of the home project', () => {

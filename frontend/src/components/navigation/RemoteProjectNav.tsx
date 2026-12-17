@@ -32,6 +32,8 @@ import {
   type SidebarSessionItem,
 } from '@/components/navigation/sidebar-session-tree'
 
+const REMOTE_SEARCH_LIMIT = 50
+
 function buildRemoteItem(session: Session, serverId: string, projectLabel: string): SidebarSessionItem {
   return {
     key: getSessionKey(session),
@@ -270,9 +272,14 @@ function RemoteProjectSearchResults({
     filteredSessions,
     isLoading,
     isError,
+    hasNextPage,
+    canFetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
   } = useSessionSearch([], {
     allDirectories: true,
-    limit: SIDEBAR_SESSIONS_PER_REPO,
+    limit: REMOTE_SEARCH_LIMIT,
     serverId,
     initialQuery: search,
   })
@@ -315,7 +322,7 @@ function RemoteProjectSearchResults({
 
   if (isLoading) return <SessionNavStatus>Loading sessions...</SessionNavStatus>
   if (isError) return <SessionNavStatus>Failed to load sessions</SessionNavStatus>
-  if (visibleProjects.length === 0) return <SessionNavStatus>No sessions found</SessionNavStatus>
+  if (visibleProjects.length === 0 && !hasNextPage) return <SessionNavStatus>No sessions found</SessionNavStatus>
 
   return (
     <>
@@ -350,6 +357,15 @@ function RemoteProjectSearchResults({
           </RemoteProjectGroup>
         )
       })}
+      {hasNextPage && (
+        <SessionNavLink
+          onClick={() => {
+            if (!isFetchingNextPage && (canFetchNextPage || isFetchNextPageError)) void fetchNextPage()
+          }}
+        >
+          {isFetchingNextPage ? 'Loading more...' : isFetchNextPageError ? 'Retry loading more' : 'Load more'}
+        </SessionNavLink>
+      )}
     </>
   )
 }

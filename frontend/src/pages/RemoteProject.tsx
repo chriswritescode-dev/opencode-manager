@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FolderGit2, GitBranch, Loader2, Plus, Server } from 'lucide-react'
-import { findRemoteProjectForDirectory, remoteProjectName } from '@/api/opencode'
+import { findRemoteProjectForDirectory, isRemoteProjectRoot, remoteProjectName } from '@/api/opencode'
 import { useCreateSession } from '@/hooks/useOpenCode'
 import { useRemoteProjects } from '@/hooks/useRemoteProjects'
 import { useVcsInfo } from '@/hooks/useVcsInfo'
@@ -58,6 +58,9 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
   useSSE(directory)
 
   const project = directory ? findRemoteProjectForDirectory(projects, directory) : undefined
+  const projectScope = project && directory && isRemoteProjectRoot(project, directory)
+    ? { id: project.id }
+    : undefined
   const branch = vcsQuery.data?.branch.current ?? vcsQuery.data?.branch.default
   const title = project
     ? remoteProjectName(project)
@@ -164,7 +167,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
               key={directory}
               directory={directory}
               createDirectory={directory}
-              project={project ? { id: project.id } : undefined}
+              project={projectScope}
               onSelectSession={(sessionId) => navigate(getServerSessionPath(serverId, sessionId))}
             />
           ) : null}

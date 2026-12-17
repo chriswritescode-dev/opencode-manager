@@ -1059,8 +1059,16 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           break
         }
         case 'session.moved': {
+          const previousProjectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
           useSessionStatus.getState().setSessionProject(event.data.sessionID, event.data.projectID)
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, event.data.projectID)
+          if (previousProjectID !== undefined) {
+            if (previousProjectID !== event.data.projectID) {
+              invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, previousProjectID)
+            }
+            invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, event.data.projectID)
+          } else {
+            invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          }
           break
         }
         case 'session.forked':
