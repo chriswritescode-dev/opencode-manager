@@ -65,7 +65,7 @@ export function useCommandHandler({
       return true
     } catch (error) {
       showToast.error(`Command failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
-      if (useSessionStatus.getState().getStatus(effectiveSessionID).type === 'idle') {
+      if (submission.delivery === undefined || useSessionStatus.getState().getStatus(effectiveSessionID).type === 'idle') {
         setSessionStatus(effectiveSessionID, { type: 'idle' })
       }
       return false

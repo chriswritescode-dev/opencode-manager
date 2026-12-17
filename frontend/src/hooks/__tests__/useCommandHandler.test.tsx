@@ -225,4 +225,18 @@ describe('useCommandHandler', () => {
       useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
     }
   })
+
+  it('resets a busy session to idle when a direct command fails', async () => {
+    const handler = renderHandler({ failCommand: true })
+    useSessionStatus.getState().setStatus('test-session-id', { type: 'busy' })
+
+    try {
+      const cleared = await handler.executeCommand({ name: 'review' }, { text: '' })
+
+      expect(cleared).toBe(false)
+      expect(useSessionStatus.getState().getStatus('test-session-id')).toEqual({ type: 'idle' })
+    } finally {
+      useSessionStatus.getState().setStatus('test-session-id', { type: 'idle' })
+    }
+  })
 })
