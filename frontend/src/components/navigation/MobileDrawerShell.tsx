@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -7,7 +6,7 @@ import {
   type ReactNode,
   type TransitionEvent as ReactTransitionEvent,
 } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { useMobile } from '@/hooks/useMobile'
 import { useMobileDrawer } from '@/hooks/useMobileDrawer'
@@ -70,7 +69,6 @@ interface MobileDrawerShellBodyProps {
 
 function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const navigate = useNavigate()
-  const location = useLocation()
   const swipeNav = useSwipeNavigation()
   const { isDrawerOpen, openDrawer, close } = useMobileDrawer()
   const shellRef = useRef<HTMLDivElement>(null)
@@ -80,22 +78,12 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const suppressScrimClickRef = useRef(false)
   const [gesture, setGesture] = useState(initialDrawerGesture)
   const [isAnimatingClose, setIsAnimatingClose] = useState(false)
-  const [pending, setPending] = useState<{ open: boolean; fromKey: string } | null>(null)
 
-  const effectiveOpen = pending !== null && location.key === pending.fromKey && isDrawerOpen !== pending.open
-    ? pending.open
-    : isDrawerOpen
-
-  const [previousOpen, setPreviousOpen] = useState(effectiveOpen)
-  if (previousOpen !== effectiveOpen) {
-    setPreviousOpen(effectiveOpen)
-    setIsAnimatingClose(previousOpen && !effectiveOpen)
+  const [previousOpen, setPreviousOpen] = useState(isDrawerOpen)
+  if (previousOpen !== isDrawerOpen) {
+    setPreviousOpen(isDrawerOpen)
+    setIsAnimatingClose(previousOpen && !isDrawerOpen)
   }
-
-  useEffect(() => {
-    if (pending === null) return
-    if (isDrawerOpen === pending.open || location.key !== pending.fromKey) setPending(null)
-  }, [isDrawerOpen, location.key, pending])
 
   useEffect(() => {
     if (!isAnimatingClose) return undefined
@@ -111,22 +99,16 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     return next
   }
 
-  const requestClose = useCallback(() => {
-    setPending({ open: false, fromKey: location.key })
-    setIsAnimatingClose(true)
-    close()
-  }, [close, location.key])
-
   useEffect(() => {
-    if (!effectiveOpen) return undefined
+    if (!isDrawerOpen) return undefined
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
-      requestClose()
+      close()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [effectiveOpen, requestClose])
+  }, [isDrawerOpen, close])
 
   useEffect(() => {
     const shell = shellRef.current
@@ -137,7 +119,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
       if (!touch || touch.clientX > LEFT_EDGE_GUARD_PX) return
       const target = resolveTargetElement(event.target)
       if (!target) return
-      if (!effectiveOpen && hasOpenOverlay()) return
+      if (!isDrawerOpen && hasOpenOverlay()) return
       if (swipeNav?.isSuspended()) return
       if (isInsideIgnoredRegion(target)) return
       if (isInteractiveTarget(target)) return
@@ -147,7 +129,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     }
     shell.addEventListener('touchstart', handleTouchStart, { passive: false })
     return () => shell.removeEventListener('touchstart', handleTouchStart)
-  }, [effectiveOpen, swipeNav])
+  }, [isDrawerOpen, swipeNav])
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     suppressScrimClickRef.current = false
@@ -156,7 +138,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     if (event.button !== 0) return
     const target = event.target
     if (!(target instanceof Element)) return
-    if (!effectiveOpen && hasOpenOverlay()) return
+    if (!isDrawerOpen && hasOpenOverlay()) return
     if (swipeNav?.isSuspended()) return
     if (isInsideIgnoredRegion(target)) return
     if (hasScrolledHorizontalAncestor(target, cardRef.current)) return
@@ -167,7 +149,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
       x: event.clientX,
       y: event.clientY,
       t: event.timeStamp,
-      open: effectiveOpen,
+      open: isDrawerOpen,
       width: getDrawerWidth(),
     })
   }
@@ -196,12 +178,11 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
         if (previous.axis === 'horizontal' && previous.offset > 0) setIsAnimatingClose(true)
         navigate(backTarget)
       } else {
-        setPending({ open: true, fromKey: location.key })
         openDrawer()
       }
     } else if (next.intent === 'close') {
-      requestClose()
-    } else if (previous.axis === 'horizontal' && previous.offset > 0 && !effectiveOpen) {
+      close()
+    } else if (previous.axis === 'horizontal' && previous.offset > 0 && !isDrawerOpen) {
       setIsAnimatingClose(true)
     }
   }
@@ -211,7 +192,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     send({ type: 'cancel' })
     draggingRef.current = false
     event.currentTarget.releasePointerCapture?.(event.pointerId)
-    if (previous.axis === 'horizontal' && previous.offset > 0 && !effectiveOpen) setIsAnimatingClose(true)
+    if (previous.axis === 'horizontal' && previous.offset > 0 && !isDrawerOpen) setIsAnimatingClose(true)
   }
 
   const handleScrimClick = () => {
@@ -219,18 +200,18 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
       suppressScrimClickRef.current = false
       return
     }
-    requestClose()
+    close()
   }
 
   const isDragging = gesture.phase === 'tracking' && gesture.axis === 'horizontal'
   const width = isDragging ? gesture.width : getDrawerWidth()
-  const offset = isDragging ? gesture.offset : effectiveOpen ? width : 0
+  const offset = isDragging ? gesture.offset : isDrawerOpen ? width : 0
   const progress = width > 0 ? Math.min(offset / width, 1) : 0
-  const keepTransform = effectiveOpen || isDragging || offset > 0 || isAnimatingClose
+  const keepTransform = isDrawerOpen || isDragging || offset > 0 || isAnimatingClose
 
   const handleCardTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.propertyName !== 'transform') return
-    if (!effectiveOpen && !isDragging) setIsAnimatingClose(false)
+    if (!isDrawerOpen && !isDragging) setIsAnimatingClose(false)
   }
 
   return (
@@ -242,15 +223,15 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
     >
-      <MobileSessionDrawer isOpen={effectiveOpen} progress={progress} onClose={requestClose} isDragging={isDragging} />
+      <MobileSessionDrawer isOpen={isDrawerOpen} progress={progress} onClose={close} isDragging={isDragging} />
       <div
         ref={cardRef}
         data-drawer-card=""
-        inert={effectiveOpen}
+        inert={isDrawerOpen}
         onTransitionEnd={handleCardTransitionEnd}
         className={cn(
           'relative z-10 flex h-full w-full min-w-0 flex-col touch-pan-y bg-background',
-          (offset > 0 || effectiveOpen || isAnimatingClose) && 'overflow-hidden rounded-2xl',
+          (offset > 0 || isDrawerOpen || isAnimatingClose) && 'overflow-hidden rounded-2xl',
         )}
         style={keepTransform
           ? {
@@ -267,7 +248,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
         onClick={handleScrimClick}
         className={cn(
           'absolute inset-0 z-30 touch-pan-y rounded-2xl bg-black/40',
-          !effectiveOpen && 'pointer-events-none',
+          !isDrawerOpen && 'pointer-events-none',
         )}
         style={keepTransform
           ? {

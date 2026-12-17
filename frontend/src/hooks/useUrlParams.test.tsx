@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation, useNavigate } from 'react-router-dom'
 import { describe, it, expect } from 'vitest'
 import { useUrlParams } from './useUrlParams'
 import { renderHookWithRouterAndLocation } from '@/test/test-utils'
+import { installNavigationRequest } from '@/test/browserFakes'
 
 describe('useUrlParams', () => {
   it('returns initial search string and searchParams from location', () => {
@@ -277,5 +278,213 @@ describe('useUrlParams', () => {
     })
   })
 
+  describe('pending async navigations', () => {
+    it('stays on the current route when closing a pushed param before the push loader resolves', async () => {
+      installNavigationRequest()
+      const loader = createDeferredLoader()
 
+      function Harness() {
+        const { search, updateParams, closePushedParams } = useUrlParams()
+        const location = useLocation()
+
+        return (
+          <div>
+            <span data-testid="search">{search}</span>
+            <span data-testid="location-search">{location.search}</span>
+            <span data-testid="pathname">{location.pathname}</span>
+            <button onClick={() => updateParams((p) => p.set('sheet', 'open'), 'push')}>push</button>
+            <button onClick={() => closePushedParams((p) => p.delete('sheet'))}>close</button>
+          </div>
+        )
+      }
+
+      const router = createMemoryRouter(
+        [
+          {
+            path: '*',
+            element: <Harness />,
+            loader: loader.loader,
+            hydrateFallbackElement: <div>Loading</div>,
+          },
+        ],
+        { initialEntries: ['/repos/2', '/'], initialIndex: 1 },
+      )
+
+      render(<RouterProvider router={router} />)
+      await screen.findByTestId('search')
+      expect(screen.getByTestId('pathname').textContent).toBe('/')
+      expect(screen.getByTestId('location-search').textContent).toBe('')
+
+      loader.defer = true
+      act(() => { screen.getByText('push').click() })
+      expect(screen.getByTestId('search').textContent).toBe('?sheet=open')
+      expect(screen.getByTestId('location-search').textContent).toBe('')
+
+      act(() => { screen.getByText('close').click() })
+      expect(screen.getByTestId('search').textContent).toBe('')
+
+      await act(async () => {
+        await loader.release()
+      })
+      await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+      expect(router.state.location.pathname).toBe('/')
+      expect(router.state.location.search).toBe('')
+      expect(screen.getByTestId('pathname').textContent).toBe('/')
+      expect(screen.getByTestId('search').textContent).toBe('')
+    })
+
+    it('shares optimistic updates across sibling hooks and settles on the re-pushed param', async () => {
+      installNavigationRequest()
+      const loader = createDeferredLoader()
+
+      function Harness() {
+        const first = useUrlParams()
+        const second = useUrlParams()
+        const location = useLocation()
+
+        return (
+          <div>
+            <span data-testid="first-search">{first.search}</span>
+            <span data-testid="second-search">{second.search}</span>
+            <span data-testid="location-search">{location.search}</span>
+            <span data-testid="pathname">{location.pathname}</span>
+            <button onClick={() => first.updateParams((p) => p.set('sheet', 'open'), 'push')}>open</button>
+            <button onClick={() => first.closePushedParams((p) => p.delete('sheet'))}>close-first</button>
+            <button onClick={() => second.updateParams((p) => p.set('panel', '1'), 'push')}>reopen</button>
+            <button onClick={() => second.closePushedParams((p) => p.delete('panel'))}>close-second</button>
+          </div>
+        )
+      }
+
+      const router = createMemoryRouter(
+        [
+          {
+            path: '*',
+            element: <Harness />,
+            loader: loader.loader,
+            hydrateFallbackElement: <div>Loading</div>,
+          },
+        ],
+        { initialEntries: ['/repos/2', '/'], initialIndex: 1 },
+      )
+
+      render(<RouterProvider router={router} />)
+      await screen.findByTestId('first-search')
+
+      act(() => { screen.getByText('open').click() })
+      await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe('?sheet=open'))
+      expect(screen.getByTestId('first-search').textContent).toBe('?sheet=open')
+      expect(screen.getByTestId('second-search').textContent).toBe('?sheet=open')
+
+      loader.defer = true
+      act(() => { screen.getByText('close-first').click() })
+      expect(screen.getByTestId('first-search').textContent).toBe('')
+      expect(screen.getByTestId('second-search').textContent).toBe('')
+      expect(screen.getByTestId('location-search').textContent).toBe('?sheet=open')
+
+      act(() => { screen.getByText('reopen').click() })
+      expect(screen.getByTestId('first-search').textContent).toBe('?panel=1')
+      expect(screen.getByTestId('second-search').textContent).toBe('?panel=1')
+      expect(screen.getByTestId('location-search').textContent).toBe('?sheet=open')
+
+      await act(async () => {
+        await loader.release()
+      })
+      await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+      expect(router.state.location.pathname).toBe('/')
+      expect(router.state.location.search).toBe('?panel=1')
+      expect(screen.getByTestId('first-search').textContent).toBe('?panel=1')
+      expect(screen.getByTestId('second-search').textContent).toBe('?panel=1')
+    })
+
+    it('stays on the current route when closing a re-push before its loader resolves', async () => {
+      installNavigationRequest()
+      const loader = createDeferredLoader()
+
+      function Harness() {
+        const first = useUrlParams()
+        const second = useUrlParams()
+        const location = useLocation()
+
+        return (
+          <div>
+            <span data-testid="first-search">{first.search}</span>
+            <span data-testid="second-search">{second.search}</span>
+            <span data-testid="location-search">{location.search}</span>
+            <span data-testid="pathname">{location.pathname}</span>
+            <button onClick={() => first.updateParams((p) => p.set('sheet', 'open'), 'push')}>open</button>
+            <button onClick={() => first.closePushedParams((p) => p.delete('sheet'))}>close-first</button>
+            <button onClick={() => second.updateParams((p) => p.set('panel', '1'), 'push')}>reopen</button>
+            <button onClick={() => second.closePushedParams((p) => p.delete('panel'))}>close-second</button>
+          </div>
+        )
+      }
+
+      const router = createMemoryRouter(
+        [
+          {
+            path: '*',
+            element: <Harness />,
+            loader: loader.loader,
+            hydrateFallbackElement: <div>Loading</div>,
+          },
+        ],
+        { initialEntries: ['/repos/2', '/'], initialIndex: 1 },
+      )
+
+      render(<RouterProvider router={router} />)
+      await screen.findByTestId('first-search')
+
+      act(() => { screen.getByText('open').click() })
+      await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe('?sheet=open'))
+
+      loader.defer = true
+      act(() => { screen.getByText('close-first').click() })
+      act(() => { screen.getByText('reopen').click() })
+      expect(screen.getByTestId('first-search').textContent).toBe('?panel=1')
+      expect(screen.getByTestId('second-search').textContent).toBe('?panel=1')
+
+      act(() => { screen.getByText('close-second').click() })
+      expect(screen.getByTestId('first-search').textContent).toBe('')
+      expect(screen.getByTestId('second-search').textContent).toBe('')
+      expect(screen.getByTestId('location-search').textContent).toBe('?sheet=open')
+
+      await act(async () => {
+        await loader.release()
+      })
+      await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+      expect(router.state.location.pathname).toBe('/')
+      expect(router.state.location.search).toBe('')
+      expect(screen.getByTestId('pathname').textContent).toBe('/')
+      expect(screen.getByTestId('first-search').textContent).toBe('')
+      expect(screen.getByTestId('second-search').textContent).toBe('')
+    })
+  })
 })
+
+interface DeferredLoader {
+  defer: boolean
+  loader: () => Promise<null>
+  release: () => Promise<void>
+}
+
+function createDeferredLoader(): DeferredLoader {
+  const waiters: Array<() => void> = []
+  const control: DeferredLoader = {
+    defer: false,
+    loader: async () => {
+      if (control.defer) {
+        await new Promise<void>((resolve) => {
+          waiters.push(resolve)
+        })
+      }
+      return null
+    },
+    release: async () => {
+      control.defer = false
+      waiters.splice(0).forEach((resolve) => resolve())
+      await Promise.resolve()
+    },
+  }
+  return control
+}

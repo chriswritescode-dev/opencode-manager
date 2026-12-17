@@ -15,6 +15,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext'
 import { openCodeEventStream, TestEventStreamTransport } from '@/lib/opencode-event-stream'
 import { SwipeNavigationProvider } from '@/contexts/SwipeNavigationContext'
 import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
+import { DrawerTriggerButton } from './DrawerTriggerButton'
 import { MobileDrawerShell } from './MobileDrawerShell'
 
 const repo = makeRepo({ id: 1, name: 'Demo', fullPath: '/repos/demo', localPath: 'repos/demo' })
@@ -93,7 +94,19 @@ function createDeferredLoader(): DeferredLoader {
   return control
 }
 
-function renderAsyncShell(route = '/') {
+interface RenderAsyncShellOptions {
+  route?: string
+  initialEntries?: string[]
+  initialIndex?: number
+  children?: ReactNode
+}
+
+function renderAsyncShell({
+  route = '/',
+  initialEntries,
+  initialIndex,
+  children,
+}: RenderAsyncShellOptions = {}) {
   installWindowSize(375)
   installPointerCapture()
   installNavigationRequest()
@@ -111,14 +124,14 @@ function renderAsyncShell(route = '/') {
   const router = createMemoryRouter(
     [
       {
-        path: '/',
+        path: '*',
         element: (
           <AuthProvider>
             <EventProvider>
               <ThemeProvider>
                 <LocationCatcher capturedSearch={capturedSearch} capturedPathname={capturedPathname} />
                 <MobileDrawerShell>
-                  <div data-testid="app-content">content</div>
+                  {children ?? <div data-testid="app-content">content</div>}
                 </MobileDrawerShell>
               </ThemeProvider>
             </EventProvider>
@@ -128,14 +141,16 @@ function renderAsyncShell(route = '/') {
         hydrateFallbackElement: <div>Loading</div>,
       },
     ],
-    { initialEntries: [route] },
+    initialIndex === undefined
+      ? { initialEntries: initialEntries ?? [route] }
+      : { initialEntries: initialEntries ?? [route], initialIndex },
   )
   const result = render(
     <QueryClientProvider client={createTestQueryClient()}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return { ...result, loader, capturedSearch, capturedPathname }
+  return { ...result, router, loader, capturedSearch, capturedPathname }
 }
 
 function dragRight(target: Element, fromX = 100, toX = 300) {
@@ -325,6 +340,75 @@ describe('MobileDrawerShell', () => {
 
       expect(event.defaultPrevented).toBe(false)
     })
+  })
+
+  it('closes an optimistic swipe-open without popping history while the open loader is pending', async () => {
+    const { router, loader, capturedSearch, capturedPathname } = renderAsyncShell({
+      initialEntries: ['/repos/2', '/'],
+      initialIndex: 1,
+    })
+    const content = await screen.findByTestId('app-content')
+    loader.defer = true
+
+    dragRight(content)
+    expect(screen.getByRole('dialog', { name: 'Sessions' })).toBeInTheDocument()
+    const scrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
+    if (!scrim) throw new Error('scrim not rendered')
+    fireEvent.pointerDown(scrim, { clientX: 340, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerUp(scrim, { clientX: 340, clientY: 200, pointerId: 1 })
+    fireEvent.click(scrim)
+
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!card) throw new Error('card not rendered')
+    expect(card.style.transform).toBe('translateX(0px)')
+    expect(card.style.transition).toBe('transform 200ms ease-out')
+    expect(card).toHaveClass('rounded-2xl')
+    expect(scrim).toHaveClass('pointer-events-none')
+    expect(screen.queryByRole('dialog', { name: 'Sessions' })).toBeNull()
+
+    await act(async () => {
+      await loader.release()
+    })
+    await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toBe('')
+    expect(capturedPathname.current).toBe('/')
+    expect(capturedSearch.current).toBe('')
+  })
+
+  it('reopens the drawer from the trigger while a close loader is pending', async () => {
+    const { router, loader, capturedSearch, capturedPathname } = renderAsyncShell({
+      children: <DrawerTriggerButton />,
+    })
+    const trigger = await screen.findByRole('button', { name: 'Open sessions' })
+    fireEvent.click(trigger)
+    await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=drawer'))
+    await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+
+    loader.defer = true
+    fireEvent.click(screen.getByRole('button', { name: 'Close sessions' }))
+
+    const closedCard = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!closedCard) throw new Error('card not rendered')
+    expect(closedCard.style.transform).toBe('translateX(0px)')
+    expect(screen.queryByRole('dialog', { name: 'Sessions' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
+
+    const reopenedCard = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!reopenedCard) throw new Error('card not rendered')
+    expect(screen.getByRole('dialog', { name: 'Sessions' })).toBeInTheDocument()
+    expect(reopenedCard.style.transform).toBe('translateX(292.5px)')
+
+    await act(async () => {
+      await loader.release()
+    })
+    await waitFor(() => expect(router.state.navigation.state).toBe('idle'))
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toBe('?mobileTab=drawer')
+    expect(capturedPathname.current).toBe('/')
+    expect(capturedSearch.current).toBe('?mobileTab=drawer')
+    expect(screen.getByRole('dialog', { name: 'Sessions' })).toBeInTheDocument()
   })
 
   it('keeps the swipe-open transform while an async route loader is pending', async () => {
