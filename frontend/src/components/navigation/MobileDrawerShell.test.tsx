@@ -1,11 +1,18 @@
 import { useEffect, type ReactNode } from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createTouchEvent, installPointerCapture, installWindowSize } from '@/test/browserFakes'
-import { renderWithProviders } from '@/test/render'
+import { createTouchEvent, installNavigationRequest, installPointerCapture, installWindowSize } from '@/test/browserFakes'
+import { createTestQueryClient, renderWithProviders } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
 import { appRoutes } from '@/test/fixtures/appRoutes'
-import { makeRepo } from '@/test/fixtures/api'
+import { makeAuthConfig, makeAuthSession, makeRepo, makeSettingsResponse } from '@/test/fixtures/api'
+import { createFetchFake } from '@/test/fetchFake'
+import { AuthProvider } from '@/contexts/AuthContext'
+import { EventProvider } from '@/contexts/EventContext'
+import { ThemeProvider } from '@/contexts/ThemeContext'
+import { openCodeEventStream, TestEventStreamTransport } from '@/lib/opencode-event-stream'
 import { SwipeNavigationProvider } from '@/contexts/SwipeNavigationContext'
 import { useSwipeNavigation } from '@/contexts/swipe-navigation-context'
 import { MobileDrawerShell } from './MobileDrawerShell'
@@ -57,6 +64,78 @@ function renderShell({ route = '/', width = 375, children, backTarget }: RenderS
   )
 
   return { ...result, capturedSearch, capturedPathname }
+}
+
+interface DeferredLoader {
+  defer: boolean
+  loader: () => Promise<null>
+  release: () => Promise<void>
+}
+
+function createDeferredLoader(): DeferredLoader {
+  const waiters: Array<() => void> = []
+  const control: DeferredLoader = {
+    defer: false,
+    loader: async () => {
+      if (control.defer) {
+        await new Promise<void>((resolve) => {
+          waiters.push(resolve)
+        })
+      }
+      return null
+    },
+    release: async () => {
+      control.defer = false
+      waiters.splice(0).forEach((resolve) => resolve())
+      await Promise.resolve()
+    },
+  }
+  return control
+}
+
+function renderAsyncShell(route = '/') {
+  installWindowSize(375)
+  installPointerCapture()
+  installNavigationRequest()
+  const loader = createDeferredLoader()
+  const capturedSearch = { current: '' }
+  const capturedPathname = { current: '' }
+  const fetchFake = createFetchFake([
+    { method: 'GET', path: '/api/auth/get-session', respond: () => ({ json: makeAuthSession() }) },
+    { method: 'GET', path: '/api/auth-info/config', respond: () => ({ json: makeAuthConfig() }) },
+    { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse() }) },
+    ...appRoutes({ repos: [repo], sessions: [] }),
+  ])
+  fetchFake.install()
+  openCodeEventStream.setTransport(new TestEventStreamTransport())
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        element: (
+          <AuthProvider>
+            <EventProvider>
+              <ThemeProvider>
+                <LocationCatcher capturedSearch={capturedSearch} capturedPathname={capturedPathname} />
+                <MobileDrawerShell>
+                  <div data-testid="app-content">content</div>
+                </MobileDrawerShell>
+              </ThemeProvider>
+            </EventProvider>
+          </AuthProvider>
+        ),
+        loader: loader.loader,
+        hydrateFallbackElement: <div>Loading</div>,
+      },
+    ],
+    { initialEntries: [route] },
+  )
+  const result = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return { ...result, loader, capturedSearch, capturedPathname }
 }
 
 function dragRight(target: Element, fromX = 100, toX = 300) {
@@ -246,5 +325,109 @@ describe('MobileDrawerShell', () => {
 
       expect(event.defaultPrevented).toBe(false)
     })
+  })
+
+  it('keeps the swipe-open transform while an async route loader is pending', async () => {
+    const { loader, capturedSearch } = renderAsyncShell()
+    const content = await screen.findByTestId('app-content')
+    loader.defer = true
+
+    dragRight(content)
+
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    const scrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
+    const drawer = screen.getByRole('dialog', { name: 'Sessions' })
+    if (!card || !scrim) throw new Error('drawer not rendered')
+    expect(card.style.transform).toBe('translateX(292.5px)')
+    expect(card.style.transition).toBe('transform 200ms ease-out')
+    expect(scrim.style.transform).toBe('translateX(292.5px)')
+    expect(scrim.style.opacity).toBe('1')
+    expect(drawer.style.transition).toBe('transform 200ms ease-out, opacity 200ms ease-out')
+
+    await act(async () => {
+      await loader.release()
+    })
+    await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=drawer'))
+    const settledCard = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!settledCard) throw new Error('card not rendered')
+    expect(settledCard.style.transform).toBe('translateX(292.5px)')
+  })
+
+  it('keeps the close animation state while an async route loader is pending', async () => {
+    const { loader, capturedSearch } = renderAsyncShell()
+    const content = await screen.findByTestId('app-content')
+    dragRight(content)
+    await waitFor(() => expect(capturedSearch.current).toContain('mobileTab=drawer'))
+
+    loader.defer = true
+    const scrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
+    if (!scrim) throw new Error('scrim not rendered')
+    fireEvent.pointerDown(scrim, { clientX: 340, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(scrim, { clientX: 200, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(scrim, { clientX: 200, clientY: 200, pointerId: 1 })
+
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    const pendingScrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
+    if (!card || !pendingScrim) throw new Error('drawer not rendered')
+    expect(card.style.transform).toBe('translateX(0px)')
+    expect(card.style.transition).toBe('transform 200ms ease-out')
+    expect(card).toHaveClass('rounded-2xl')
+    expect(pendingScrim.style.transform).toBe('translateX(0px)')
+    expect(pendingScrim.style.opacity).toBe('0')
+    expect(pendingScrim).toHaveClass('pointer-events-none')
+
+    await act(async () => {
+      await loader.release()
+    })
+    await waitFor(() => expect(capturedSearch.current).not.toContain('mobileTab=drawer'))
+    const settledCard = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!settledCard) throw new Error('card not rendered')
+    fireEvent.transitionEnd(settledCard, { propertyName: 'transform' })
+    expect(settledCard.style.transform).toBe('')
+    expect(settledCard).not.toHaveClass('rounded-2xl')
+  })
+
+  it('snaps a short right drag back to closed with a transition', async () => {
+    renderShell()
+    const content = screen.getByTestId('app-content')
+    fireEvent.pointerDown(content, { clientX: 100, clientY: 200, pointerId: 1, button: 0 })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    fireEvent.pointerMove(content, { clientX: 112, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(content, { clientX: 112, clientY: 200, pointerId: 1 })
+
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!card) throw new Error('card not rendered')
+    expect(card.style.transform).toBe('translateX(0px)')
+    expect(card.style.transition).toBe('transform 200ms ease-out')
+
+    fireEvent.transitionEnd(card, { propertyName: 'transform' })
+    expect(card.style.transform).toBe('')
+  })
+
+  it('does not apply transform on a simple tap', () => {
+    renderShell()
+    const content = screen.getByTestId('app-content')
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!card) throw new Error('card not rendered')
+
+    fireEvent.pointerDown(content, { clientX: 100, clientY: 200, pointerId: 1, button: 0 })
+    expect(card.style.transform).toBe('')
+    fireEvent.pointerUp(content, { clientX: 100, clientY: 200, pointerId: 1 })
+    expect(card.style.transform).toBe('')
+  })
+
+  it('disables transitions and tracks scrim opacity during a horizontal drag', () => {
+    renderShell({ route: '/?mobileTab=drawer' })
+    const scrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    const dialog = screen.getByRole('dialog', { name: 'Sessions' })
+    if (!scrim || !card) throw new Error('drawer not rendered')
+    fireEvent.pointerDown(scrim, { clientX: 340, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(scrim, { clientX: 200, clientY: 200, pointerId: 1 })
+
+    expect(card.style.transition).toBe('')
+    expect(scrim.style.transition).toBe('')
+    expect(dialog.style.transition).toBe('')
+    expect(Number(scrim.style.opacity)).toBeCloseTo(152.5 / 292.5, 5)
   })
 })
