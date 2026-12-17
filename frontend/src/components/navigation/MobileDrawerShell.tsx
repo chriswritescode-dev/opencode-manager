@@ -250,7 +250,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
         onTransitionEnd={handleCardTransitionEnd}
         className={cn(
           'relative z-10 flex h-full w-full min-w-0 flex-col touch-pan-y bg-background',
-          keepTransform && 'overflow-hidden rounded-2xl',
+          (offset > 0 || effectiveOpen || isAnimatingClose) && 'overflow-hidden rounded-2xl',
         )}
         style={keepTransform
           ? {

@@ -416,6 +416,22 @@ describe('MobileDrawerShell', () => {
     expect(card.style.transform).toBe('')
   })
 
+  it('does not round the closed card during a leftward horizontal drag', () => {
+    renderShell()
+    const content = screen.getByTestId('app-content')
+    const card = document.querySelector<HTMLElement>('[data-drawer-card]')
+    if (!card) throw new Error('card not rendered')
+
+    fireEvent.pointerDown(content, { clientX: 330, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(content, { clientX: 180, clientY: 200, pointerId: 1 })
+
+    expect(card.style.transform).toBe('translateX(0px)')
+    expect(card).not.toHaveClass('rounded-2xl')
+    expect(card).not.toHaveClass('overflow-hidden')
+
+    fireEvent.pointerUp(content, { clientX: 180, clientY: 200, pointerId: 1 })
+  })
+
   it('disables transitions and tracks scrim opacity during a horizontal drag', () => {
     renderShell({ route: '/?mobileTab=drawer' })
     const scrim = document.querySelector<HTMLElement>('[data-drawer-scrim]')
