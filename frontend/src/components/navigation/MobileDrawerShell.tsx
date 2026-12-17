@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -79,13 +78,12 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const suppressScrimClickRef = useRef(false)
   const [gesture, setGesture] = useState(initialDrawerGesture)
   const [isAnimatingClose, setIsAnimatingClose] = useState(false)
-  const previousOpenRef = useRef(isDrawerOpen)
 
-  useLayoutEffect(() => {
-    if (previousOpenRef.current && !isDrawerOpen) setIsAnimatingClose(true)
-    else if (isDrawerOpen) setIsAnimatingClose(false)
-    previousOpenRef.current = isDrawerOpen
-  }, [isDrawerOpen])
+  const [previousOpen, setPreviousOpen] = useState(isDrawerOpen)
+  if (previousOpen !== isDrawerOpen) {
+    setPreviousOpen(isDrawerOpen)
+    setIsAnimatingClose(previousOpen && !isDrawerOpen)
+  }
 
   useEffect(() => {
     if (!isAnimatingClose) return undefined
@@ -94,9 +92,10 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   }, [isAnimatingClose])
 
   const send = (event: DrawerGestureEvent) => {
-    const next = drawerGestureReducer(gestureRef.current, event)
+    const previous = gestureRef.current
+    const next = drawerGestureReducer(previous, event)
     gestureRef.current = next
-    setGesture(next)
+    if (previous.axis === 'horizontal' || next.axis === 'horizontal') setGesture(next)
     return next
   }
 
@@ -158,12 +157,14 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const next = send({ type: 'move', x: event.clientX, y: event.clientY, t: event.timeStamp })
     if (next.axis !== 'horizontal' || next.phase !== 'tracking') return
+    if (isAnimatingClose) setIsAnimatingClose(false)
     draggingRef.current = true
     event.currentTarget.setPointerCapture?.(event.pointerId)
     event.preventDefault()
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const previous = gestureRef.current
     const next = send({ type: 'end', t: event.timeStamp })
     if (draggingRef.current) {
       suppressScrimClickRef.current = true
@@ -173,17 +174,25 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
 
     if (next.intent === 'open') {
       const backTarget = swipeNav?.backTarget()
-      if (backTarget) navigate(backTarget)
-      else openDrawer()
+      if (backTarget) {
+        if (previous.axis === 'horizontal' && previous.offset > 0) setIsAnimatingClose(true)
+        navigate(backTarget)
+      } else {
+        openDrawer()
+      }
     } else if (next.intent === 'close') {
       close()
+    } else if (previous.axis === 'horizontal' && previous.offset > 0 && !isDrawerOpen) {
+      setIsAnimatingClose(true)
     }
   }
 
   const handlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const previous = gestureRef.current
     send({ type: 'cancel' })
     draggingRef.current = false
     event.currentTarget.releasePointerCapture?.(event.pointerId)
+    if (previous.axis === 'horizontal' && previous.offset > 0 && !isDrawerOpen) setIsAnimatingClose(true)
   }
 
   const handleScrimClick = () => {
@@ -194,15 +203,15 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
     close()
   }
 
-  const isTracking = gesture.phase === 'tracking'
-  const width = isTracking ? gesture.width : getDrawerWidth()
-  const offset = isTracking ? gesture.offset : isDrawerOpen ? width : 0
+  const isDragging = gesture.phase === 'tracking' && gesture.axis === 'horizontal'
+  const width = isDragging ? gesture.width : getDrawerWidth()
+  const offset = isDragging ? gesture.offset : isDrawerOpen ? width : 0
   const progress = width > 0 ? Math.min(offset / width, 1) : 0
-  const keepTransform = isDrawerOpen || isTracking || offset > 0 || isAnimatingClose
+  const keepTransform = isDrawerOpen || isDragging || offset > 0 || isAnimatingClose
 
   const handleCardTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.propertyName !== 'transform') return
-    if (!isDrawerOpen && !isTracking) setIsAnimatingClose(false)
+    if (!isDrawerOpen && !isDragging) setIsAnimatingClose(false)
   }
 
   return (
@@ -214,7 +223,7 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
     >
-      <MobileSessionDrawer isOpen={isDrawerOpen} progress={progress} onClose={close} />
+      <MobileSessionDrawer isOpen={isDrawerOpen} progress={progress} onClose={close} isDragging={isDragging} />
       <div
         ref={cardRef}
         data-drawer-card=""
@@ -222,26 +231,33 @@ function MobileDrawerShellBody({ children }: MobileDrawerShellBodyProps) {
         onTransitionEnd={handleCardTransitionEnd}
         className={cn(
           'relative z-10 flex h-full w-full min-w-0 flex-col touch-pan-y bg-background',
-          offset > 0 && 'overflow-hidden rounded-2xl',
+          (offset > 0 || isDrawerOpen || isAnimatingClose) && 'overflow-hidden rounded-2xl',
         )}
         style={keepTransform
           ? {
               transform: `translateX(${offset}px)`,
-              transition: isTracking ? undefined : 'transform 200ms ease-out',
+              transition: isDragging ? undefined : 'transform 200ms ease-out',
             }
           : undefined}
       >
         {children}
       </div>
-      {offset > 0 && (
-        <div
-          data-drawer-scrim=""
-          aria-hidden="true"
-          onClick={handleScrimClick}
-          className="absolute inset-y-0 right-0 z-30 touch-pan-y rounded-l-2xl bg-black/40"
-          style={{ left: offset, transition: isTracking ? undefined : 'left 200ms ease-out' }}
-        />
-      )}
+      <div
+        data-drawer-scrim=""
+        aria-hidden="true"
+        onClick={handleScrimClick}
+        className={cn(
+          'absolute inset-0 z-30 touch-pan-y rounded-2xl bg-black/40',
+          !isDrawerOpen && 'pointer-events-none',
+        )}
+        style={keepTransform
+          ? {
+              transform: `translateX(${offset}px)`,
+              opacity: progress,
+              transition: isDragging ? undefined : 'transform 200ms ease-out, opacity 200ms ease-out',
+            }
+          : { opacity: 0 }}
+      />
     </div>
   )
 }
