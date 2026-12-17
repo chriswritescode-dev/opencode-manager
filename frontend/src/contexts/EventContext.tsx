@@ -1023,7 +1023,8 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
           useSessionStatus.getState().setOutcome(event.data.sessionID, 'succeeded')
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'idle' })
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
           break
         }
@@ -1031,7 +1032,8 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
           useSessionStatus.getState().setOutcome(event.data.sessionID, 'failed')
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'idle' })
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
           break
         }
@@ -1039,14 +1041,16 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
           useSessionStatus.getState().setOutcome(event.data.sessionID, 'interrupted')
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'idle' })
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
           break
         }
         case 'session.deleted': {
+          const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
           useSessionStatus.getState().forgetSession(event.data.sessionID)
           forgetPendingActionsForSession(event.data.sessionID)
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           break
         }
         case 'session.created': {
@@ -1071,11 +1075,21 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           }
           break
         }
-        case 'session.forked':
-        case 'session.renamed':
-        case 'session.metadata.updated':
-          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId)
+        case 'session.forked': {
+          const state = useSessionStatus.getState()
+          const projectID = state.sessionProjects.get(event.data.sessionID) ?? state.sessionProjects.get(event.data.parentID)
+          if (projectID !== undefined) {
+            state.setSessionProject(event.data.sessionID, projectID)
+          }
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           break
+        }
+        case 'session.renamed':
+        case 'session.metadata.updated': {
+          const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
+          invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
+          break
+        }
         case 'shell.created': {
           const info = event.data.info
           const shellSessionID = z.string().safeParse(info.metadata.sessionID)

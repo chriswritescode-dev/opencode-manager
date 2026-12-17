@@ -2631,6 +2631,37 @@ describe('EventProvider permissions and forms', () => {
     expect(queryClient.getQueryState(destinationKey)?.isInvalidated).toBe(true)
   })
 
+  it('invalidates only the known project session list when a session execution succeeds', async () => {
+    const queryClient = createTestQueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+    useSessionStatus.getState().setSessionProject('session-9', 'project_1')
+
+    harness.push(sessionExecutionSucceeded('session-9', { directory: '/repo' }))
+
+    await waitFor(() => expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
+  it('forgets a deleted session and invalidates only its known project session list', async () => {
+    const queryClient = createTestQueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+    useSessionStatus.getState().setSessionProject('session-9', 'project_1')
+
+    harness.push(sessionDeleted('session-9', { directory: '/repo' }))
+
+    expect(useSessionStatus.getState().sessionProjects.has('session-9')).toBe(false)
+    await waitFor(() => expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
   it('invalidates the projects query when a project is updated', async () => {
     const queryClient = createTestQueryClient()
     const projectsKey = ['opencode', 'projects']

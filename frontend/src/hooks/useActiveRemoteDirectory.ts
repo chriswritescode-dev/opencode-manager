@@ -3,7 +3,11 @@ import { useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import { findRemoteProjectForDirectory, findRemoteProjectForSession } from '@/api/opencode'
+import {
+  findRemoteProjectForDirectory,
+  findRemoteProjectForSession,
+  isRemoteProjectRoot,
+} from '@/api/opencode'
 import { sessionQueryOptions } from '@/hooks/useOpenCode'
 import { useRemoteProjects } from '@/hooks/useRemoteProjects'
 import { parseActivePickerSession, parseServerProjectRoute } from '@/lib/navigation'
@@ -51,9 +55,10 @@ export function useActiveRemoteDirectory(
 
   if (projectRoute?.serverId === serverId) {
     const routeProject = findRemoteProjectForDirectory(projects, projectRoute.directory)
+    const isRoot = routeProject ? isRemoteProjectRoot(routeProject, projectRoute.directory) : false
     return {
-      directory: routeProject?.canonical ?? projectRoute.directory,
-      projectId: routeProject?.id ?? null,
+      directory: isRoot && routeProject ? routeProject.canonical : projectRoute.directory,
+      projectId: isRoot && routeProject ? routeProject.id : null,
       isPending: false,
     }
   }

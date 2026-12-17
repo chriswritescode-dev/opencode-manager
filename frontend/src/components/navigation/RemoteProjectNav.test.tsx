@@ -166,6 +166,19 @@ describe('RemoteProjectNavList', () => {
     await waitFor(() => expect(capturedPathname.current).toBe('/servers/srv_kitchen/sessions/a1'))
   })
 
+  it('keeps a subdirectory project route scoped without activating its ancestor project', async () => {
+    const home = createProject('p_home', 'Home', '/home/chris')
+    renderRemote({
+      route: '/servers/srv_kitchen/projects?directory=%2Fhome%2Fchris%2Fsub',
+      projects: () => ({ json: [alpha, home] }),
+    })
+
+    expect(await screen.findByText('Home')).toBeInTheDocument()
+    await waitFor(() => expect(toggleFor('Home')).toHaveAttribute('aria-expanded', 'false'))
+    expect(screen.getByRole('button', { name: /^Home/ })).not.toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: /^Alpha/ })).not.toHaveAttribute('aria-current', 'page')
+  })
+
   it('opens a project when its name is clicked', async () => {
     const { capturedPathname, capturedSearch } = renderRemote()
 

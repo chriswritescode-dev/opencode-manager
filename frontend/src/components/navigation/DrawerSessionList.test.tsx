@@ -284,6 +284,46 @@ describe('DrawerSessionList', () => {
     expect(within(sessionRow('Local worktree session')).getByText('Alpha')).toBeInTheDocument()
   })
 
+  it('renders an archived local worktree session under its owner repo when projectID is unmatched', async () => {
+    const worktreeDirectory = '/worktrees/alpha-wt-1'
+    const worktreeSibling = {
+      ...repoA,
+      id: -1,
+      fullPath: worktreeDirectory,
+      localPath: 'alpha-wt-1',
+      sourcePath: worktreeDirectory,
+      currentBranch: 'feature',
+      worktreeSource: 'opencode' as const,
+    }
+    const archivedWorktreeSession = createSession(
+      's-local-archived-worktree',
+      'Local archived worktree session',
+      worktreeDirectory,
+      9000,
+      {
+        projectID: 'p_unmapped',
+        time: { created: 8000, updated: 9000, archived: true },
+      },
+    )
+    const { user } = renderDrawer({
+      sessions: [archivedWorktreeSession],
+      pins: [],
+      projects: [],
+      extraRoutes: [
+        { method: 'GET', path: '/api/repos/1/siblings', respond: () => ({ json: [worktreeSibling] }) },
+        { method: 'GET', path: '/api/repos/2/siblings', respond: () => ({ json: [] }) },
+      ],
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Archived' }))
+    expect(await screen.findByText('Local archived worktree session')).toBeInTheDocument()
+
+    const titleNode = screen.getByText('Local archived worktree session')
+    const row = titleNode.parentElement
+    if (!row) throw new Error('No archived session row')
+    expect(within(row).getByText('Alpha')).toBeInTheDocument()
+  })
+
   it('prefers needs-input over running and running over unread', async () => {
     useSessionStatus.setState({
       ...useSessionStatus.getState(),

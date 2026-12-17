@@ -6,6 +6,7 @@ import { findRemoteProjectForSession, remoteProjectName } from '@/api/opencode'
 import { DeleteSessionDialog } from '@/components/session/DeleteSessionDialog'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useOpenCodeProjects } from '@/hooks/useRemoteProjects'
+import { useRepoWorktrees } from '@/hooks/useRepoWorktrees'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useSessionLifecycleActions } from '@/hooks/useSessionLifecycleActions'
@@ -72,7 +73,7 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
   const [serverId] = useSidebarServerSelection()
   const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
   const { repos } = useNavigableRepos(isLocal)
-  const { projects } = useOpenCodeProjects(serverId)
+  const { projects, isFetchingInitial: isProjectsFetching } = useOpenCodeProjects(serverId)
   const repoByDirectory = useMemo(() => buildRepoByDirectory(repos), [repos])
   const repoByProjectId = useMemo(
     () => (isLocal ? buildRepoByProjectId(repos, projects) : new Map<string, Repo>()),
@@ -92,13 +93,32 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
     serverId,
   })
 
+  const hasUnmatchedLocalSession = useMemo(() => {
+    if (!isLocal || isProjectsFetching) return false
+    return data.some(
+      (session) =>
+        Boolean(session.time.archived) &&
+        !resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }),
+    )
+  }, [data, isLocal, isProjectsFetching, repoByDirectory, repoByProjectId])
+  const { worktrees } = useRepoWorktrees(repos, hasUnmatchedLocalSession)
+  const worktreeByDirectory = useMemo(
+    () => new Map(worktrees.map((worktree) => [worktree.directory, worktree])),
+    [worktrees],
+  )
+
   const rows = useMemo(() => {
     const entries: Array<{ session: Session; projectName: string }> = []
     for (const session of data) {
       if (!session.time.archived) continue
       const directory = session.location.directory
       if (isLocal) {
-        const repo = resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId })
+        const repo = resolveLocalSessionRepo({
+          session,
+          repoByDirectory,
+          repoByProjectId,
+          worktreeByDirectory,
+        })
         if (!repo) continue
         entries.push({ session, projectName: getRepoDisplayName(repo) })
       } else {
@@ -108,7 +128,7 @@ export function DrawerArchivedList({ onBack }: DrawerArchivedListProps) {
     }
     entries.sort((a, b) => b.session.time.updated - a.session.time.updated)
     return entries
-  }, [data, isLocal, projects, repoByDirectory, repoByProjectId])
+  }, [data, isLocal, projects, repoByDirectory, repoByProjectId, worktreeByDirectory])
 
   const canFetchNextPage = Boolean(hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
   const loadMore = useCallback(() => {
