@@ -39,6 +39,7 @@ export function useSessionPickerRouteScope(enabled: boolean): SessionPickerRoute
       serverId: selectedServerId,
       serverName: servers.find((server) => server.id === selectedServerId)?.name,
       projectDirectory: activeRemoteDirectory.directory ?? undefined,
+      projectId: activeRemoteDirectory.projectId ?? undefined,
       isPending: activeRemoteDirectory.isPending,
     },
   }

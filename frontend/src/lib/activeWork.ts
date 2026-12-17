@@ -1,3 +1,4 @@
+import type { OpenCodeProject } from '@/api/opencode'
 import type { Repo, Session } from '@/api/types'
 import { LOCAL_OPENCODE_SERVER_ID, parseServerDirectoryKey } from '@opencode-manager/shared/schemas'
 import type { ChildOutcome } from '@/lib/backgroundWork'
@@ -113,6 +114,7 @@ interface ActivityIndexInput {
 
 interface ServerActivityIndexInput extends ActivityIndexInput {
   sessionServers: ReadonlyMap<string, string>
+  sessionProjects?: ReadonlyMap<string, string>
 }
 
 type ActivityIndex = Map<string, 'needs-input' | 'running'>
@@ -145,7 +147,11 @@ function sameServerActivityInput(
   left: ServerActivityIndexInput,
   right: ServerActivityIndexInput,
 ): boolean {
-  return sameActivityInput(left, right) && left.sessionServers === right.sessionServers
+  return (
+    sameActivityInput(left, right) &&
+    left.sessionServers === right.sessionServers &&
+    left.sessionProjects === right.sessionProjects
+  )
 }
 
 function computeActivityIndex(
@@ -222,13 +228,60 @@ function serverIndexKey(serverId: string, directory?: string | null): string {
   return `${serverId}|${normalizeDirectory(directory) ?? ''}`
 }
 
-const serverActivityIndex = cacheByInput<ServerActivityIndexInput, ActivityIndex>(
-  (input) =>
-    computeActivityIndex(input, (sessionID, directory) => {
+export function serverProjectIndexKey(serverId: string, projectID: string): string {
+  return `${serverId}|project:${projectID}`
+}
+
+function computeServerActivityIndex(input: ServerActivityIndexInput): ActivityIndex {
+  const pendingInputSessionIDs = Array.from(input.pendingInputSessionIDs)
+  const index = computeActivityIndex(
+    { ...input, pendingInputSessionIDs },
+    (sessionID, directory) => {
       const scope = sessionScopeOfDirectory(directory, input.sessionServers.get(sessionID))
       if (scope.serverId === LOCAL_OPENCODE_SERVER_ID) return null
       return serverIndexKey(scope.serverId, scope.directory)
-    }),
+    },
+  )
+  if (!input.sessionProjects || input.sessionProjects.size === 0) return index
+
+  const markProject = (
+    state: 'needs-input' | 'running',
+    projectSessionID: string,
+    sessionID: string,
+  ): void => {
+    const projectID = input.sessionProjects?.get(projectSessionID)
+    if (!projectID) return
+    const scope = sessionScopeOfDirectory(
+      input.directories.get(projectSessionID) ?? input.directories.get(sessionID),
+      input.sessionServers.get(projectSessionID) ?? input.sessionServers.get(sessionID),
+    )
+    if (scope.serverId === LOCAL_OPENCODE_SERVER_ID) return
+    const key = serverProjectIndexKey(scope.serverId, projectID)
+    if (state === 'running' && index.get(key) === 'needs-input') return
+    index.set(key, state)
+  }
+
+  const markSessionProject = (state: 'needs-input' | 'running', sessionID: string): void => {
+    markProject(state, sessionID, sessionID)
+    markProject(state, rootSessionID(sessionID, input.parents), sessionID)
+  }
+
+  for (const sessionID of pendingInputSessionIDs) {
+    markSessionProject('needs-input', sessionID)
+  }
+  for (const [sessionID, status] of input.statuses) {
+    if (status.type === 'idle') continue
+    markSessionProject('running', sessionID)
+  }
+  for (const shell of input.runningShells.values()) {
+    markSessionProject('running', shell.sessionID)
+  }
+
+  return index
+}
+
+const serverActivityIndex = cacheByInput<ServerActivityIndexInput, ActivityIndex>(
+  computeServerActivityIndex,
   sameServerActivityInput,
 )
 
@@ -254,10 +307,25 @@ export function serverActivityFromIndex(
 
 export function projectActivityFromIndex(
   serverId: string,
-  directory: string,
+  project: Pick<OpenCodeProject, 'id' | 'canonical' | 'sandboxes'>,
   index: ReadonlyMap<string, 'needs-input' | 'running'>,
 ): 'needs-input' | 'running' | null {
-  return index.get(serverIndexKey(serverId, directory)) ?? null
+  let running = false
+  const check = (key: string): boolean => {
+    const state = index.get(key)
+    if (state === 'needs-input') return true
+    if (state === 'running') running = true
+    return false
+  }
+
+  if (project.id && check(serverProjectIndexKey(serverId, project.id))) return 'needs-input'
+  if (check(serverIndexKey(serverId, project.canonical))) return 'needs-input'
+  for (const sandbox of project.sandboxes ?? []) {
+    if (!sandbox) continue
+    if (check(serverIndexKey(serverId, sandbox))) return 'needs-input'
+  }
+
+  return running ? 'running' : null
 }
 
 export function repoActivityFromIndex(

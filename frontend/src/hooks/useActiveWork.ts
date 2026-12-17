@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import { listSessionPage } from '@/api/opencode'
+import { listSessionPage, type OpenCodeProject } from '@/api/opencode'
 import { sessionQueryOptions, useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
 import { usePendingInputSessionIDs, useRepoWorktreeList } from '@/contexts/repo-worktrees-context'
@@ -116,20 +116,21 @@ export function useLocalActivityState(): 'needs-input' | 'running' | null {
 
 export function useProjectActivityState(
   serverId: string,
-  directory: string,
+  project: Pick<OpenCodeProject, 'id' | 'canonical' | 'sandboxes'>,
 ): 'needs-input' | 'running' | null {
   const pendingInputSessionIDs = usePendingInputSessionIDs()
 
   return useSessionStatus((state) =>
     projectActivityFromIndex(
       serverId,
-      directory,
+      project,
       buildServerActivityIndex({
         statuses: state.statuses,
         parents: state.parents,
         runningShells: state.runningShells,
         directories: state.directories,
         sessionServers: state.sessionServers,
+        sessionProjects: state.sessionProjects,
         pendingInputSessionIDs,
       }),
     ),

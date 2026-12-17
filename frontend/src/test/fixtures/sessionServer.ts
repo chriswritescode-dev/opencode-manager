@@ -79,6 +79,7 @@ export function createSessionServer(options: SessionServerOptions = {}): Session
       sessionRequests.push(request)
       const directory = requestString(request, 'directory')
       const search = requestString(request, 'search')?.toLowerCase()
+      const project = requestString(request, 'project')
       const limit = Number(request.searchParams.get('limit') ?? pageSize)
       const offset = Number(request.searchParams.get('cursor') ?? 0)
       const page = Math.floor(offset / limit)
@@ -86,6 +87,7 @@ export function createSessionServer(options: SessionServerOptions = {}): Session
       const matching = sessionsFor(request).filter((session) => {
         if (directory && session.location.directory !== directory) return false
         if (search && !(session.title ?? '').toLowerCase().includes(search)) return false
+        if (project && session.projectID !== project) return false
         return true
       })
 

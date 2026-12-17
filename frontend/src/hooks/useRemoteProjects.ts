@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { listProjects, rankProjectsBySessionActivity, sortProjectsByUpdatedAt, type OpenCodeProject } from '@/api/opencode'
 import { useOpenCodeServers } from '@/hooks/useOpenCodeServers'
 import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
@@ -15,6 +16,7 @@ export interface UseRemoteProjectsOptions {
 export interface UseRemoteProjectsResult {
   projects: OpenCodeProject[]
   showsInitialLoading: boolean
+  isFetchingInitial: boolean
   showsError: boolean
   error: Error | null
   refetch: () => void
@@ -32,20 +34,23 @@ export function remoteProjectsQueryOptions(serverId: string) {
   }
 }
 
-export function useRemoteProjects(
+export function useOpenCodeProjects(
   serverId: string,
   options: UseRemoteProjectsOptions = {},
 ): UseRemoteProjectsResult {
   const enabled = options.enabled ?? true
-  const { servers } = useOpenCodeServers({ enabled })
-  const isServerEnabled = servers.find((server) => server.id === serverId)?.enabled === true
+  const isLocal = serverId === LOCAL_OPENCODE_SERVER_ID
+  const { servers } = useOpenCodeServers({ enabled: enabled && !isLocal })
+  const isServerEnabled = isLocal
+    ? true
+    : servers.find((server) => server.id === serverId)?.enabled === true
   const projectsQuery = useQuery({
     ...remoteProjectsQueryOptions(serverId),
     enabled: enabled && isServerEnabled,
   })
 
   const projects = useMemo(
-    () => sortProjectsByUpdatedAt(projectsQuery.data ?? []),
+    () => (Array.isArray(projectsQuery.data) ? sortProjectsByUpdatedAt(projectsQuery.data) : []),
     [projectsQuery.data],
   )
   const { showsInitialLoading, showsError } = cachedListStates(
@@ -53,14 +58,26 @@ export function useRemoteProjects(
     projectsQuery.isError,
     projectsQuery.isEnabled,
   )
+  const isFetchingInitial = projectsQuery.isPending && projectsQuery.fetchStatus === 'fetching'
 
   return {
     projects,
     showsInitialLoading,
+    isFetchingInitial,
     showsError,
     error: projectsQuery.error,
     refetch: projectsQuery.refetch,
   }
+}
+
+export function useRemoteProjects(
+  serverId: string,
+  options: UseRemoteProjectsOptions = {},
+): UseRemoteProjectsResult {
+  return useOpenCodeProjects(serverId, {
+    ...options,
+    enabled: (options.enabled ?? true) && serverId !== LOCAL_OPENCODE_SERVER_ID,
+  })
 }
 
 export function useRemoteProjectsByActivity(

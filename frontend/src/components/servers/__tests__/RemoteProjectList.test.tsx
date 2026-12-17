@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import type { OpenCodeProject } from '@/api/opencode'
 import type { OpenCodeServer } from '@opencode-manager/shared/schemas'
+import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { RemoteProjectList } from '../RemoteProjectList'
 import { createTestQueryClient, renderWithProviders } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
@@ -118,7 +119,7 @@ describe('RemoteProjectList', () => {
     const now = Date.now()
     renderProjectList({
       projects: [makeProject({ time: { created: now - 10_800_000, updated: now - 10_800_000, active: now } })],
-      sessions: [makeSession({ id: 'ses_1', location: { directory: '/home/me/app' }, time: { created: now - 300_000, updated: now - 300_000 } })],
+      sessions: [makeSession({ id: 'ses_1', projectID: 'prj_1', location: { directory: '/home/me/app' }, time: { created: now - 300_000, updated: now - 300_000 } })],
     })
 
     await screen.findByText('App')
@@ -142,13 +143,52 @@ describe('RemoteProjectList', () => {
         makeProject({ time: { created: now - 10_800_000, updated: now - 10_800_000, active: now } }),
         { ...otherProject, time: { created: now - 10_800_000, updated: now - 10_800_000, active: now - 3_600_000 } },
       ],
-      sessions: [makeSession({ id: 'ses_1', location: { directory: '/srv/other' }, time: { created: now - 120_000, updated: now - 120_000 } })],
+      sessions: [makeSession({ id: 'ses_1', projectID: 'prj_2', location: { directory: '/srv/other' }, time: { created: now - 120_000, updated: now - 120_000 } })],
     })
 
     await screen.findByText('App')
     await waitFor(() => expect(screen.getByText('Other')).toBeInTheDocument())
     const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
     expect(names).toEqual(['Other', 'App'])
+  })
+
+  it('credits a worktree session to its owning project instead of a home directory project', async () => {
+    const now = Date.now()
+    const home = makeProject({
+      id: 'prj_home',
+      canonical: '/home/me',
+      name: 'Home',
+      time: { created: now - 10_800_000, updated: now - 1_000, active: now },
+    })
+    const worktreeDirectory = '/home/me/.local/share/opencode/worktree/prj_1/wt-1'
+    useSessionStatus.getState().setSessionServer('ses_wt', SERVER_ID)
+    useSessionStatus.getState().setSessionProject('ses_wt', 'prj_1')
+    useSessionStatus.getState().setStatus('ses_wt', { type: 'busy' })
+
+    renderProjectList({
+      projects: [
+        makeProject({ time: { created: now - 10_800_000, updated: now - 60_000, active: 1 } }),
+        home,
+      ],
+      sessions: [
+        makeSession({
+          id: 'ses_wt',
+          projectID: 'prj_1',
+          location: { directory: worktreeDirectory },
+          time: { created: now - 120_000, updated: now - 120_000 },
+        }),
+      ],
+    })
+
+    await screen.findByText('App')
+    await waitFor(() => {
+      const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+      expect(names).toEqual(['App', 'Home'])
+    })
+    const appCard = screen.getByRole('heading', { name: 'App' }).closest('div.relative')!
+    expect(within(appCard).getByRole('img', { name: 'Sessions running' })).toBeInTheDocument()
+    const homeCard = screen.getByRole('heading', { name: 'Home' }).closest('div.relative')!
+    expect(within(homeCard).queryByRole('img', { name: 'Sessions running' })).not.toBeInTheDocument()
   })
 
   it('shows no status dot on remote project cards', async () => {

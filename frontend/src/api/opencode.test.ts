@@ -16,7 +16,9 @@ import {
   deleteSession,
   findFiles,
   findRemoteProjectForDirectory,
+  findRemoteProjectForSession,
   forkSession,
+  isRemoteProjectRoot,
   getSession,
   interruptSession,
   listCommands,
@@ -684,11 +686,12 @@ const project = (
   name: string | undefined,
   canonical: string,
   time: { created: number; updated: number; active?: number },
-) => ({ id, name, canonical, time, sandboxes: [] })
+  sandboxes: string[] = [],
+) => ({ id, name, canonical, time, sandboxes })
 
-const session = (id: string, directory: string, updated: number) => ({
+const session = (id: string, directory: string, updated: number, projectID = 'prj') => ({
   id,
-  projectID: 'prj',
+  projectID,
   cost: 0,
   tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
   time: { created: updated - 1000, updated },
@@ -714,8 +717,8 @@ describe('project helpers', () => {
     const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 10, active: 900 })]
 
     const [entry] = rankProjectsBySessionActivity(projects, [
-      session('ses_old', '/work/alpha', 300),
-      session('ses_new', '/work/alpha', 500),
+      session('ses_old', '/work/alpha', 300, 'p1'),
+      session('ses_new', '/work/alpha', 500, 'p1'),
     ])
 
     expect(entry.project.id).toBe('p1')
@@ -726,7 +729,7 @@ describe('project helpers', () => {
     const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 10 })]
 
     const [entry] = rankProjectsBySessionActivity(projects, [
-      session('ses_nested', '/work/alpha/packages/web', 400),
+      session('ses_nested', '/work/alpha/packages/web', 400, 'p1'),
     ])
 
     expect(entry.activityAt).toBe(400)
@@ -739,7 +742,9 @@ describe('project helpers', () => {
       project('p_quiet', 'Quiet', '/work/quiet', { created: 1, updated: 600 }),
     ]
 
-    const ranked = rankProjectsBySessionActivity(projects, [session('ses_1', '/work/worked', 300)])
+    const ranked = rankProjectsBySessionActivity(projects, [
+      session('ses_1', '/work/worked', 300, 'p_worked'),
+    ])
 
     expect(ranked.map((entry) => entry.project.id)).toEqual(['p_worked', 'p_idle', 'p_quiet'])
     expect(ranked.map((entry) => entry.activityAt)).toEqual([300, 950, 600])
@@ -748,7 +753,9 @@ describe('project helpers', () => {
   it('ignores sessions that belong to no listed project', () => {
     const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 10 })]
 
-    const [entry] = rankProjectsBySessionActivity(projects, [session('ses_1', '/srv/other', 900)])
+    const [entry] = rankProjectsBySessionActivity(projects, [
+      session('ses_1', '/srv/other', 900, 'p_other'),
+    ])
 
     expect(entry.activityAt).toBe(10)
   })
@@ -790,7 +797,7 @@ describe('project helpers', () => {
     ]
 
     const ranked = rankProjectsBySessionActivity(projects, [
-      session('ses_nested', '/work/repo/packages/app/src', 400),
+      session('ses_nested', '/work/repo/packages/app/src', 400, 'p_child'),
     ])
 
     expect(ranked.find((entry) => entry.project.id === 'p_child')?.activityAt).toBe(400)
@@ -807,5 +814,111 @@ describe('project helpers', () => {
     const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 })]
 
     expect(findRemoteProjectForDirectory(projects, '/work/alphabet')).toBeUndefined()
+  })
+
+  it('resolves a worktree session by projectID even when a home project exists', () => {
+    const projects = [
+      project('p_home', 'Home', '/home/user', { created: 1, updated: 2 }),
+      project('p_work', 'Work', '/work/app', { created: 1, updated: 2 }),
+    ]
+    const worktreeSession = session(
+      'ses_wt',
+      '/home/user/.local/share/opencode/worktree/abc/app',
+      500,
+      'p_work',
+    )
+
+    expect(findRemoteProjectForSession(projects, worktreeSession)?.id).toBe('p_work')
+  })
+
+  it('does not fall back to a directory match when projectID is not listed', () => {
+    const projects = [
+      project('p_home', 'Home', '/home/user', { created: 1, updated: 2 }),
+    ]
+    const worktreeSession = session(
+      'ses_wt',
+      '/home/user/.local/share/opencode/worktree/abc/app',
+      500,
+      'p_missing',
+    )
+
+    expect(findRemoteProjectForSession(projects, worktreeSession)).toBeUndefined()
+  })
+
+  it('matches a project sandbox over a broader home directory project', () => {
+    const projects = [
+      project('p_home', 'Home', '/home/user', { created: 1, updated: 2 }),
+      project(
+        'p_work',
+        'Work',
+        '/work/app',
+        { created: 1, updated: 2 },
+        ['/home/user/sandboxes/work'],
+      ),
+    ]
+
+    expect(findRemoteProjectForDirectory(projects, '/home/user/sandboxes/work/src')?.id).toBe('p_work')
+    expect(findRemoteProjectForDirectory(projects, '/home/user/other')?.id).toBe('p_home')
+  })
+
+  it('falls back to directory matching when a session has the global projectID and no global project exists', () => {
+    const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 })]
+
+    expect(findRemoteProjectForSession(projects, session('ses_global', '/work/alpha/src', 300, 'global'))?.id).toBe(
+      'p1',
+    )
+  })
+
+  it('uses the global project entry when one exists for a global projectID session', () => {
+    const projects = [
+      project('global', 'Global', '/work/global', { created: 1, updated: 2 }),
+      project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 }),
+    ]
+
+    expect(findRemoteProjectForSession(projects, session('ses_global', '/work/alpha', 300, 'global'))?.id).toBe(
+      'global',
+    )
+  })
+
+  it('returns undefined for an unknown non-global projectID without falling back to directory matching', () => {
+    const projects = [project('p1', 'Alpha', '/work/alpha', { created: 1, updated: 2 })]
+
+    expect(
+      findRemoteProjectForSession(projects, session('ses_unknown', '/work/alpha', 300, 'p_unknown')),
+    ).toBeUndefined()
+  })
+
+  it('recognizes canonical, trailing-slash, and sandbox roots as project roots', () => {
+    const entry = project(
+      'p1',
+      'Alpha',
+      '/work/alpha',
+      { created: 1, updated: 2 },
+      ['/home/user/sandboxes/alpha'],
+    )
+
+    expect(isRemoteProjectRoot(entry, '/work/alpha')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/work/alpha/')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/home/user/sandboxes/alpha')).toBe(true)
+    expect(isRemoteProjectRoot(entry, '/work/alpha/packages/ui')).toBe(false)
+  })
+
+  it('credits worktree sessions to their projectID project instead of the home project', () => {
+    const projects = [
+      project('p_home', 'Home', '/home/user', { created: 1, updated: 900 }),
+      project('p_work', 'Work', '/work/app', { created: 1, updated: 10 }),
+    ]
+    const ranked = rankProjectsBySessionActivity(projects, [
+      session(
+        'ses_wt',
+        '/home/user/.local/share/opencode/worktree/abc/app',
+        500,
+        'p_work',
+      ),
+    ])
+
+    expect(ranked.find((entry) => entry.project.id === 'p_work')?.activityAt).toBe(500)
+    expect(ranked.find((entry) => entry.project.id === 'p_home')?.activityAt).toBe(900)
+    expect(ranked.map((entry) => entry.project.id)).toEqual(['p_work', 'p_home'])
   })
 })

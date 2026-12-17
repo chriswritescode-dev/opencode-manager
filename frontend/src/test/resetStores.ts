@@ -32,6 +32,7 @@ export function resetTestStores(): void {
     parents: new Map(),
     directories: new Map(),
     sessionServers: new Map(),
+    sessionProjects: new Map(),
     runningShells: new Map(),
     shellRevisions: new Map(),
     shellRevision: 0,

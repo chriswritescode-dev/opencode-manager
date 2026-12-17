@@ -215,6 +215,29 @@ describe('useSessionsAcrossDirectories', () => {
     expect(result.current.data.map((session) => session.id)).toEqual(['ses_root', 'ses_wt'])
   })
 
+  it('runs a project-scoped query without a directory or subpath', async () => {
+    const { result, fetchFake } = renderHookWithProviders(
+      () => useSessionsAcrossDirectories([], { project: { id: 'proj_x' } }),
+      {
+        ...hookProviders,
+        fetchRoutes: [
+          sessionListRoute(() => ({
+            json: { data: [sessionInfo('ses_project', '/w/worktree', 2000)], cursor: {} },
+          })),
+        ],
+      },
+    )
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    const request = fetchFake.lastRequest('GET', SESSION_PATH)
+    expect(fetchFake.findRequests('GET', SESSION_PATH)).toHaveLength(1)
+    expect(request?.searchParams.get('project')).toBe('proj_x')
+    expect(request?.searchParams.get('subpath')).toBeNull()
+    expect(request?.searchParams.get('directory')).toBeNull()
+    expect(result.current.data.map((session) => session.id)).toEqual(['ses_project'])
+  })
+
   it('deletes a session through the facade and removes it from the rendered list without refetching', async () => {
     const { result, fetchFake } = renderHookWithProviders(
       () => ({

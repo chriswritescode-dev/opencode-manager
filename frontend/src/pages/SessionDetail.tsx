@@ -50,7 +50,7 @@ import { ProjectActionsMenu } from "@/components/repo/ProjectActionsMenu";
 import { RepoActionsDialog } from "@/components/repo/RepoActionsDialog";
 import { ResetPermissionsDialog } from "@/components/repo/ResetPermissionsDialog";
 import { RepoSkillsDialog } from "@/components/repo/RepoSkillsDialog";
-import { compactSession, findRemoteProjectForDirectory, forkSession, listSessionMessages, remoteProjectName } from "@/api/opencode";
+import { compactSession, findRemoteProjectForDirectory, findRemoteProjectForSession, forkSession, listSessionMessages, remoteProjectName } from "@/api/opencode";
 import { useOpenCodeServerId, isLocalOpenCodeServer } from "@/contexts/opencode-server-context";
 import { useRemoteProjects } from "@/hooks/useRemoteProjects";
 import { useSwipeNavigation } from "@/contexts/swipe-navigation-context";
@@ -213,9 +213,6 @@ export function SessionDetail() {
       : undefined
   );
   const sessionDirectory = isRemoteServer ? resolvedDirectory : resolvedDirectory ?? repoDirectory;
-  const remoteProjectBackPath = isRemoteServer && sessionDirectory
-    ? getServerProjectPath(serverId, sessionDirectory)
-    : '/';
 
   const { data: repoSiblings } = useRepoSiblings(!isAssistantSession && !isRemoteServer && repo && !repo.isWorktree ? repoId : undefined);
 
@@ -223,10 +220,22 @@ export function SessionDetail() {
 
   const { projects: remoteProjects } = useRemoteProjects(serverId, { enabled: isRemoteServer });
 
+  const { data: session, isLoading: sessionLoading, error: sessionQueryError } = useSession(
+    sessionId,
+    sessionDirectory,
+  );
+
   const remoteProject = useMemo(() => {
-    if (!isRemoteServer || !sessionDirectory) return undefined;
+    if (!isRemoteServer) return undefined;
+    if (session) return findRemoteProjectForSession(remoteProjects, session);
+    if (!sessionDirectory) return undefined;
     return findRemoteProjectForDirectory(remoteProjects, sessionDirectory);
-  }, [isRemoteServer, remoteProjects, sessionDirectory]);
+  }, [isRemoteServer, remoteProjects, session, sessionDirectory]);
+
+  const remoteProjectDirectory = remoteProject?.canonical ?? sessionDirectory;
+  const remoteProjectBackPath = isRemoteServer && remoteProjectDirectory
+    ? getServerProjectPath(serverId, remoteProjectDirectory)
+    : '/';
 
   const remoteProjectDisplayName = remoteProject ? remoteProjectName(remoteProject) : undefined;
 
@@ -238,10 +247,6 @@ export function SessionDetail() {
   const { data: remoteVcsInfo } = useVcsInfo(sessionDirectory, serverId, { enabled: isRemoteServer });
   const headerBranch = isRemoteServer ? remoteVcsInfo?.branch.current ?? null : sessionBranch;
 
-  const { data: session, isLoading: sessionLoading, error: sessionQueryError } = useSession(
-    sessionId,
-    sessionDirectory,
-  );
   const sessionLifecycle = useSessionLifecycleActions(session, serverId);
 
   const parentSessionPath = session?.parentID

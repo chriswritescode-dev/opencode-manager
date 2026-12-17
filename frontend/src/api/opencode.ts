@@ -40,6 +40,8 @@ export type OpenCodeLocationInfo = Awaited<ReturnType<OpenCodeApi['location']['g
 
 export type OpenCodeProject = Awaited<ReturnType<OpenCodeApi['project']['list']>>[number]
 
+export const GLOBAL_OPENCODE_PROJECT_ID = 'global'
+
 export interface RemoteProjectActivity {
   project: OpenCodeProject
   activityAt: number
@@ -55,7 +57,7 @@ export function rankProjectsBySessionActivity(
 ): RemoteProjectActivity[] {
   const sessionActivityByProjectId = new Map<string, number>()
   for (const session of sessions) {
-    const project = findRemoteProjectForDirectory(projects, session.location.directory)
+    const project = findRemoteProjectForSession(projects, session)
     if (!project) continue
     const updated = session.time.updated
     const current = sessionActivityByProjectId.get(project.id)
@@ -83,18 +85,62 @@ export function remoteProjectName(project: OpenCodeProject): string {
   return project.name?.trim() || getDirectoryName(project.canonical)
 }
 
+export function findRemoteProjectById(
+  projects: readonly OpenCodeProject[],
+  projectID: string | undefined,
+): OpenCodeProject | undefined {
+  return projectID ? projects.find((project) => project.id === projectID) : undefined
+}
+
+function normalizeProjectPath(path: string): string {
+  const trimmed = path.replace(/\/+$/, '')
+  return trimmed || '/'
+}
+
 export function findRemoteProjectForDirectory(
-  projects: OpenCodeProject[],
+  projects: readonly OpenCodeProject[],
   directory: string,
 ): OpenCodeProject | undefined {
+  const normalizedDirectory = normalizeProjectPath(directory)
   let owner: OpenCodeProject | undefined
+  let ownerRootLength = -1
   for (const project of projects) {
-    if (directory !== project.canonical && !directory.startsWith(`${project.canonical}/`)) continue
-    if (!owner || project.canonical.length > owner.canonical.length) {
-      owner = project
+    const roots = [project.canonical, ...project.sandboxes]
+    for (const root of roots) {
+      if (!root) continue
+      const normalizedRoot = normalizeProjectPath(root)
+      const matches =
+        normalizedDirectory === normalizedRoot ||
+        (normalizedRoot === '/'
+          ? normalizedDirectory.startsWith('/')
+          : normalizedDirectory.startsWith(`${normalizedRoot}/`))
+      if (!matches) continue
+      if (normalizedRoot.length > ownerRootLength) {
+        owner = project
+        ownerRootLength = normalizedRoot.length
+      }
     }
   }
   return owner
+}
+
+export function isRemoteProjectRoot(project: OpenCodeProject, directory: string): boolean {
+  const normalizedDirectory = normalizeProjectPath(directory)
+  const roots = [project.canonical, ...project.sandboxes]
+  return roots.some((root) => Boolean(root) && normalizeProjectPath(root) === normalizedDirectory)
+}
+
+export function findRemoteProjectForSession(
+  projects: readonly OpenCodeProject[],
+  session: Pick<SessionInfo, 'projectID' | 'location'>,
+): OpenCodeProject | undefined {
+  if (session.projectID && session.projectID !== GLOBAL_OPENCODE_PROJECT_ID) {
+    return findRemoteProjectById(projects, session.projectID)
+  }
+  return (
+    findRemoteProjectById(projects, session.projectID) ??
+    findRemoteProjectForDirectory(projects, session.location.directory)
+  )
 }
 
 export type VcsInfo = Awaited<ReturnType<OpenCodeApi['vcs']['get']>>['data']

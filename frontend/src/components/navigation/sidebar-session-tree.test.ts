@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import type { Repo, Session } from '@/api/types'
+import type { OpenCodeProject } from '@/api/opencode'
 import {
   buildRepoByDirectory,
+  buildRepoByProjectId,
   buildSidebarRepoGroups,
   getActiveRepoId,
   isCurrentSessionItem,
   isRepoReady,
+  resolveLocalSessionRepo,
   selectNavigableRepos,
 } from './sidebar-session-tree'
 
@@ -123,6 +126,113 @@ describe('buildRepoByDirectory', () => {
     expect(byDirectory.get('/repos/a')).toBe(repoA)
     expect(byDirectory.get('/repos/b')).toBe(repoB)
     expect(byDirectory.size).toBe(2)
+  })
+})
+
+describe('buildRepoByProjectId', () => {
+  function createProject(
+    id: string,
+    canonical: string,
+    sandboxes: string[] = [],
+  ): OpenCodeProject {
+    return { id, name: id, canonical, time: { created: 1, updated: 2 }, sandboxes }
+  }
+
+  it('maps a project to its canonical repo', () => {
+    const repoA = createRepo({ id: 1, fullPath: '/repos/a' })
+    const repoB = createRepo({ id: 2, fullPath: '/repos/b' })
+
+    const byProjectId = buildRepoByProjectId(
+      [repoA, repoB],
+      [createProject('proj_a', '/repos/a'), createProject('proj_b', '/repos/b')],
+    )
+
+    expect(byProjectId.get('proj_a')).toBe(repoA)
+    expect(byProjectId.get('proj_b')).toBe(repoB)
+  })
+
+  it('prefers non-worktree repos when both match a canonical directory', () => {
+    const worktree = createRepo({ id: 2, fullPath: '/repos/a', isWorktree: true })
+    const main = createRepo({ id: 1, fullPath: '/repos/a' })
+
+    const byProjectId = buildRepoByProjectId([worktree, main], [createProject('proj_a', '/repos/a')])
+
+    expect(byProjectId.get('proj_a')).toBe(main)
+  })
+
+  it('falls back to a project sandbox when the canonical directory has no repo', () => {
+    const repoA = createRepo({ id: 1, fullPath: '/repos/a' })
+
+    const byProjectId = buildRepoByProjectId(
+      [repoA],
+      [createProject('proj_a', '/missing/canonical', ['/repos/a'])],
+    )
+
+    expect(byProjectId.get('proj_a')).toBe(repoA)
+  })
+
+  it('skips the global project', () => {
+    const repoA = createRepo({ id: 1, fullPath: '/repos/a' })
+
+    const byProjectId = buildRepoByProjectId(
+      [repoA],
+      [createProject('global', '/repos/a')],
+    )
+
+    expect(byProjectId.has('global')).toBe(false)
+    expect(byProjectId.size).toBe(0)
+  })
+})
+
+describe('resolveLocalSessionRepo', () => {
+  const repoA = createRepo({ id: 1, fullPath: '/repos/a' })
+  const repoB = createRepo({ id: 2, fullPath: '/repos/b' })
+  const repoByDirectory = buildRepoByDirectory([repoA])
+  const repoByProjectId = new Map<string, Repo>([['proj_a', repoA]])
+
+  it('resolves a session by exact directory match', () => {
+    const session = createSession('s1', NOW, '/repos/a')
+
+    expect(
+      resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }),
+    ).toBe(repoA)
+  })
+
+  it('resolves a session by a non-global projectID when its directory is unknown', () => {
+    const session = { ...createSession('s1', NOW, '/unknown/dir'), projectID: 'proj_a' }
+
+    expect(
+      resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }),
+    ).toBe(repoA)
+  })
+
+  it('does not resolve by the global projectID', () => {
+    const session = { ...createSession('s1', NOW, '/unknown/dir'), projectID: 'global' }
+
+    expect(
+      resolveLocalSessionRepo({ session, repoByDirectory, repoByProjectId }),
+    ).toBeUndefined()
+  })
+
+  it('falls back to the owning repo from worktrees by normalized directory', () => {
+    const session = { ...createSession('s1', NOW, '/repos/a/.worktrees/feat/'), projectID: 'global' }
+    const worktreeByDirectory = new Map([
+      ['/repos/a/.worktrees/feat', {
+        directory: '/repos/a/.worktrees/feat',
+        ownerRepo: repoB,
+        branch: 'feat/x',
+        isSchedule: false,
+      }],
+    ])
+
+    expect(
+      resolveLocalSessionRepo({
+        session,
+        repoByDirectory,
+        repoByProjectId,
+        worktreeByDirectory,
+      }),
+    ).toBe(repoB)
   })
 })
 

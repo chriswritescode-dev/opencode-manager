@@ -33,12 +33,14 @@ const project: OpenCodeProject = {
 
 const remoteSession = makeSession({
   id: SESSION_ID,
+  projectID: project.id,
   title: 'Remote chat',
   location: { directory: REMOTE_DIRECTORY },
 })
 
 const otherSession = makeSession({
   id: 'ses_other',
+  projectID: project.id,
   title: 'Other chat',
   location: { directory: REMOTE_DIRECTORY },
 })
@@ -110,6 +112,36 @@ describe('SessionDetail remote server mode', () => {
   it('returns to the remote project page from the header back button', async () => {
     const user = userEvent.setup()
     const { capturedPathname, capturedSearch } = renderRemoteSession()
+
+    await user.click(await screen.findByRole('button', { name: 'Go back' }))
+
+    await waitFor(() => expect(capturedPathname.current).toBe(`/servers/${SERVER_ID}/projects`))
+    expect(capturedSearch.current).toBe('?directory=%2Fhome%2Fme%2Fapp')
+  })
+
+  it('resolves a worktree session by project ID and returns to the project directory', async () => {
+    const user = userEvent.setup()
+    const homeProject: OpenCodeProject = {
+      id: 'global',
+      canonical: '/home/me',
+      name: 'Me',
+      time: { created: 1, updated: 2, active: 2 },
+      sandboxes: [],
+    }
+    const worktreeSession = makeSession({
+      id: SESSION_ID,
+      projectID: project.id,
+      title: 'Remote chat',
+      location: { directory: '/home/me/.local/share/opencode/worktree/prj_1/feat-1' },
+    })
+    const { capturedPathname, capturedSearch } = renderRemoteSession({
+      projects: [homeProject, project],
+      session: worktreeSession,
+    })
+
+    expect(await screen.findByLabelText('Remote server')).toBeInTheDocument()
+    expect(screen.getByText('App')).toBeInTheDocument()
+    expect(screen.queryByText('Me')).not.toBeInTheDocument()
 
     await user.click(await screen.findByRole('button', { name: 'Go back' }))
 

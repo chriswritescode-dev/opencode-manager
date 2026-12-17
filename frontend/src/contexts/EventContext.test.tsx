@@ -37,6 +37,7 @@ import {
   sessionExecutionSucceeded,
   sessionForked,
   sessionIdle,
+  sessionMoved,
   sessionRenamed,
   sessionStatusUpdated,
   sessionUsageUpdated,
@@ -492,6 +493,7 @@ function resetSessionStatus(): void {
     parents: new Map(),
     directories: new Map(),
     sessionServers: new Map(),
+    sessionProjects: new Map(),
     runningShells: new Map(),
     shellRevisions: new Map(),
     shellRevision: 0,
@@ -2558,6 +2560,127 @@ describe('EventProvider permissions and forms', () => {
     })
 
     await waitFor(() => expect(subscribedDirectories(harness.eventStream)).toContain('srv_remote|/remote/repo'))
+  })
+
+  it('subscribes the sandbox directories of enabled remote projects', async () => {
+    const harness = await renderProvider({
+      api: {
+        servers: [makeOpenCodeServer({ id: 'srv_remote', enabled: true })],
+        projects: [{
+          id: 'proj-1',
+          canonical: '/remote/repo',
+          time: { created: 1, updated: 1, active: 1 },
+          sandboxes: ['/remote/repo/.worktrees/feature', ''],
+        }],
+      },
+    })
+
+    await waitFor(() =>
+      expect(subscribedDirectories(harness.eventStream)).toContain('srv_remote|/remote/repo/.worktrees/feature'),
+    )
+    expect(subscribedDirectories(harness.eventStream)).toContain('srv_remote|/remote/repo')
+    expect(subscribedDirectories(harness.eventStream)).not.toContain('srv_remote|')
+  })
+
+  it('records the project of a created session and invalidates its project list', async () => {
+    const queryClient = createTestQueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+
+    harness.push(sessionCreated('session-9', { directory: '/repo' }))
+
+    expect(useSessionStatus.getState().sessionProjects.get('session-9')).toBe('project_1')
+    await waitFor(() => expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
+  it('invalidates the source and destination project lists when a moved session has a known project', async () => {
+    const queryClient = createTestQueryClient()
+    const sourceKey = ['opencode', 'sessions', '', { project: 'project_0' }]
+    const destinationKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const unrelatedKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(sourceKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(destinationKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(unrelatedKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+    useSessionStatus.getState().setSessionProject('session-9', 'project_0')
+
+    harness.push(sessionMoved('session-9', '/elsewhere', { directory: '/repo' }))
+
+    expect(useSessionStatus.getState().sessionProjects.get('session-9')).toBe('project_1')
+    await waitFor(() => expect(queryClient.getQueryState(sourceKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(destinationKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(unrelatedKey)?.isInvalidated).toBe(false)
+  })
+
+  it('invalidates project-scoped session lists when a moved session has no known project', async () => {
+    const queryClient = createTestQueryClient()
+    const staleSourceKey = ['opencode', 'sessions', '', { project: 'project_0' }]
+    const destinationKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    queryClient.setQueryData(staleSourceKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(destinationKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+
+    harness.push(sessionMoved('session-9', '/elsewhere', { directory: '/repo' }))
+
+    expect(useSessionStatus.getState().sessionProjects.get('session-9')).toBe('project_1')
+    await waitFor(() => expect(queryClient.getQueryState(staleSourceKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(destinationKey)?.isInvalidated).toBe(true)
+  })
+
+  it('invalidates only the known project session list when a session execution succeeds', async () => {
+    const queryClient = createTestQueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+    useSessionStatus.getState().setSessionProject('session-9', 'project_1')
+
+    harness.push(sessionExecutionSucceeded('session-9', { directory: '/repo' }))
+
+    await waitFor(() => expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
+  it('forgets a deleted session and invalidates only its known project session list', async () => {
+    const queryClient = createTestQueryClient()
+    const projectOneKey = ['opencode', 'sessions', '', { project: 'project_1' }]
+    const projectTwoKey = ['opencode', 'sessions', '', { project: 'project_2' }]
+    queryClient.setQueryData(projectOneKey, { pages: [], pageParams: [] })
+    queryClient.setQueryData(projectTwoKey, { pages: [], pageParams: [] })
+    const harness = await renderProvider({ queryClient })
+    useSessionStatus.getState().setSessionProject('session-9', 'project_1')
+
+    harness.push(sessionDeleted('session-9', { directory: '/repo' }))
+
+    expect(useSessionStatus.getState().sessionProjects.has('session-9')).toBe(false)
+    await waitFor(() => expect(queryClient.getQueryState(projectOneKey)?.isInvalidated).toBe(true))
+    expect(queryClient.getQueryState(projectTwoKey)?.isInvalidated).toBe(false)
+  })
+
+  it('invalidates the projects query when a project is updated', async () => {
+    const queryClient = createTestQueryClient()
+    const projectsKey = ['opencode', 'projects']
+    queryClient.setQueryData(projectsKey, [])
+    const harness = await renderProvider({ queryClient })
+
+    harness.push({
+      id: 'evt_project_updated',
+      created: 1,
+      type: 'project.updated',
+      data: {
+        id: 'project_1',
+        canonical: '/repo',
+        time: { created: 1, updated: 2, active: 2 },
+        sandboxes: [],
+      },
+    })
+
+    await waitFor(() => expect(queryClient.getQueryState(projectsKey)?.isInvalidated).toBe(true))
   })
 
   it('does not fetch projects for disabled remote servers', async () => {

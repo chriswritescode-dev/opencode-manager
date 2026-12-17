@@ -17,6 +17,7 @@ interface SessionListProps {
   directory?: string;
   directories?: string[];
   createDirectory?: string;
+  project?: { id: string; subpath?: string };
   onSelectSession: (sessionID: string) => void;
   renderSessions?: (args: SessionListRenderArgs) => ReactNode;
 }
@@ -31,6 +32,7 @@ export const SessionList = ({
   directory,
   directories,
   createDirectory,
+  project,
   onSelectSession,
   renderSessions,
 }: SessionListProps) => {
@@ -55,7 +57,7 @@ export const SessionList = ({
     isFetchingNextPage,
     isFetchNextPageError,
     canFetchNextPage,
-  } = useSessionSearch(directoriesList);
+  } = useSessionSearch(directoriesList, { project });
   const deleteSession = useDeleteSession(directoriesList);
   const createSession = useCreateSession(sessionCreateDirectory, (newSession) => {
     onSelectSession(newSession.id);

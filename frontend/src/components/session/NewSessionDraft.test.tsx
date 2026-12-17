@@ -19,6 +19,7 @@ const homeRoutes: FetchRoute[] = [
   { method: 'GET', path: '/api/opencode-servers', respond: () => ({ json: { servers: [] } }) },
   { method: 'GET', path: '/api/opencode-servers/status', respond: () => ({ json: { statuses: [] } }) },
   { method: 'GET', path: '/api/opencode/api/session', respond: () => ({ json: { data: [], cursor: {} } }) },
+  { method: 'GET', path: '/api/opencode/api/project', respond: () => ({ json: [] }) },
   { method: 'GET', path: '/api/opencode/api/session/active', respond: () => ({ json: { data: {} } }) },
   { method: 'GET', path: '/api/opencode/api/permission/request', respond: () => ({ json: { data: [] } }) },
   { method: 'GET', path: '/api/opencode/api/form', respond: () => ({ json: { data: [] } }) },
@@ -197,6 +198,71 @@ describe('HomeRoute', () => {
 
     await waitFor(() => expect(screen.getByText('Alpha', { selector: 'p' })).toBeInTheDocument())
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }, 20000)
+
+  it('ranks the owning repo for a local worktree session by project ID', async () => {
+    installNavigationRequest()
+    installWindowSize(500)
+    const { HomeRoute } = await import('@/App')
+    renderWithProviders(<HomeRoute />, {
+      route: '/',
+      events: true,
+      tts: true,
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      fetchRoutes: [
+        {
+          method: 'GET',
+          path: '/api/opencode/api/session',
+          respond: () => ({
+            json: {
+              data: [
+                makeSession({
+                  id: 'ses_worktree',
+                  projectID: 'proj_alpha',
+                  location: { directory: '/work/worktrees/alpha-feat' },
+                  time: { created: 1, updated: 200 },
+                }),
+                makeSession({
+                  id: 'ses_beta',
+                  projectID: 'proj_beta',
+                  location: { directory: '/work/beta' },
+                  time: { created: 1, updated: 100 },
+                }),
+              ],
+              cursor: {},
+            },
+          }),
+        },
+        {
+          method: 'GET',
+          path: '/api/opencode/api/project',
+          respond: () => ({
+            json: [
+              {
+                id: 'proj_alpha',
+                name: 'Alpha',
+                canonical: '/work/alpha',
+                time: { created: 1, updated: 1 },
+                sandboxes: [],
+              },
+            ],
+          }),
+        },
+        ...draftProjectRoutes,
+      ],
+      fetchFallback: () => ({ json: { data: [] } }),
+    })
+
+    expect(await screen.findByTestId('new-session-draft')).toBeInTheDocument()
+    const recent = await screen.findByRole('group', { name: 'Recent projects' })
+    await waitFor(() => {
+      const names = within(recent)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+      expect(names[0]).toContain('Alpha')
+      expect(names[1]).toContain('Beta')
+    })
+    expect(within(recent).getByRole('button', { name: /Alpha/ })).toHaveAttribute('aria-pressed', 'true')
   }, 20000)
 
   it('opens the project tools sheet from the phone draft header', async () => {

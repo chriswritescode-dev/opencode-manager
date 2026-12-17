@@ -193,6 +193,33 @@ describe('useSessionSearch', () => {
     expect(request?.searchParams.get('directory')).toBeNull()
   })
 
+  it('keeps sessions outside the provided directories when reading all directories', async () => {
+    server.setSessions([
+      makeTestSession('ses_root', 'root', '/w/a', 2),
+      makeTestSession('ses_wt', 'worktree', '/w/other', 1),
+    ])
+    const { result } = renderSearch(['/w/a'], { allDirectories: true }, server)
+
+    await waitFor(() => expect(result.current.filteredSessions).toHaveLength(2))
+
+    expect(result.current.filteredSessions.map((session) => session.id)).toEqual(['ses_root', 'ses_wt'])
+  })
+
+  it('forwards a project scope without a subpath', async () => {
+    server.setSessions([
+      makeTestSession('ses_root', 'root', '/w/a', 2),
+      makeTestSession('ses_wt', 'worktree', '/w/other', 1),
+    ])
+    const { result, fetchFake } = renderSearch(['/w/a'], { project: { id: 'proj_x' } }, server)
+
+    await waitFor(() => expect(result.current.filteredSessions).toHaveLength(2))
+
+    const request = lastSessionRequest(fetchFake)
+    expect(request?.searchParams.get('project')).toBe('proj_x')
+    expect(request?.searchParams.get('subpath')).toBeNull()
+    expect(request?.searchParams.get('directory')).toBeNull()
+  })
+
   it('hides walkthrough helper sessions from the session list', async () => {
     server.setSessions([
       makeTestSession('ses_user', 'user task', '/w/a', 2),

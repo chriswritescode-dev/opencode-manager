@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FolderGit2, GitBranch, Loader2, Plus, Server } from 'lucide-react'
-import { remoteProjectName } from '@/api/opencode'
+import { findRemoteProjectForDirectory, isRemoteProjectRoot, remoteProjectName } from '@/api/opencode'
 import { useCreateSession } from '@/hooks/useOpenCode'
 import { useRemoteProjects } from '@/hooks/useRemoteProjects'
 import { useVcsInfo } from '@/hooks/useVcsInfo'
@@ -51,13 +51,16 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
   const isReady = server?.enabled === true && Boolean(directory)
   const createSession = useCreateSession(directory)
 
-  const { projects } = useRemoteProjects(serverId)
+  const { projects, isFetchingInitial: projectsLoading } = useRemoteProjects(serverId)
 
   const vcsQuery = useVcsInfo(directory, serverId, { enabled: isReady })
 
   useSSE(directory)
 
-  const project = projects.find((entry) => entry.canonical === directory)
+  const project = directory ? findRemoteProjectForDirectory(projects, directory) : undefined
+  const projectScope = project && directory && isRemoteProjectRoot(project, directory)
+    ? { id: project.id }
+    : undefined
   const branch = vcsQuery.data?.branch.current ?? vcsQuery.data?.branch.default
   const title = project
     ? remoteProjectName(project)
@@ -117,7 +120,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
         </Header>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          {serversLoading && directory ? (
+          {(serversLoading || (isReady && projectsLoading)) && directory ? (
             <div
               role="status"
               aria-label="Loading project"
@@ -164,6 +167,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
               key={directory}
               directory={directory}
               createDirectory={directory}
+              project={projectScope}
               onSelectSession={(sessionId) => navigate(getServerSessionPath(serverId, sessionId))}
             />
           ) : null}

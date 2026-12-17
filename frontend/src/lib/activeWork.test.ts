@@ -13,6 +13,7 @@ import {
   formatActivityWindow,
   hasUnmatchedActiveDirectory,
   needsWorktreeLookup,
+  projectActivityFromIndex,
   repoActivityFromIndex,
   resolveSessionBranch,
   rootSessionID,
@@ -389,6 +390,79 @@ describe('buildServerActivityIndex and serverActivityFromIndex', () => {
     }
 
     expect(buildServerActivityIndex(input)).toBe(buildServerActivityIndex(input))
+  })
+
+  it('matches a worktree session to its project by project id', () => {
+    const index = buildServerActivityIndex({
+      statuses: statuses({ 'ses_wt': { type: 'busy' } }),
+      parents: new Map(),
+      runningShells: noShells,
+      directories: new Map([['ses_wt', 'srv_kitchen|/home/me/app/.worktrees/feature']]),
+      sessionServers: new Map(),
+      sessionProjects: new Map([['ses_wt', 'proj_app']]),
+      pendingInputSessionIDs: [],
+    })
+
+    expect(
+      projectActivityFromIndex(
+        'srv_kitchen',
+        { id: 'proj_app', canonical: '/home/me/app', sandboxes: [] },
+        index,
+      ),
+    ).toBe('running')
+    expect(
+      projectActivityFromIndex(
+        'srv_kitchen',
+        { id: 'proj_other', canonical: '/home/user', sandboxes: [] },
+        index,
+      ),
+    ).toBeNull()
+  })
+
+  it('matches a project by any of its sandboxes', () => {
+    const index = buildServerActivityIndex({
+      statuses: statuses({ session: { type: 'busy' } }),
+      parents: new Map(),
+      runningShells: noShells,
+      directories: new Map([['session', 'srv_kitchen|/home/me/app/.worktrees/feature']]),
+      sessionServers: new Map(),
+      pendingInputSessionIDs: [],
+    })
+
+    expect(
+      projectActivityFromIndex(
+        'srv_kitchen',
+        {
+          id: 'proj_app',
+          canonical: '/home/me/app',
+          sandboxes: ['', '/home/me/app/.worktrees/feature'],
+        },
+        index,
+      ),
+    ).toBe('running')
+  })
+
+  it('prefers needs-input over running for a project', () => {
+    const index = buildServerActivityIndex({
+      statuses: statuses({ busy: { type: 'busy' }, waiting: { type: 'busy' } }),
+      parents: new Map(),
+      runningShells: noShells,
+      directories: new Map([
+        ['busy', 'srv_kitchen|/home/me/app'],
+        ['waiting', 'srv_kitchen|/home/me/app/.worktrees/feature'],
+      ]),
+      sessionServers: new Map(),
+      sessionProjects: new Map([['waiting', 'proj_app']]),
+      pendingInputSessionIDs: ['waiting'],
+    })
+
+    expect(
+      projectActivityFromIndex(
+        'srv_kitchen',
+        { id: 'proj_app', canonical: '/home/me/app', sandboxes: [] },
+        index,
+      ),
+    ).toBe('needs-input')
   })
 })
 

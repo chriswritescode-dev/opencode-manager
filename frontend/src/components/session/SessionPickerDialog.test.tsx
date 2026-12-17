@@ -19,10 +19,15 @@ const repos: Repo[] = [
   makeRepo({ id: 2, name: 'beta', fullPath: '/w/b', localPath: '/w/b' }),
 ]
 
-function session(id: string, title: string, directory = '/w/a', updated = Date.now(), parentID?: string) {
-  const info = makeSession({ id, title, location: { directory }, time: { created: updated, updated } })
-  if (parentID) info.parentID = parentID
-  return info
+function session(id: string, title: string, directory = '/w/a', updated = Date.now(), projectID?: string) {
+  const created = makeSession({
+    id,
+    title,
+    location: { directory },
+    time: { created: updated, updated },
+  })
+  if (projectID) created.projectID = projectID
+  return created
 }
 
 function deferred() {
@@ -39,7 +44,7 @@ interface RenderPickerOptions {
   currentRepo?: Repo | undefined
   activeSessionID?: string
   preferences?: Partial<UserPreferences>
-  remote?: { serverId: string; serverName?: string; projectDirectory?: string }
+  remote?: { serverId: string; serverName?: string; projectDirectory?: string; projectId?: string }
   open?: boolean
   onOpenChange?: (open: boolean) => void
   finePointer?: boolean
@@ -328,9 +333,9 @@ describe('SessionPickerDialog', () => {
       repos: [repos[0]],
       locationProject: { id: 'proj_x', directory: '/w/a', canonical: '/w/a' },
       sessions: [
-        session('ses_root', 'Root session', '/w/a', 3000),
-        session('ses_wt', 'Worktree session', '/w/.opencode/state/opencode/worktree/proj_x/test', 2000),
-        session('ses_schedule', 'Schedule session', '/w/schedule-worktrees/job-11-run-361', 1000),
+        session('ses_root', 'Root session', '/w/a', 3000, 'proj_x'),
+        session('ses_wt', 'Worktree session', '/w/.opencode/state/opencode/worktree/proj_x/test', 2000, 'proj_x'),
+        session('ses_schedule', 'Schedule session', '/w/schedule-worktrees/job-11-run-361', 1000, 'proj_x'),
       ],
     })
 
@@ -989,6 +994,37 @@ describe('SessionPickerDialog', () => {
             .some((request) => request.path.startsWith('/api/opencode/servers/srv_kitchen/api/session')),
         ).toBe(true),
       )
+    })
+
+    it('queries linked server sessions by project ID so worktree sessions are included', async () => {
+      const worktreeSession = makeSession({
+        id: 'ses_worktree',
+        projectID: 'p1',
+        title: 'Worktree session',
+        location: { directory: '/home/me/.local/share/opencode/worktree/p1/feat' },
+        time: { created: Date.now(), updated: Date.now() },
+      })
+      const server = createSessionServer({
+        repos,
+        remoteServers: [kitchen],
+        remoteSessions: [remoteSession, worktreeSession],
+      })
+      renderPicker(server, {
+        remote: {
+          serverId: 'srv_kitchen',
+          serverName: 'Kitchen',
+          projectDirectory: '/home/me/app',
+          projectId: 'p1',
+        },
+      })
+
+      expect(await screen.findByRole('option', { name: /Worktree session/ })).toBeInTheDocument()
+      await waitFor(() => {
+        const request = server
+          .sessionRequests()
+          .find((candidate) => candidate.path.startsWith('/api/opencode/servers/srv_kitchen/api/session'))
+        expect(request?.searchParams.get('project')).toBe('p1')
+      })
     })
 
     it('navigates a remote active work row through the owning server', async () => {
