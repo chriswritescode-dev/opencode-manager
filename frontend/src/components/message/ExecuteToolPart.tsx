@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import { Loader2 } from 'lucide-react'
 import { z } from 'zod'
 import { toolContentText, type SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
-import { useSettings } from '@/hooks/useSettings'
+import { useSettingPreference } from '@/hooks/useSettings'
 import { useMobile } from '@/hooks/useMobile'
 import { toolMetadata } from '@/lib/backgroundWork'
 import { clampDisplayText } from '@/lib/clampDisplayText'
@@ -191,8 +191,8 @@ function ExecuteCallRow({ call, onFileClick }: { call: ExecuteCall; onFileClick?
 }
 
 export function ExecuteToolPart({ part, isWaitingPermission, onFileClick }: ExecuteToolPartProps) {
-  const { preferences } = useSettings()
-  const [detailsOpen, setDetailsOpen] = useToolDetailsState(preferences?.expandToolCalls ?? false)
+  const expandToolCalls = useSettingPreference('expandToolCalls', false)
+  const [detailsOpen, setDetailsOpen] = useToolDetailsState(expandToolCalls)
   const previewCallLimit = useMobile() ? MOBILE_PREVIEW_CALL_LIMIT : PREVIEW_CALL_LIMIT
   const metadataParse = JsonObjectSchema.safeParse(toolMetadata(part))
   const metadata = metadataParse.success ? metadataParse.data : {}

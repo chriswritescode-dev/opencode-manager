@@ -760,6 +760,44 @@ describe('buildTranscriptLayouts low verbosity', () => {
     expect(second.get('m1')).not.toBe(first.get('m1'))
     expect(memberIds(requireActivity(requireLayout(second, 'm1')).members)).toEqual(['r1', 'sh2'])
   })
+
+  it('reuses historical layouts by reference when session busy toggles', () => {
+    const messages = [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+      assistant([text('done')], { id: 'm2', finish: 'stop' }),
+    ]
+    const idle = buildTranscriptLayouts(messages, { ...lowOptions, sessionBusy: false })
+    const busy = buildTranscriptLayouts(messages, { ...lowOptions, sessionBusy: true }, idle)
+    expect(busy.get('m1')).toBe(idle.get('m1'))
+    expect(busy.get('m2')).toBe(idle.get('m2'))
+    const idleAgain = buildTranscriptLayouts(messages, { ...lowOptions, sessionBusy: false }, busy)
+    expect(idleAgain.get('m1')).toBe(idle.get('m1'))
+    expect(idleAgain.get('m2')).toBe(idle.get('m2'))
+  })
+
+  it('keeps the footer off while busy tool steps stream and shows it once on visible streaming text', () => {
+    const m1 = assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' })
+    const m2 = assistant([], { id: 'm2', finish: undefined, time: { created: 2 } })
+    const m2Tool = assistant([streamingTool('sh1', 'shell')], { id: 'm2', finish: undefined, time: { created: 2 } })
+    const m3 = assistant([text('Working')], { id: 'm3', finish: undefined, time: { created: 3 } })
+    const busy = { ...lowOptions, sessionBusy: true }
+
+    const afterToolStep = buildTranscriptLayouts([m1], busy)
+    expect(requireLayout(afterToolStep, 'm1').footer).toBe(false)
+
+    const afterEmptyStep = buildTranscriptLayouts([m1, m2], busy, afterToolStep)
+    expect(requireLayout(afterEmptyStep, 'm1').footer).toBe(false)
+    expect(requireLayout(afterEmptyStep, 'm2').footer).toBe(false)
+
+    const afterStreamingTool = buildTranscriptLayouts([m1, m2Tool], busy, afterEmptyStep)
+    expect(requireLayout(afterStreamingTool, 'm1').footer).toBe(false)
+    expect(requireLayout(afterStreamingTool, 'm2').footer).toBe(false)
+
+    const afterText = buildTranscriptLayouts([m1, m2Tool, m3], busy, afterStreamingTool)
+    expect(requireLayout(afterText, 'm1').footer).toBe(false)
+    expect(requireLayout(afterText, 'm2').footer).toBe(false)
+    expect(requireLayout(afterText, 'm3').footer).toBe(true)
+  })
 })
 
 describe('activityLabel', () => {

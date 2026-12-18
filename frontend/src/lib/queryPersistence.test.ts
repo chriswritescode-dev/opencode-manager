@@ -272,7 +272,7 @@ const allowlistedFixtures = [
   {
     label: 'session pins',
     queryKey: [...SESSION_PINS_QUERY_KEY],
-    data: [{ sessionId: 'ses_1', directory: '/work/repo', pinnedAt: 1_700_000_000_000 }],
+    data: [{ sessionId: 'ses_1', directory: '/work/repo', serverId: 'local', pinnedAt: 1_700_000_000_000 }],
   },
   {
     label: 'linked servers',

@@ -85,6 +85,17 @@ export function QueryCachePersistenceProvider({
       })
     }
 
+    const flushPendingSave = () => {
+      activePersister.flush?.()
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave()
+      }
+    }
+    window.addEventListener('pagehide', flushPendingSave)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     if (!hasPersistedCache) {
       setRestoredBuster(buster)
       subscribe()
@@ -106,6 +117,8 @@ export function QueryCachePersistenceProvider({
     return () => {
       cancelled = true
       unsubscribe?.()
+      window.removeEventListener('pagehide', flushPendingSave)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [buster, userId, isLoading, hasPersistedCache, activePersister, queryClient])
 

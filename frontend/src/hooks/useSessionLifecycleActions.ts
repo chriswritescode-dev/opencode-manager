@@ -1,5 +1,4 @@
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import { buildPinnedSessionKeys, buildSessionKey } from '@/lib/sessionKey'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { showToast } from '@/lib/toast'
@@ -20,11 +19,11 @@ export function useSessionLifecycleActions(session: SessionInfo | undefined, ser
   const setHidden = useSessionAttentionStore((state) => state.setHidden)
 
   const directory = session?.location.directory
-  const pinnedKeys = buildPinnedSessionKeys(pins ?? [])
+  const pinnedKeys = buildPinnedSessionKeys(pins ?? [], serverId)
   const isPinned = session && directory
     ? pinnedKeys.has(buildSessionKey(directory, session.id))
     : false
-  const canPin = Boolean(session) && isLocalOpenCodeServer(serverId) && !session?.parentID
+  const canPin = Boolean(session && directory && !session.parentID)
   const isUnread = session
     ? isSessionUnread({
         record,
@@ -38,7 +37,7 @@ export function useSessionLifecycleActions(session: SessionInfo | undefined, ser
 
   const togglePin = () => {
     if (!session || !directory || !canPin) return
-    togglePinMutation.mutate({ sessionId: session.id, directory, pinned: !isPinned })
+    togglePinMutation.mutate({ sessionId: session.id, directory, serverId, pinned: !isPinned })
   }
 
   const toggleUnread = () => {

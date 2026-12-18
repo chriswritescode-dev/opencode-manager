@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import { z } from 'zod'
 import type { SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
-import { useSettings } from '@/hooks/useSettings'
+import { useSettingPreference } from '@/hooks/useSettings'
 import { useMobile } from '@/hooks/useMobile'
 import { isLocalOpenCodeServer, useOpenCodeServerId } from '@/contexts/opencode-server-context'
 import { JsonObjectSchema, type JsonObject } from '@opencode-manager/shared/utils'
@@ -60,7 +60,8 @@ interface FileToolRenderProps {
 }
 
 function FileToolRender({ part, filediff, filePath, content, toolName, onFileClick }: FileToolRenderProps) {
-  const { preferences } = useSettings()
+  const expandDiffs = useSettingPreference('expandDiffs', true)
+  const expandToolCalls = useSettingPreference('expandToolCalls', false)
   const isMobile = useMobile()
   const isRemoteServer = !isLocalOpenCodeServer(useOpenCodeServerId())
   const isReadTool = toolName === 'Read'
@@ -69,8 +70,8 @@ function FileToolRender({ part, filediff, filePath, content, toolName, onFileCli
   const isFileLink = Boolean(onFileClick) && !isRemoteServer
 
   const defaultExpanded = hasDiff || toolName === 'Write'
-    ? (preferences?.expandDiffs ?? true)
-    : (preferences?.expandToolCalls ?? false)
+    ? expandDiffs
+    : expandToolCalls
   const [detailsOpen, setDetailsOpen] = useToolDetailsState(defaultExpanded)
   const relativePath = filePath ? getRelativePath(filePath) : undefined
   const detailsTitle = relativePath ? `${toolName} ${relativePath}` : toolName

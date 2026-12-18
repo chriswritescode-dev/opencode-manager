@@ -5,6 +5,7 @@ import { useMobileDrawer } from '@/hooks/useMobileDrawer'
 import { useSessionPickerNavigation } from '@/hooks/useSessionPickerNavigation'
 import { parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
+import { CrossServerRecentSection } from './CrossServerRecentSection'
 import { DrawerArchivedList } from './DrawerArchivedList'
 import { DrawerSessionRow } from './DrawerSessionRow'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
@@ -198,6 +199,12 @@ export function DrawerSessionList({
     >
       {!isSearching && notice !== null && <SwitchNotice notice={notice} onDismiss={onDismissNotice} />}
       <InboxCatchUpRow isSearching={isSearching} />
+      <CrossServerRecentSection
+        variant="drawer"
+        enabled={!isSearching && !isSwitching}
+        isCurrent={isCurrent}
+        peekOffset={peekOffset}
+      />
       {isSwitching ? (
         <GhostRows />
       ) : isLoading ? (
@@ -237,13 +244,15 @@ export function DrawerSessionList({
         </>
       ) : (
         <>
-          {isLocal && (
+          {(isLocal || pinned.length > 0) && (
             <section aria-label="Pinned">
               <SectionHeading>Pinned</SectionHeading>
-              <AssistantRow
-                onSelect={() => navigation.onNavigate('/assistant')}
-                isCurrent={pathname === '/assistant'}
-              />
+              {isLocal && (
+                <AssistantRow
+                  onSelect={() => navigation.onNavigate('/assistant')}
+                  isCurrent={pathname === '/assistant'}
+                />
+              )}
               {pinned.map((entry) => (
                 <DrawerSessionRow
                   key={entry.key}

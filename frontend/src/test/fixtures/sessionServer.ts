@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  LOCAL_OPENCODE_SERVER_ID,
   ToggleSessionPinRequestSchema,
   type SessionPin,
 } from '@opencode-manager/shared/schemas'
@@ -141,14 +142,14 @@ export function createSessionServer(options: SessionServerOptions = {}): Session
     respond: (request) => {
       const parsed = ToggleSessionPinRequestSchema.safeParse(request.body)
       if (parsed.success) {
-        const { sessionId, directory, pinned } = parsed.data
+        const { sessionId, directory, pinned, serverId } = parsed.data
+        const matchesOtherPin = (pin: SessionPin) =>
+          pin.sessionId !== sessionId ||
+          pin.directory !== directory ||
+          (pin.serverId ?? LOCAL_OPENCODE_SERVER_ID) !== serverId
         pins = pinned
-          ? [...pins.filter((pin) => pin.sessionId !== sessionId || pin.directory !== directory), {
-              sessionId,
-              directory,
-              pinnedAt: Date.now(),
-            }]
-          : pins.filter((pin) => pin.sessionId !== sessionId || pin.directory !== directory)
+          ? [...pins.filter(matchesOtherPin), { sessionId, directory, serverId, pinnedAt: Date.now() }]
+          : pins.filter(matchesOtherPin)
       }
       return { json: { pins } }
     },

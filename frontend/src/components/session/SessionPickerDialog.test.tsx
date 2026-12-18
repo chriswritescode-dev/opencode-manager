@@ -921,6 +921,7 @@ describe('SessionPickerDialog', () => {
       expect(fetchFake.lastRequest('PUT', '/api/session-pins')?.body).toEqual({
         sessionId: 'ses_run',
         directory: '/w/b',
+        serverId: 'local',
         pinned: true,
       }),
     )
@@ -1095,7 +1096,7 @@ describe('SessionPickerDialog', () => {
       await waitFor(() => expect(screen.queryByText(/Press Ctrl\+D again/)).not.toBeInTheDocument())
     })
 
-    it('offers Delete but not Pin in a remote active work row menu', async () => {
+    it('offers Pin and Delete in a remote active work row menu', async () => {
       const user = userEvent.setup()
       const server = createSessionServer({
         repos,
@@ -1107,11 +1108,19 @@ describe('SessionPickerDialog', () => {
 
       await screen.findByRole('option', { name: /Remote session/ })
       await user.click(screen.getByRole('button', { name: 'Session actions' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Pin' }))
 
-      expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: 'Pin' })).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(fetchFake.lastRequest('PUT', '/api/session-pins')?.body).toEqual({
+          sessionId: 'ses_remote',
+          directory: '/home/me/app',
+          serverId: 'srv_kitchen',
+          pinned: true,
+        }),
+      )
 
-      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+      await user.click(screen.getByRole('button', { name: 'Session actions' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
       const dialog = await screen.findByRole('dialog', { name: 'Delete Session' })
       await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
@@ -1119,6 +1128,41 @@ describe('SessionPickerDialog', () => {
         expect(
           fetchFake.findRequests('DELETE', '/api/opencode/servers/srv_kitchen/api/session/ses_remote'),
         ).toHaveLength(1),
+      )
+    })
+
+    it('shows a pinned remote session under the Pinned section and unpins it with its serverId', async () => {
+      const user = userEvent.setup()
+      const pinnedAt = Date.now()
+      const server = createSessionServer({
+        repos,
+        remoteServers: [kitchen],
+        remoteSessions: [remoteSession],
+        pins: [
+          {
+            sessionId: 'ses_remote',
+            directory: '/home/me/app',
+            serverId: 'srv_kitchen',
+            pinnedAt,
+          },
+        ],
+      })
+      const { fetchFake } = renderPicker(server, { remote })
+
+      expect(await screen.findByText('Pinned')).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: /Remote session/ })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Session actions' }))
+      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+      await user.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
+
+      await waitFor(() =>
+        expect(fetchFake.lastRequest('PUT', '/api/session-pins')?.body).toEqual({
+          sessionId: 'ses_remote',
+          directory: '/home/me/app',
+          serverId: 'srv_kitchen',
+          pinned: false,
+        }),
       )
     })
 

@@ -3,7 +3,12 @@ import type { Database } from 'bun:sqlite'
 import { z } from 'zod'
 import { createTestDatabase } from '../../test/helpers/test-database'
 import { selectRow } from './rows'
-import { listSessionPins, setSessionPin, ensureSessionPinsTable } from './session-pins'
+import {
+  deleteSessionPinsForServer,
+  ensureSessionPinsTable,
+  listSessionPins,
+  setSessionPin,
+} from './session-pins'
 
 const TableNameRowSchema = z.object({ name: z.string() })
 
@@ -26,11 +31,12 @@ describe('session-pins', () => {
   })
 
   describe('setSessionPin', () => {
-    it('pinning returns array with the pin', () => {
+    it('pinning returns array with the pin and defaults serverId to local', () => {
       const pins = setSessionPin(db, 'ses_1', '/w/a', true)
       expect(pins).toHaveLength(1)
       expect(pins[0]!.sessionId).toBe('ses_1')
       expect(pins[0]!.directory).toBe('/w/a')
+      expect(pins[0]!.serverId).toBe('local')
       expect(pins[0]!.pinnedAt).toEqual(expect.any(Number))
     })
 
@@ -53,6 +59,13 @@ describe('session-pins', () => {
       expect(pins.map(p => p.directory).sort()).toEqual(['/w/a', '/w/b'])
     })
 
+    it('same sessionId and directory on different servers produces distinct pins', () => {
+      setSessionPin(db, 'ses_1', '/w/a', true)
+      const pins = setSessionPin(db, 'ses_1', '/w/a', true, 'srv_remote')
+      expect(pins).toHaveLength(2)
+      expect(pins.map(p => p.serverId).sort()).toEqual(['local', 'srv_remote'])
+    })
+
     it('unpinning removes only that pin', () => {
       setSessionPin(db, 'ses_1', '/w/a', true)
       setSessionPin(db, 'ses_1', '/w/b', true)
@@ -60,6 +73,35 @@ describe('session-pins', () => {
       const afterUnpin = setSessionPin(db, 'ses_1', '/w/a', false)
       expect(afterUnpin).toHaveLength(1)
       expect(afterUnpin[0]!.directory).toBe('/w/b')
+    })
+
+    it('unpinning removes only the matching server pin', () => {
+      setSessionPin(db, 'ses_1', '/w/a', true)
+      setSessionPin(db, 'ses_1', '/w/a', true, 'srv_remote')
+
+      const afterUnpin = setSessionPin(db, 'ses_1', '/w/a', false, 'srv_remote')
+      expect(afterUnpin).toHaveLength(1)
+      expect(afterUnpin[0]!.serverId).toBe('local')
+    })
+  })
+
+  describe('deleteSessionPinsForServer', () => {
+    it('removes only pins for the given server', () => {
+      setSessionPin(db, 'ses_1', '/w/a', true)
+      setSessionPin(db, 'ses_2', '/w/b', true, 'srv_remote')
+      setSessionPin(db, 'ses_3', '/w/c', true, 'srv_other')
+
+      deleteSessionPinsForServer(db, 'srv_remote')
+
+      const pins = listSessionPins(db)
+      expect(pins).toHaveLength(2)
+      expect(pins.map(p => p.serverId).sort()).toEqual(['local', 'srv_other'])
+    })
+
+    it('does nothing when the session_pins table is missing', () => {
+      db.run('DROP TABLE session_pins')
+
+      expect(() => deleteSessionPinsForServer(db, 'srv_remote')).not.toThrow()
     })
   })
 

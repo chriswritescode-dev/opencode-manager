@@ -351,12 +351,12 @@ export const useDeleteSession = (directory?: string | string[], serverIdOverride
     },
     onSuccess: ({ deleted }, variables) => {
       removeDeletedSessionsFromListCaches(queryClient, variables, serverId);
-      cleanupSessionPins(queryClient, variables, primaryDirectory);
+      cleanupSessionPins(queryClient, variables, primaryDirectory, serverId);
       showToast.success(deleted === 1 ? 'Session deleted' : `${deleted} sessions deleted`);
     },
     onError: (_error, variables) => {
       invalidateSessionListCaches(queryClient);
-      cleanupSessionPins(queryClient, variables, primaryDirectory);
+      cleanupSessionPins(queryClient, variables, primaryDirectory, serverId);
       showToast.error('Failed to delete sessions');
     },
   });
@@ -395,11 +395,12 @@ const removeDeletedSessionsFromListCaches = (
 const cleanupSessionPins = (
   queryClient: ReturnType<typeof useQueryClient>,
   variables: DeleteSessionTarget | DeleteSessionTarget[],
-  primaryDirectory?: string,
+  primaryDirectory: string | undefined,
+  serverId: string,
 ) => {
   const pins = queryClient.getQueryData<SessionPin[]>(SESSION_PINS_QUERY_KEY) ?? [];
   if (pins.length === 0) return;
-  const pinnedKeys = buildPinnedSessionKeys(pins);
+  const pinnedKeys = buildPinnedSessionKeys(pins, serverId);
   const targets = (Array.isArray(variables) ? variables : [variables])
     .map((target) => ({
       sessionId: getDeleteSessionTargetId(target),
@@ -408,7 +409,7 @@ const cleanupSessionPins = (
     .filter((target) => pinnedKeys.has(buildSessionKey(target.directory, target.sessionId)));
   if (targets.length === 0) return;
   void Promise.allSettled(
-    targets.map((target) => toggleSessionPin({ ...target, pinned: false })),
+    targets.map((target) => toggleSessionPin({ ...target, serverId, pinned: false })),
   ).then(() => {
     void queryClient.invalidateQueries({ queryKey: SESSION_PINS_QUERY_KEY });
   });
