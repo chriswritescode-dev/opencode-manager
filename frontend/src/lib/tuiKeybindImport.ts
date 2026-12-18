@@ -45,6 +45,7 @@ const ACTION_BY_TUI_NAME = new Map<string, KeyboardShortcutAction>([
   ['agent.cycle', 'toggleMode'],
   ['variant.cycle', 'variantCycle'],
   ['model.cycle_favorite', 'favoriteCycle'],
+  ['session.verbosity.cycle', 'verbosityCycle'],
   ['session.undo', 'undo'],
   ['session.redo', 'redo'],
   ['session.compact', 'compact'],

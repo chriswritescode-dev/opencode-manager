@@ -103,6 +103,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS = {
   halfPageUp: 'Ctrl+U',
   halfPageDown: 'Ctrl+D',
   speakVisible: 'S',
+  verbosityCycle: '',
 } satisfies Record<string, string>;
 
 export type KeyboardShortcutAction = keyof typeof DEFAULT_KEYBOARD_SHORTCUTS;

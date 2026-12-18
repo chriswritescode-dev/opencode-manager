@@ -41,6 +41,7 @@ import { saveFile } from "@/lib/download";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { getMessagesContentVersion } from "./sessionContentVersion";
 import { useSpeakVisibleMessages } from "@/hooks/useSpeakVisibleMessages";
+import { useTranscriptVerbosityCycle } from "@/components/message/useTranscriptVerbosityCycle";
 import { showToast } from "@/lib/toast";
 import { getWorkspaceFilePath } from "@/lib/markdownLinks";
 import { getRepoDisplayName, getDirectoryName, cn } from "@/lib/utils";
@@ -141,6 +142,7 @@ export function SessionDetail() {
     [isRemoteServer, isAssistantSession, repoId],
   );
   const { preferences, updateSettings } = useSettings();
+  const cycleTranscriptVerbosity = useTranscriptVerbosityCycle();
   const { open: openSettings, openTab: openSettingsTab } = useSettingsDialog();
   const messageContainerRef = useRef<HTMLDivElement>(null);
   const [messageContainer, setMessageContainer] = useState<HTMLDivElement | null>(null);
@@ -848,6 +850,7 @@ export function SessionDetail() {
     toggleMode: () => promptInputRef.current?.cycleAgent(),
     variantCycle: () => promptInputRef.current?.cycleVariant(),
     favoriteCycle: () => promptInputRef.current?.cycleFavoriteModel(),
+    verbosityCycle: cycleTranscriptVerbosity,
     submit: () => document.querySelector<HTMLButtonElement>("[data-submit-prompt]")?.click(),
     abort: isSessionActive ? handleInterruptSession : undefined,
     clearPrompt: handleClearPrompt,
