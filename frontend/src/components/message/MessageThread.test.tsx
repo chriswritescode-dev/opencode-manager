@@ -153,6 +153,28 @@ describe('MessageThread', () => {
     expect(screen.getByText('/repo/b.ts')).toBeInTheDocument()
   })
 
+  it('starts exploration groups collapsed at medium verbosity', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, transcriptVerbosity: 'medium' })
+    const messages = [assistantMessage('1', [readTool('r1', '/repo/a.ts'), readTool('r2', '/repo/b.ts')])]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    const summary = screen.getByRole('button', { name: /Explored: 2 reads/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('/repo/a.ts')).not.toBeInTheDocument()
+  })
+
+  it('starts exploration groups expanded at high verbosity', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, transcriptVerbosity: 'high' })
+    const messages = [assistantMessage('1', [readTool('r1', '/repo/a.ts'), readTool('r2', '/repo/b.ts')])]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    const summary = screen.getByRole('button', { name: /Explored: 2 reads/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('/repo/a.ts')).toBeInTheDocument()
+  })
+
   it('renders exploration tools individually when grouping is disabled', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false, groupToolCalls: false })
     const messages = [assistantMessage('1', [readTool('r1', '/repo/a.ts'), readTool('r2', '/repo/b.ts')])]

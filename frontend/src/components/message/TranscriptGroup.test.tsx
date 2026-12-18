@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 import type { SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
-import { ExplorationGroup } from './ExplorationGroup'
+import { explorationLabel } from '@/lib/explorationGroups'
+import { TranscriptGroup } from './TranscriptGroup'
 import { renderWithProviders } from '@/test/render'
 import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
 
@@ -33,22 +34,34 @@ const readTool = (id: string, status: 'completed' | 'running' | 'error'): Sessio
   }
 }
 
-function renderGroup(parts: SessionMessageAssistantTool[]) {
-  return renderWithProviders(<ExplorationGroup parts={parts} messageID="msg_1" />, {
-    auth: false,
-    theme: false,
-    toaster: false,
-    fetchRoutes: [
-      {
-        method: 'GET',
-        path: '/api/settings',
-        respond: () => ({ json: makeSettingsResponse({ preferences: makeUserPreferences({ expandToolCalls: false }) }) }),
-      },
-    ],
-  })
+function renderGroup(parts: SessionMessageAssistantTool[], options: { defaultExpanded?: boolean } = {}) {
+  const completed = parts.every((part) => part.state.status === 'completed' || part.state.status === 'error')
+  const failed = completed && parts.some((part) => part.state.status === 'error')
+  const status = !completed ? 'running' : failed ? 'failed' : 'completed'
+  return renderWithProviders(
+    <TranscriptGroup
+      members={parts.map((part) => ({ type: 'tool', messageID: 'msg_1', part }))}
+      label={explorationLabel(parts)}
+      status={status}
+      defaultExpanded={options.defaultExpanded ?? false}
+      shellOutcomes={new Map()}
+    />,
+    {
+      auth: false,
+      theme: false,
+      toaster: false,
+      fetchRoutes: [
+        {
+          method: 'GET',
+          path: '/api/settings',
+          respond: () => ({ json: makeSettingsResponse({ preferences: makeUserPreferences({ expandToolCalls: false }) }) }),
+        },
+      ],
+    },
+  )
 }
 
-describe('ExplorationGroup', () => {
+describe('TranscriptGroup', () => {
   it('summarises a successful run and keeps the arrow marker', async () => {
     renderGroup([readTool('r1', 'completed'), readTool('r2', 'completed')])
 
@@ -82,6 +95,13 @@ describe('ExplorationGroup', () => {
 
     fireEvent.click(summary)
 
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('starts expanded when defaultExpanded is set', async () => {
+    renderGroup([readTool('r1', 'completed'), readTool('r2', 'completed')], { defaultExpanded: true })
+
+    const summary = await screen.findByRole('button', { name: /Explored: 2 reads/ })
     expect(summary).toHaveAttribute('aria-expanded', 'true')
   })
 })
