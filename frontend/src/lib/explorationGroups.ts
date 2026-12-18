@@ -121,14 +121,24 @@ function addSource(sources: SessionMessageAssistant[], message: SessionMessageAs
 function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayoutOptions): LowLayoutDraft[] {
   const drafts: LowLayoutDraft[] = []
   let open: { item: ActivityItem; owner: LowLayoutDraft } | null = null
+  let lastTurnDraft: LowLayoutDraft | null = null
+  let turnHasFooter = false
+
+  const closeTurn = () => {
+    if (lastTurnDraft && !turnHasFooter) lastTurnDraft.footer = true
+    lastTurnDraft = null
+    turnHasFooter = false
+  }
 
   for (const message of messages) {
     if (message.type !== 'assistant') {
+      closeTurn()
       open = null
       continue
     }
 
     if (isStandaloneSubAgentMessage(message)) {
+      closeTurn()
       open = null
       drafts.push({
         message,
@@ -180,6 +190,8 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
       draft.footer = true
       draft.fileChanges = true
       open = null
+      lastTurnDraft = draft
+      turnHasFooter = true
       continue
     }
 
@@ -198,19 +210,26 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
       } else {
         draft.fileChanges = true
       }
+      lastTurnDraft = draft
       continue
     }
 
     if (message.finish === undefined && message.time.completed === undefined) {
       draft.footer = true
       draft.fileChanges = true
+      lastTurnDraft = draft
+      turnHasFooter = true
       continue
     }
 
     draft.footer = true
     draft.fileChanges = true
     open = null
+    lastTurnDraft = draft
+    turnHasFooter = true
   }
+
+  if (!options.sessionBusy) closeTurn()
 
   for (const draft of drafts) {
     for (const item of draft.items) {

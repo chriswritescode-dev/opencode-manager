@@ -929,6 +929,23 @@ describe('MessageThread', () => {
     expect(screen.queryByText('STEERING')).toBeNull()
   })
 
+  it('renders step file changes for a partless tool-calls step at low verbosity', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, transcriptVerbosity: 'low' })
+    const messages = [
+      assistantMessage('1', [textPart('   ')], {
+        finish: 'tool-calls',
+        snapshot: { files: ['/workspace/repos/app/src/a.ts'] },
+      }),
+      assistantMessage('2', [textPart('Done')], { finish: 'stop' }),
+    ]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    expect(screen.getByText('File Changes (1 file)')).toBeInTheDocument()
+    expect(screen.getByText('app/src/a.ts')).toBeInTheDocument()
+    expect(screen.getByText('Done')).toBeInTheDocument()
+  })
+
   it('renders step file changes from the assistant snapshot and opens clicked files', () => {
     setupSettings({ simpleChatMode: false, showReasoning: false })
     const onFileClick = vi.fn()

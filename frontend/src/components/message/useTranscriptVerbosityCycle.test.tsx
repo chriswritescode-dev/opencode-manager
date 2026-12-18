@@ -12,8 +12,11 @@ function useCycleWithPreferences() {
   return { cycle, preferences }
 }
 
-async function renderCycle(initial: Partial<UserPreferences> = {}) {
-  const settings = createSettingsServer(initial)
+async function renderCycle(
+  initial: Partial<UserPreferences> = {},
+  options: Parameters<typeof createSettingsServer>[1] = {},
+) {
+  const settings = createSettingsServer(initial, options)
   const result = renderHookWithProviders(() => useCycleWithPreferences(), {
     auth: false,
     theme: false,
@@ -64,5 +67,20 @@ describe('useTranscriptVerbosityCycle', () => {
 
     await expectPatch(result, 'high')
     expect(await screen.findByText('Transcript verbosity: High')).toBeInTheDocument()
+  })
+
+  it('shows an error toast and no success toast when the update fails', async () => {
+    const result = await renderCycle(
+      { transcriptVerbosity: 'medium' },
+      { patch: () => ({ status: 500, json: { error: 'write failed' } }) },
+    )
+
+    act(() => {
+      result.result.current.cycle()
+    })
+
+    await expectPatch(result, 'high')
+    expect(await screen.findByText('Failed to update transcript verbosity')).toBeInTheDocument()
+    expect(screen.queryByText('Transcript verbosity: High')).not.toBeInTheDocument()
   })
 })

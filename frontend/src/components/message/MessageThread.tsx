@@ -492,7 +492,8 @@ const MessageRow = memo(function MessageRow({
     if (!hasRenderableContent(message, simpleChatMode, showReasoning) && !hasError && !message.retry) {
       return null
     }
-    if (layout && layout.items.length === 0 && !layout.footer && !message.error && !message.retry) {
+    const showsFileChanges = !simpleChatMode && layout?.fileChanges === true && (message.snapshot?.files?.length ?? 0) > 0
+    if (layout && layout.items.length === 0 && !layout.footer && !message.error && !message.retry && !showsFileChanges) {
       return null
     }
 
@@ -579,7 +580,7 @@ const MessageRow = memo(function MessageRow({
               ) : null}
             </div>
           ))}
-          {!simpleChatMode && layout?.fileChanges && message.snapshot?.files && (
+          {showsFileChanges && message.snapshot?.files && (
             <StepFileChanges
               files={message.snapshot.files}
               snapshot={message.snapshot.end}

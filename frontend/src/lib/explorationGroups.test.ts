@@ -379,7 +379,7 @@ const lowCases: Array<{
     ],
     check: (layouts) => {
       const layout = requireLayout(layouts, 'm1')
-      expect(layout.footer).toBe(false)
+      expect(layout.footer).toBe(true)
       expect(layout.fileChanges).toBe(false)
       expect(requireActivity(layout).members).toEqual([
         { type: 'tool', messageID: 'm1', part: tool('r1', 'read') },
@@ -409,7 +409,7 @@ const lowCases: Array<{
       expect(owner.sources.map((message) => message.id)).toEqual(['m1', 'm2'])
       const absorbed = requireLayout(layouts, 'm2')
       expect(absorbed.items).toEqual([])
-      expect(absorbed.footer).toBe(false)
+      expect(absorbed.footer).toBe(true)
       expect(absorbed.fileChanges).toBe(false)
     },
   },
@@ -424,7 +424,7 @@ const lowCases: Array<{
     ],
     check: (layouts) => {
       const layout = requireLayout(layouts, 'm1')
-      expect(layout.footer).toBe(false)
+      expect(layout.footer).toBe(true)
       expect(layout.fileChanges).toBe(true)
       expect(layout.items.map((item) => item.type)).toEqual(['part'])
     },
@@ -440,7 +440,7 @@ const lowCases: Array<{
     ],
     check: (layouts) => {
       const layout = requireLayout(layouts, 'm1')
-      expect(layout.footer).toBe(false)
+      expect(layout.footer).toBe(true)
       expect(layout.fileChanges).toBe(true)
       expect(memberIds(requireActivity(layout).members)).toEqual(['r1'])
     },
@@ -513,6 +513,36 @@ const lowCases: Array<{
       const second = requireLayout(layouts, 'm2')
       expect(second.footer).toBe(true)
       expect(memberIds(requireActivity(second).members)).toEqual(['r2'])
+    },
+  },
+  {
+    name: 'restores the footer on the last step of a turn ending at a user boundary',
+    messages: [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+      userMessage(),
+    ],
+    check: (layouts) => {
+      expect(requireLayout(layouts, 'm1').footer).toBe(true)
+    },
+  },
+  {
+    name: 'restores the footer on a trailing tool-calls step when the session is idle',
+    messages: [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+    ],
+    options: { sessionBusy: false },
+    check: (layouts) => {
+      expect(requireLayout(layouts, 'm1').footer).toBe(true)
+    },
+  },
+  {
+    name: 'keeps the footer hidden on a trailing tool-calls step while the session is busy',
+    messages: [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+    ],
+    options: { sessionBusy: true },
+    check: (layouts) => {
+      expect(requireLayout(layouts, 'm1').footer).toBe(false)
     },
   },
   {
