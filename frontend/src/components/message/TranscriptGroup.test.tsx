@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { act, fireEvent, screen } from '@testing-library/react'
 import type { PermissionRequest, SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
@@ -63,6 +64,41 @@ function renderGroup(parts: SessionMessageAssistantTool[], options: { defaultExp
   )
 }
 
+function renderGroupWithToggledDefault(parts: SessionMessageAssistantTool[]) {
+  function Harness() {
+    const [defaultExpanded, setDefaultExpanded] = useState(false)
+    const completed = parts.every((part) => part.state.status === 'completed' || part.state.status === 'error')
+    const failed = completed && parts.some((part) => part.state.status === 'error')
+    const status = !completed ? 'running' : failed ? 'failed' : 'completed'
+    return (
+      <>
+        <button type="button" onClick={() => setDefaultExpanded((value) => !value)}>
+          Toggle default expansion
+        </button>
+        <TranscriptGroup
+          members={parts.map((part) => ({ type: 'tool', messageID: 'msg_1', part }))}
+          label={explorationLabel(parts)}
+          status={status}
+          defaultExpanded={defaultExpanded}
+          shellOutcomes={new Map()}
+        />
+      </>
+    )
+  }
+  return renderWithProviders(<Harness />, {
+    auth: false,
+    theme: false,
+    toaster: false,
+    fetchRoutes: [
+      {
+        method: 'GET',
+        path: '/api/settings',
+        respond: () => ({ json: makeSettingsResponse({ preferences: makeUserPreferences({ expandToolCalls: false }) }) }),
+      },
+    ],
+  })
+}
+
 describe('TranscriptGroup', () => {
   it('summarises a successful run and keeps the arrow marker', async () => {
     renderGroup([readTool('r1', 'completed'), readTool('r2', 'completed')])
@@ -105,6 +141,22 @@ describe('TranscriptGroup', () => {
 
     const summary = await screen.findByRole('button', { name: /Explored: 2 reads/ })
     expect(summary).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('follows defaultExpanded changes on the mounted group', async () => {
+    renderGroupWithToggledDefault([readTool('r1', 'completed'), readTool('r2', 'completed')])
+
+    const summary = await screen.findByRole('button', { name: /Explored: 2 reads/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryAllByText('/repo/a.ts')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle default expansion' }))
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByText('/repo/a.ts')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle default expansion' }))
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryAllByText('/repo/a.ts')).toHaveLength(0)
   })
 
   it('keeps a permission-blocked tool member rendered while collapsed', async () => {

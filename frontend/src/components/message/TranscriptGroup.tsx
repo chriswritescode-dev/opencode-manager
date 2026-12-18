@@ -52,6 +52,11 @@ export const TranscriptGroup = memo(function TranscriptGroup({
   ...shared
 }: TranscriptGroupProps) {
   const [expanded, setExpanded] = useState(defaultExpanded)
+  const [appliedDefault, setAppliedDefault] = useState(defaultExpanded)
+  if (appliedDefault !== defaultExpanded) {
+    setAppliedDefault(defaultExpanded)
+    setExpanded(defaultExpanded)
+  }
 
   return (
     <div className="my-1">
