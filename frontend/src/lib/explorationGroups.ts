@@ -118,16 +118,43 @@ function addSource(sources: SessionMessageAssistant[], message: SessionMessageAs
   if (!sources.includes(message)) sources.push(message)
 }
 
+function isRenderableLowDraft(draft: LowLayoutDraft, options: TranscriptLayoutOptions): boolean {
+  if (draft.message.error !== undefined || draft.message.retry !== undefined) return true
+  if (draft.items.length > 0) return true
+  return (
+    !options.simpleChatMode &&
+    draft.fileChanges &&
+    (draft.message.snapshot?.files?.length ?? 0) > 0
+  )
+}
+
 function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayoutOptions): LowLayoutDraft[] {
   const drafts: LowLayoutDraft[] = []
   let open: { item: ActivityItem; owner: LowLayoutDraft } | null = null
-  let lastTurnDraft: LowLayoutDraft | null = null
-  let turnHasFooter = false
+  let turnDrafts: LowLayoutDraft[] = []
+
+  const placeTurnFooter = (draft: LowLayoutDraft) => {
+    if (isRenderableLowDraft(draft, options)) {
+      draft.footer = true
+      return
+    }
+    draft.footer = false
+    if (turnDrafts.some((candidate) => candidate.footer && isRenderableLowDraft(candidate, options))) return
+    for (let index = turnDrafts.length - 2; index >= 0; index -= 1) {
+      const candidate = turnDrafts[index]
+      if (candidate && isRenderableLowDraft(candidate, options)) {
+        candidate.footer = true
+        return
+      }
+    }
+  }
 
   const closeTurn = () => {
-    if (lastTurnDraft && !turnHasFooter) lastTurnDraft.footer = true
-    lastTurnDraft = null
-    turnHasFooter = false
+    if (turnDrafts.length > 0 && !turnDrafts.some((draft) => draft.footer)) {
+      const last = turnDrafts[turnDrafts.length - 1]
+      if (last) placeTurnFooter(last)
+    }
+    turnDrafts = []
   }
 
   for (const message of messages) {
@@ -153,11 +180,12 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
     const draft: LowLayoutDraft = {
       message,
       items: [],
-      footer: true,
+      footer: false,
       fileChanges: !options.simpleChatMode,
       sources: [message],
     }
     drafts.push(draft)
+    turnDrafts.push(draft)
 
     for (let index = 0; index < message.content.length; index += 1) {
       const part = message.content[index]
@@ -187,11 +215,9 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
     }
 
     if (message.error !== undefined || message.retry !== undefined) {
-      draft.footer = true
       draft.fileChanges = true
       open = null
-      lastTurnDraft = draft
-      turnHasFooter = true
+      placeTurnFooter(draft)
       continue
     }
 
@@ -210,23 +236,18 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
       } else {
         draft.fileChanges = true
       }
-      lastTurnDraft = draft
       continue
     }
 
     if (message.finish === undefined && message.time.completed === undefined) {
-      draft.footer = true
       draft.fileChanges = true
-      lastTurnDraft = draft
-      turnHasFooter = true
+      placeTurnFooter(draft)
       continue
     }
 
-    draft.footer = true
     draft.fileChanges = true
     open = null
-    lastTurnDraft = draft
-    turnHasFooter = true
+    placeTurnFooter(draft)
   }
 
   if (!options.sessionBusy) closeTurn()

@@ -407,9 +407,10 @@ const lowCases: Array<{
         snapshot: 'snap2',
       })
       expect(owner.sources.map((message) => message.id)).toEqual(['m1', 'm2'])
+      expect(owner.footer).toBe(true)
       const absorbed = requireLayout(layouts, 'm2')
       expect(absorbed.items).toEqual([])
-      expect(absorbed.footer).toBe(true)
+      expect(absorbed.footer).toBe(false)
       expect(absorbed.fileChanges).toBe(false)
     },
   },
@@ -523,6 +524,29 @@ const lowCases: Array<{
     ],
     check: (layouts) => {
       expect(requireLayout(layouts, 'm1').footer).toBe(true)
+    },
+  },
+  {
+    name: 'moves the footer to the visible step when a trailing step has empty content',
+    messages: [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+      assistant([], { id: 'm2', finish: 'stop' }),
+    ],
+    check: (layouts) => {
+      expect(requireLayout(layouts, 'm1').footer).toBe(true)
+      expect(requireLayout(layouts, 'm2').footer).toBe(false)
+    },
+  },
+  {
+    name: 'moves the footer to the visible step when a trailing step has only hidden reasoning',
+    messages: [
+      assistant([tool('r1', 'read')], { id: 'm1', finish: 'tool-calls' }),
+      assistant([reasoning('hidden thought')], { id: 'm2', finish: 'stop' }),
+    ],
+    options: { showReasoning: false },
+    check: (layouts) => {
+      expect(requireLayout(layouts, 'm1').footer).toBe(true)
+      expect(requireLayout(layouts, 'm2').footer).toBe(false)
     },
   },
   {

@@ -273,6 +273,19 @@ describe('MessageThread', () => {
     expect(screen.queryByText('pnpm test')).not.toBeInTheDocument()
   })
 
+  it('shows one footer at low when a hidden final step follows a tool-calls step', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false, transcriptVerbosity: 'low' })
+    const messages = [
+      assistantMessage('1', [readTool('r1', '/repo/a.ts')], { finish: 'tool-calls' }),
+      assistantMessage('2', [], { finish: 'stop' }),
+    ]
+
+    renderThread(<MessageThread sessionID="test-session" messages={messages} pending={[]} />)
+
+    expect(screen.getByRole('button', { name: /1 read/ })).toBeInTheDocument()
+    expect(screen.getAllByText('test-model')).toHaveLength(1)
+  })
+
   it('counts visible reasoning in a low activity group and reveals it on expand', () => {
     setupSettings({ simpleChatMode: false, showReasoning: true, transcriptVerbosity: 'low' })
     const messages = [
