@@ -30,6 +30,8 @@ import { readShowArtifactCall } from '@/lib/artifactTool'
 import { DEFAULT_TRANSCRIPT_VERBOSITY } from '@opencode-manager/shared/schemas'
 import type { WalkthroughSource } from '@opencode-manager/shared/schemas'
 import {
+  activityFailureCount,
+  activityLabel,
   buildTranscriptLayouts,
   explorationFailureCount,
   explorationLabel,
@@ -490,6 +492,9 @@ const MessageRow = memo(function MessageRow({
     if (!hasRenderableContent(message, simpleChatMode, showReasoning) && !hasError && !message.retry) {
       return null
     }
+    if (layout && layout.items.length === 0 && !layout.footer && !message.error && !message.retry) {
+      return null
+    }
 
     const standaloneSubAgentMessage = isStandaloneSubAgentMessage(message)
 
@@ -557,6 +562,20 @@ const MessageRow = memo(function MessageRow({
                   onChildSessionClick={onChildSessionClick}
                   onOpenWalkthrough={onOpenWalkthrough}
                 />
+              ) : item.type === 'activity' ? (
+                <TranscriptGroup
+                  members={item.members}
+                  label={activityLabel(item.members, item.live)}
+                  status={item.live ? 'running' : activityFailureCount(item.members) > 0 ? 'failed' : 'completed'}
+                  defaultExpanded={false}
+                  shellOutcomes={shellOutcomes}
+                  directory={directory}
+                  repoFullPath={repoFullPath}
+                  repoLocalPath={repoLocalPath}
+                  onFileClick={onFileClick}
+                  onChildSessionClick={onChildSessionClick}
+                  onOpenWalkthrough={onOpenWalkthrough}
+                />
               ) : null}
             </div>
           ))}
@@ -571,7 +590,7 @@ const MessageRow = memo(function MessageRow({
           {message.error && <MessageError error={message.error} />}
         </div>
 
-        {(layout?.footer ?? true) && (
+        {layout?.footer && (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {!simpleChatMode && (
             <>

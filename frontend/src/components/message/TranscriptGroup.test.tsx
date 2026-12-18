@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
-import type { SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
-import { explorationLabel } from '@/lib/explorationGroups'
+import { act, fireEvent, screen } from '@testing-library/react'
+import type { PermissionRequest, SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
+import { activityLabel, explorationLabel } from '@/lib/explorationGroups'
 import { TranscriptGroup } from './TranscriptGroup'
-import { renderWithProviders } from '@/test/render'
-import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
+import { connectTestEventStream, renderWithProviders } from '@/test/render'
+import { makeRepo, makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
+import { permissionAsked } from '@/test/fixtures/events'
+import { appRoutes } from '@/test/fixtures/appRoutes'
 
 const readTool = (id: string, status: 'completed' | 'running' | 'error'): SessionMessageAssistantTool => {
   if (status === 'completed') {
@@ -103,5 +105,60 @@ describe('TranscriptGroup', () => {
 
     const summary = await screen.findByRole('button', { name: /Explored: 2 reads/ })
     expect(summary).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('keeps a permission-blocked tool member rendered while collapsed', async () => {
+    const repo = makeRepo({ id: 1, fullPath: '/repo' })
+    const runningPart: SessionMessageAssistantTool = {
+      type: 'tool',
+      id: 'call_1',
+      name: 'shell',
+      state: { status: 'running', input: { command: 'git status' }, metadata: {} },
+      time: { created: 1, ran: 2 },
+    }
+    const permission: PermissionRequest = {
+      id: 'permission_1',
+      sessionID: 'ses_1',
+      action: 'shell',
+      resources: ['git status'],
+      source: { type: 'tool', messageID: 'msg_1', id: 'call_1' },
+    }
+    const members = [{ type: 'tool' as const, messageID: 'msg_1', part: runningPart }]
+    const result = renderWithProviders(
+      <TranscriptGroup
+        members={members}
+        label={activityLabel(members, true)}
+        status="running"
+        defaultExpanded={false}
+        shellOutcomes={new Map()}
+      />,
+      {
+        auth: 'authenticated',
+        theme: false,
+        events: true,
+        fetchRoutes: [
+          {
+            method: 'GET',
+            path: '/api/settings',
+            respond: () => ({
+              json: makeSettingsResponse({ preferences: makeUserPreferences({ expandToolCalls: true }) }),
+            }),
+          },
+          ...appRoutes({ repos: [repo], shells: [], sessions: [] }),
+        ],
+      },
+    )
+    await connectTestEventStream(result.eventStream)
+    act(() => {
+      result.eventStream?.message(permissionAsked(permission, { directory: repo.fullPath }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const summary = await screen.findByRole('button', { name: /Running command…/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(await screen.findByText('awaiting permission')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for permission...')).toBeInTheDocument()
   })
 })

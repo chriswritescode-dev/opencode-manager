@@ -1,6 +1,7 @@
 import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import type { TranscriptVerbosity } from '@opencode-manager/shared/schemas'
 import { hasToolRenderableImages } from '@/components/message/ToolContentFiles'
+import { readShowArtifactCall } from '@/lib/artifactTool'
 
 type AssistantContentPart = SessionMessageAssistant['content'][number]
 
@@ -31,6 +32,19 @@ export interface TranscriptLayoutOptions {
 
 const EXPLORATION_TOOLS = new Set(['read', 'glob', 'grep', 'webfetch', 'websearch'])
 
+const ACTIVITY_CATEGORY_ORDER = ['command', 'edit', 'thought', 'read', 'search', 'fetch', 'tool'] as const
+
+type ActivityPart = SessionMessageAssistantTool | Extract<AssistantContentPart, { type: 'reasoning' }>
+type ActivityItem = Extract<TranscriptItem, { type: 'activity' }>
+
+interface LowLayoutDraft {
+  message: SessionMessageAssistant
+  items: TranscriptItem[]
+  footer: boolean
+  fileChanges: boolean
+  sources: SessionMessageAssistant[]
+}
+
 const layoutOptionKeys = new WeakMap<AssistantLayout, string>()
 
 function optionKey(options: TranscriptLayoutOptions): string {
@@ -49,6 +63,14 @@ function isInvisiblePart(part: AssistantContentPart, showReasoning: boolean): bo
   if (part.type === 'text') return part.text.trim().length === 0
   if (part.type === 'reasoning') return !showReasoning || part.text.trim().length === 0
   return false
+}
+
+function isActivityPart(part: AssistantContentPart): part is ActivityPart {
+  if (part.type === 'reasoning') return true
+  if (part.type !== 'tool') return false
+  if (part.name === 'question') return false
+  if (hasToolRenderableImages(part)) return false
+  return readShowArtifactCall(part) === undefined
 }
 
 export function isSubagentTool(
@@ -92,6 +114,119 @@ function buildExplorationItems(message: SessionMessageAssistant, showReasoning: 
   return items
 }
 
+function addSource(sources: SessionMessageAssistant[], message: SessionMessageAssistant): void {
+  if (!sources.includes(message)) sources.push(message)
+}
+
+function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayoutOptions): LowLayoutDraft[] {
+  const drafts: LowLayoutDraft[] = []
+  let open: { item: ActivityItem; owner: LowLayoutDraft } | null = null
+
+  for (const message of messages) {
+    if (message.type !== 'assistant') {
+      open = null
+      continue
+    }
+
+    if (isStandaloneSubAgentMessage(message)) {
+      open = null
+      drafts.push({
+        message,
+        items: buildUngroupedItems(message),
+        footer: true,
+        fileChanges: !options.simpleChatMode,
+        sources: [message],
+      })
+      continue
+    }
+
+    const draft: LowLayoutDraft = {
+      message,
+      items: [],
+      footer: true,
+      fileChanges: !options.simpleChatMode,
+      sources: [message],
+    }
+    drafts.push(draft)
+
+    for (let index = 0; index < message.content.length; index += 1) {
+      const part = message.content[index]
+      if (!part || isInvisiblePart(part, options.showReasoning)) continue
+      if (!isActivityPart(part)) {
+        draft.items.push({ type: 'part', key: `${part.type}-${index}`, messageID: message.id, part })
+        open = null
+        continue
+      }
+      if (!open) {
+        const item: ActivityItem = {
+          type: 'activity',
+          key: `activity-${message.id}-${index}`,
+          members: [],
+          live: false,
+        }
+        draft.items.push(item)
+        open = { item, owner: draft }
+      } else if (open.owner !== draft) {
+        addSource(open.owner.sources, message)
+      }
+      open.item.members.push(
+        part.type === 'reasoning'
+          ? { type: 'reasoning', messageID: message.id, part }
+          : { type: 'tool', messageID: message.id, part },
+      )
+    }
+
+    if (message.error !== undefined || message.retry !== undefined) {
+      draft.footer = true
+      draft.fileChanges = true
+      open = null
+      continue
+    }
+
+    if (message.finish === 'tool-calls') {
+      draft.footer = false
+      const files = message.snapshot?.files
+      if (files && files.length > 0 && open) {
+        open.item.members.push({
+          type: 'files',
+          messageID: message.id,
+          files,
+          snapshot: message.snapshot?.end,
+        })
+        if (open.owner !== draft) addSource(open.owner.sources, message)
+        draft.fileChanges = false
+      } else {
+        draft.fileChanges = true
+      }
+      continue
+    }
+
+    if (message.finish === undefined && message.time.completed === undefined) {
+      draft.footer = true
+      draft.fileChanges = true
+      continue
+    }
+
+    draft.footer = true
+    draft.fileChanges = true
+    open = null
+  }
+
+  for (const draft of drafts) {
+    for (const item of draft.items) {
+      if (item.type !== 'activity') continue
+      const runningMember = item.members.some(
+        (member) =>
+          member.type === 'tool' &&
+          (member.part.state.status === 'streaming' || member.part.state.status === 'running'),
+      )
+      item.live = runningMember || (options.sessionBusy && open?.item === item)
+    }
+  }
+
+  return drafts
+}
+
 function sameSources(a: readonly SessionMessageAssistant[], b: readonly SessionMessageAssistant[]): boolean {
   return a.length === b.length && a.every((message, index) => message === b[index])
 }
@@ -131,6 +266,32 @@ export function buildTranscriptLayouts(
   const optionsKey = optionKey(options)
   const ungrouped = options.simpleChatMode || !options.grouping
 
+  if (options.verbosity === 'low' && !ungrouped) {
+    for (const draft of buildLowLayouts(messages, options)) {
+      const reused = reusableLayout(
+        previous?.get(draft.message.id),
+        optionsKey,
+        draft.sources,
+        draft.footer,
+        draft.fileChanges,
+        draft.items,
+      )
+      if (reused) {
+        layouts.set(draft.message.id, reused)
+        continue
+      }
+      const layout: AssistantLayout = {
+        items: draft.items,
+        footer: draft.footer,
+        fileChanges: draft.fileChanges,
+        sources: draft.sources,
+      }
+      layoutOptionKeys.set(layout, optionsKey)
+      layouts.set(draft.message.id, layout)
+    }
+    return layouts
+  }
+
   for (const message of messages) {
     if (message.type !== 'assistant') continue
     const items = ungrouped ? buildUngroupedItems(message) : buildExplorationItems(message, options.showReasoning)
@@ -158,6 +319,11 @@ export function explorationFailureCount(parts: SessionMessageAssistantTool[]): n
   return parts.filter((part) => part.state.status === 'error').length
 }
 
+function countLabel(noun: string, count: number): string {
+  const suffix = count === 1 ? '' : noun === 'search' || noun === 'fetch' ? 'es' : 's'
+  return `${count} ${noun}${suffix}`
+}
+
 export function explorationLabel(parts: SessionMessageAssistantTool[]): string {
   const counts = new Map<string, number>()
   parts.forEach((part) => {
@@ -165,10 +331,60 @@ export function explorationLabel(parts: SessionMessageAssistantTool[]): string {
     const noun = tool === 'grep' || tool === 'glob' || tool === 'websearch' ? 'search' : tool === 'webfetch' ? 'fetch' : tool
     counts.set(noun, (counts.get(noun) ?? 0) + 1)
   })
-  const names = [...counts].map(([noun, count]) =>
-    `${count} ${count === 1 ? noun : noun === 'search' || noun === 'fetch' ? `${noun}es` : `${noun}s`}`,
-  )
+  const names = [...counts].map(([noun, count]) => countLabel(noun, count))
   const failures = explorationFailureCount(parts)
   const failureLabel = failures > 0 ? `, ${failures} failed` : ''
   return `${isExplorationComplete(parts) ? 'Explored' : 'Exploring'}: ${names.join(', ')}${failureLabel}`
+}
+
+function toolCategory(name: string): (typeof ACTIVITY_CATEGORY_ORDER)[number] {
+  const tool = name.toLowerCase()
+  if (tool === 'shell' || tool === 'bash') return 'command'
+  if (tool === 'edit' || tool === 'write' || tool === 'patch' || tool === 'apply_patch') return 'edit'
+  if (tool === 'read') return 'read'
+  if (tool === 'grep' || tool === 'glob' || tool === 'websearch') return 'search'
+  if (tool === 'webfetch') return 'fetch'
+  return 'tool'
+}
+
+function memberCategory(member: ActivityMember): (typeof ACTIVITY_CATEGORY_ORDER)[number] | undefined {
+  if (member.type === 'reasoning') return 'thought'
+  if (member.type === 'tool') return toolCategory(member.part.name)
+  return undefined
+}
+
+function currentActivity(member: ActivityMember): string | undefined {
+  if (member.type === 'reasoning') return 'Thinking…'
+  if (member.type !== 'tool') return undefined
+  const status = member.part.state.status
+  if (status !== 'running' && status !== 'streaming') return undefined
+  const category = toolCategory(member.part.name)
+  const noun = category === 'tool' ? member.part.name : category
+  return status === 'streaming' ? `Preparing ${noun}…` : `Running ${noun}…`
+}
+
+export function activityFailureCount(members: ActivityMember[]): number {
+  return members.filter((member) => member.type === 'tool' && member.part.state.status === 'error').length
+}
+
+export function activityLabel(members: ActivityMember[], live: boolean): string {
+  const counts = new Map<(typeof ACTIVITY_CATEGORY_ORDER)[number], number>()
+  members.forEach((member) => {
+    const category = memberCategory(member)
+    if (!category) return
+    counts.set(category, (counts.get(category) ?? 0) + 1)
+  })
+  const names: string[] = []
+  for (const category of ACTIVITY_CATEGORY_ORDER) {
+    const count = counts.get(category) ?? 0
+    if (count > 0) names.push(countLabel(category, count))
+  }
+  const failures = activityFailureCount(members)
+  const failureLabel = failures > 0 ? `, ${failures} failed` : ''
+  const countsLabel = `${names.join(', ')}${failureLabel}`
+  const last = members.at(-1)
+  const current = live && last ? currentActivity(last) : undefined
+  if (!current) return countsLabel
+  if (members.length <= 1) return current
+  return `${current} · ${countsLabel}`
 }
