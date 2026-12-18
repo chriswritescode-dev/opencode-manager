@@ -210,7 +210,7 @@ export function GeneralSettings() {
         {!preferences?.simpleChatMode && (
           <>
             <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0 space-y-0.5">
+              <div className="min-w-0 space-y-1">
                 <Label htmlFor="transcriptVerbosity">Transcript verbosity</Label>
                 <p className="text-sm text-muted-foreground">
                   How much tool activity the chat shows. Low rolls tool calls into one summary line you can expand.
