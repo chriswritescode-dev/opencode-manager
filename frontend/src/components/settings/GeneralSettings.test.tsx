@@ -86,7 +86,9 @@ describe('GeneralSettings', () => {
     expect(screen.getByLabelText('Appearance')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Simple chat mode' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Auto-scroll' })).toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Transcript verbosity' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Show reasoning' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Group tool calls' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Expand tool calls' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Expand diffs' })).toBeChecked()
 
@@ -123,7 +125,21 @@ describe('GeneralSettings', () => {
     expect(patchBodies(fetchFake)).toEqual([{ preferences: { colorTheme: 'dracula' } }])
   })
 
-  it('hides the reasoning, tool call, and diff rows while simple chat mode is on', () => {
+  it('defaults transcript verbosity to Medium and persists Low', async () => {
+    const user = userEvent.setup()
+    const { fetchFake } = await renderGeneral()
+
+    expect(screen.getByRole('combobox', { name: 'Transcript verbosity' })).toHaveTextContent('Medium')
+
+    await user.click(screen.getByRole('combobox', { name: 'Transcript verbosity' }))
+    expect(screen.getByRole('option', { name: 'Low' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'High' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'Low' }))
+
+    expect(patchBodies(fetchFake)).toEqual([{ preferences: { transcriptVerbosity: 'low' } }])
+  })
+
+  it('hides the verbosity, reasoning, tool call, and diff rows while simple chat mode is on', () => {
     const settings = createSettingsServer({ simpleChatMode: true })
     renderWithProviders(<GeneralSettings />, {
       auth: false,
@@ -138,7 +154,9 @@ describe('GeneralSettings', () => {
 
     return waitFor(() => {
       expect(screen.getByRole('switch', { name: 'Simple chat mode' })).toBeChecked()
+      expect(screen.queryByRole('combobox', { name: 'Transcript verbosity' })).not.toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Show reasoning' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: 'Group tool calls' })).not.toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Expand tool calls' })).not.toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Expand diffs' })).not.toBeInTheDocument()
     })
