@@ -991,6 +991,31 @@ describe('Settings routes', () => {
       })
     })
 
+    it('rejects a transcriptVerbosity value that is not a level', async () => {
+      const res = await settingsApp.request('/', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferences: { transcriptVerbosity: 'verbose' } }),
+      })
+
+      expect(res.status).toBe(400)
+      await expect(readJson(res, ErrorSchema)).resolves.toMatchObject({ error: 'Invalid settings data' })
+      expect(settings().getSettings().preferences.transcriptVerbosity).toBe('medium')
+    })
+
+    it('accepts a transcriptVerbosity level', async () => {
+      const res = await settingsApp.request('/', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferences: { transcriptVerbosity: 'low' } }),
+      })
+
+      expect(res.status).toBe(200)
+      await expect(readJson(res, SettingsSchema)).resolves.toMatchObject({
+        preferences: { transcriptVerbosity: 'low' },
+      })
+    })
+
     it.each(['not-an-email', 'two words@example.com', '<agent>@example.com'])('rejects the git identity email %s', async (email) => {
       const res = await settingsApp.request('/', {
         method: 'PATCH',

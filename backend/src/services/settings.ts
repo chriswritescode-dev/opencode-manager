@@ -15,6 +15,8 @@ import {
   DEFAULT_USER_PREFERENCES,
   DEFAULT_ACTIVITY_WINDOW_MINUTES,
   isActivityWindowMinutes,
+  DEFAULT_TRANSCRIPT_VERBOSITY,
+  isTranscriptVerbosity,
 } from '../types/settings'
 import { isColorThemeId, MANAGER_COLOR_THEME_ID } from '@opencode-manager/shared/themes'
 
@@ -85,6 +87,10 @@ export class SettingsService {
 
       if (!isActivityWindowMinutes(parsed.activityWindowMinutes)) {
         parsed.activityWindowMinutes = DEFAULT_ACTIVITY_WINDOW_MINUTES
+      }
+
+      if (!isTranscriptVerbosity(parsed.transcriptVerbosity)) {
+        parsed.transcriptVerbosity = DEFAULT_TRANSCRIPT_VERBOSITY
       }
 
       const validated = UserPreferencesSchema.parse({

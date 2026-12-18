@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Pencil, Loader2 } from 'lucide-react'
 import { z } from 'zod'
 import { assistantText, formatOpenCodeModelRef } from '@opencode-manager/shared/opencode'
@@ -27,9 +27,21 @@ import { InlineImage } from '@/components/ui/inline-image'
 import { TTSButton } from '@/components/ui/tts-button'
 import { backgroundShellID, collectBackgroundParts, type ShellNoticeOutcome } from '@/lib/backgroundWork'
 import { readShowArtifactCall } from '@/lib/artifactTool'
-import { groupExplorationParts, type AssistantContentItem } from '@/lib/explorationGroups'
+import { DEFAULT_TRANSCRIPT_VERBOSITY } from '@opencode-manager/shared/schemas'
 import type { WalkthroughSource } from '@opencode-manager/shared/schemas'
-import { ExplorationGroup } from './ExplorationGroup'
+import {
+  activityFailureCount,
+  activityLabel,
+  buildTranscriptLayouts,
+  explorationFailureCount,
+  explorationLabel,
+  isExplorationComplete,
+  isStandaloneSubAgentMessage,
+  isSubagentTool,
+  type AssistantLayout,
+  type TranscriptLayoutOptions,
+} from '@/lib/explorationGroups'
+import { TranscriptGroup } from './TranscriptGroup'
 import { hasToolRenderableImages } from './ToolContentFiles'
 import { ShellPreview, ToolDetails, useToolDetailsState } from './ToolDetails'
 import { cn, formatDuration } from '@/lib/utils'
@@ -50,12 +62,6 @@ function getMessageText(message: SessionMessageInfo): string {
     default:
       return ''
   }
-}
-
-function isSubagentTool(
-  part: SessionMessageAssistant['content'][number],
-): part is SessionMessageAssistantTool {
-  return part.type === 'tool' && part.name === 'subagent'
 }
 
 function isArtifactTool(
@@ -97,12 +103,6 @@ function hasRenderableContent(
     default:
       return false
   }
-}
-
-function isStandaloneSubAgentMessage(message: SessionMessageInfo): boolean {
-  if (message.type !== 'assistant') return false
-  if (message.error !== undefined || message.retry !== undefined) return false
-  return message.content.length > 0 && message.content.every(isSubagentTool)
 }
 
 function findLastUserMessageId(messages: SessionMessageInfo[]): string | undefined {
@@ -349,6 +349,11 @@ function QueuedPromptRow({ item }: { item: SessionInboxUser }) {
   )
 }
 
+function explorationStatus(parts: SessionMessageAssistantTool[]): 'running' | 'completed' | 'failed' {
+  if (!isExplorationComplete(parts)) return 'running'
+  return explorationFailureCount(parts) > 0 ? 'failed' : 'completed'
+}
+
 interface MessageRowProps {
   message: SessionMessageInfo
   nextAssistantMessageId: string | undefined
@@ -368,7 +373,8 @@ interface MessageRowProps {
   model?: string
   simpleChatMode: boolean
   showReasoning: boolean
-  groupToolCalls: boolean
+  layout: AssistantLayout | undefined
+  explorationExpanded: boolean
   shellOutcomes: ReadonlyMap<string, ShellNoticeOutcome>
   readOnly: boolean
 }
@@ -392,7 +398,8 @@ const MessageRow = memo(function MessageRow({
   model,
   simpleChatMode,
   showReasoning,
-  groupToolCalls,
+  layout,
+  explorationExpanded,
   shellOutcomes,
   readOnly,
 }: MessageRowProps) {
@@ -485,6 +492,10 @@ const MessageRow = memo(function MessageRow({
     if (!hasRenderableContent(message, simpleChatMode, showReasoning) && !hasError && !message.retry) {
       return null
     }
+    const showsFileChanges = !simpleChatMode && layout?.fileChanges === true && (message.snapshot?.files?.length ?? 0) > 0
+    if (layout && layout.items.length === 0 && !layout.footer && !message.error && !message.retry && !showsFileChanges) {
+      return null
+    }
 
     const standaloneSubAgentMessage = isStandaloneSubAgentMessage(message)
 
@@ -512,9 +523,7 @@ const MessageRow = memo(function MessageRow({
       )
     }
 
-    const contentItems: AssistantContentItem[] = groupToolCalls && !simpleChatMode
-      ? groupExplorationParts(message.content, showReasoning)
-      : message.content.map((part) => ({ type: 'part', part }))
+    const items = layout?.items ?? []
     const isFree = (message.cost ?? 0) === 0
     const totalTokens = message.tokens
       ? message.tokens.input + message.tokens.output + message.tokens.reasoning + message.tokens.cache.read
@@ -526,23 +535,12 @@ const MessageRow = memo(function MessageRow({
         data-message-id={message.id}
       >
         <div className="space-y-2">
-          {contentItems.map((item, itemIndex) => (
-            <div key={`${message.id}-${item.type === 'exploration' ? `exploration-${item.parts[0].id}` : `${item.part.type}-${itemIndex}`}`}>
-              {item.type === 'exploration' ? (
-                <ExplorationGroup
-                  parts={item.parts}
-                  messageID={message.id}
-                  directory={directory}
-                  repoFullPath={repoFullPath}
-                  repoLocalPath={repoLocalPath}
-                  onFileClick={onFileClick}
-                  onChildSessionClick={onChildSessionClick}
-                  onOpenWalkthrough={onOpenWalkthrough}
-                />
-              ) : (
+          {items.map((item) => (
+            <div key={`${message.id}-${item.key}`}>
+              {item.type === 'part' ? (
                 <MessagePart
                   part={item.part}
-                  messageID={message.id}
+                  messageID={item.messageID}
                   directory={directory}
                   repoFullPath={repoFullPath}
                   repoLocalPath={repoLocalPath}
@@ -551,10 +549,38 @@ const MessageRow = memo(function MessageRow({
                   onChildSessionClick={onChildSessionClick}
                   onOpenWalkthrough={onOpenWalkthrough}
                 />
-              )}
+              ) : item.type === 'exploration' ? (
+                <TranscriptGroup
+                  members={item.members}
+                  label={explorationLabel(item.members.map((member) => member.part))}
+                  status={explorationStatus(item.members.map((member) => member.part))}
+                  defaultExpanded={explorationExpanded}
+                  shellOutcomes={shellOutcomes}
+                  directory={directory}
+                  repoFullPath={repoFullPath}
+                  repoLocalPath={repoLocalPath}
+                  onFileClick={onFileClick}
+                  onChildSessionClick={onChildSessionClick}
+                  onOpenWalkthrough={onOpenWalkthrough}
+                />
+              ) : item.type === 'activity' ? (
+                <TranscriptGroup
+                  members={item.members}
+                  label={activityLabel(item.members, item.live)}
+                  status={item.live ? 'running' : activityFailureCount(item.members) > 0 ? 'failed' : 'completed'}
+                  defaultExpanded={false}
+                  shellOutcomes={shellOutcomes}
+                  directory={directory}
+                  repoFullPath={repoFullPath}
+                  repoLocalPath={repoLocalPath}
+                  onFileClick={onFileClick}
+                  onChildSessionClick={onChildSessionClick}
+                  onOpenWalkthrough={onOpenWalkthrough}
+                />
+              ) : null}
             </div>
           ))}
-          {!simpleChatMode && message.snapshot?.files && (
+          {showsFileChanges && message.snapshot?.files && (
             <StepFileChanges
               files={message.snapshot.files}
               snapshot={message.snapshot.end}
@@ -565,6 +591,7 @@ const MessageRow = memo(function MessageRow({
           {message.error && <MessageError error={message.error} />}
         </div>
 
+        {layout?.footer && (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {!simpleChatMode && (
             <>
@@ -597,6 +624,7 @@ const MessageRow = memo(function MessageRow({
             {messageTextContent && <TTSButton messageId={message.id} content={messageTextContent} />}
           </span>
         </div>
+        )}
       </div>
     )
   }
@@ -672,6 +700,8 @@ export const MessageThread = memo(function MessageThread({
   const simpleChatMode = preferences?.simpleChatMode ?? false
   const showReasoning = preferences?.showReasoning ?? false
   const groupToolCalls = preferences?.groupToolCalls ?? true
+  const transcriptVerbosity = preferences?.transcriptVerbosity ?? DEFAULT_TRANSCRIPT_VERBOSITY
+  const expandToolCalls = preferences?.expandToolCalls ?? false
 
   const pendingUserIds = useMemo(
     () => new Set(pending.filter((item) => item.type === 'user').map((item) => item.id)),
@@ -683,6 +713,27 @@ export const MessageThread = memo(function MessageThread({
   )
 
   const lastUserMessageId = useMemo(() => findLastUserMessageId(visibleMessages), [visibleMessages])
+
+  const layoutStateRef = useRef<{ optionsKey: string; layouts: Map<string, AssistantLayout> } | null>(null)
+  const layouts = useMemo(() => {
+    const options: TranscriptLayoutOptions = {
+      verbosity: transcriptVerbosity,
+      grouping: groupToolCalls,
+      showReasoning,
+      simpleChatMode,
+      sessionBusy: isSessionBusy,
+    }
+    const optionsKey = [transcriptVerbosity, groupToolCalls, showReasoning, simpleChatMode, isSessionBusy].join('|')
+    const previous = layoutStateRef.current
+    const next = buildTranscriptLayouts(
+      visibleMessages,
+      options,
+      previous?.optionsKey === optionsKey ? previous.layouts : undefined,
+    )
+    layoutStateRef.current = { optionsKey, layouts: next }
+    return next
+  }, [visibleMessages, transcriptVerbosity, groupToolCalls, showReasoning, simpleChatMode, isSessionBusy])
+  const explorationExpanded = transcriptVerbosity === 'high' || expandToolCalls
 
   const shellOutcomesKey = useMemo(
     () => [...collectBackgroundParts(messages).shellNotices].map(([id, outcome]) => `${id}=${outcome}`).join(','),
@@ -751,7 +802,8 @@ export const MessageThread = memo(function MessageThread({
           model={model}
           simpleChatMode={simpleChatMode}
           showReasoning={showReasoning}
-          groupToolCalls={groupToolCalls}
+          layout={layouts.get(message.id)}
+          explorationExpanded={explorationExpanded}
           shellOutcomes={shellOutcomes}
           readOnly={readOnly}
         />

@@ -103,6 +103,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS = {
   halfPageUp: 'Ctrl+U',
   halfPageDown: 'Ctrl+D',
   speakVisible: 'S',
+  verbosityCycle: '',
 } satisfies Record<string, string>;
 
 export type KeyboardShortcutAction = keyof typeof DEFAULT_KEYBOARD_SHORTCUTS;
@@ -203,6 +204,16 @@ export const FontSizeSchema = z.enum(['small', 'medium', 'large', 'xlarge']);
 
 export type FontSize = z.infer<typeof FontSizeSchema>;
 
+export const TranscriptVerbositySchema = z.enum(['low', 'medium', 'high']);
+
+export type TranscriptVerbosity = z.infer<typeof TranscriptVerbositySchema>;
+
+export const DEFAULT_TRANSCRIPT_VERBOSITY: TranscriptVerbosity = 'medium';
+
+export function isTranscriptVerbosity(value: JsonValue | undefined): value is TranscriptVerbosity {
+  return TranscriptVerbositySchema.safeParse(value).success;
+}
+
 export const DevicePairingPreferencesSchema = z.object({
   allowPrivateNetworkHttp: z.boolean().optional(),
 });
@@ -222,6 +233,7 @@ export const UserPreferencesSchema = z.object({
   expandDiffs: z.boolean(),
   expandToolCalls: z.boolean(),
   groupToolCalls: z.boolean(),
+  transcriptVerbosity: TranscriptVerbositySchema.optional(),
   showReasoning: z.boolean(),
   simpleChatMode: z.boolean(),
   leaderKey: z.string().optional(),
@@ -281,6 +293,7 @@ export const DEFAULT_USER_PREFERENCES = {
   expandDiffs: true,
   expandToolCalls: false,
   groupToolCalls: true,
+  transcriptVerbosity: DEFAULT_TRANSCRIPT_VERBOSITY,
   showReasoning: false,
   simpleChatMode: false,
   keyboardShortcuts: {},

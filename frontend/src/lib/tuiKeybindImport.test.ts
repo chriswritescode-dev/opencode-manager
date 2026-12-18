@@ -127,6 +127,13 @@ describe('parseTuiKeybindConfig', () => {
     expect(result.leaderActions).toEqual([])
   })
 
+  it('imports session.verbosity.cycle as a leader verbosityCycle binding', () => {
+    const result = parseTuiKeybindConfig('{ "keybinds": { "session.verbosity.cycle": "<leader>v" } }')
+    expect(result.shortcuts.verbosityCycle).toBe('V')
+    expect(result.leaderActions).toEqual(['verbosityCycle'])
+    expect(result.directActions).toEqual([])
+  })
+
   it('imports the legacy input_clear alias as clearPrompt', () => {
     const result = parseTuiKeybindConfig('{ "keybinds": { "input_clear": "ctrl+c" } }')
     expect(result.shortcuts.clearPrompt).toBe('Ctrl+C')

@@ -17,6 +17,7 @@ const persistenceCases: Array<Partial<UserPreferences>> = [
   { theme: 'dark' },
   { colorTheme: 'dracula' },
   { activityWindowMinutes: 60 },
+  { transcriptVerbosity: 'low' },
   { walkthroughModel: 'openai/gpt-5-mini' },
   { theme: 'light', mode: 'plan' },
 ]
@@ -30,6 +31,7 @@ const rejectedPatches: JsonObject[] = [
   { theme: 'rainbow' },
   { colorTheme: 'not-a-theme' },
   { activityWindowMinutes: 45 },
+  { transcriptVerbosity: 'verbose' },
 ]
 
 describe('internal/settings routes', () => {
@@ -70,6 +72,21 @@ describe('internal/settings routes', () => {
     expect(body.preferences.theme).toBe('dark')
     expect(body.preferences.mode).toBe('build')
     expect(body.preferences.colorTheme).toBe('manager')
+    expect(body.preferences.transcriptVerbosity).toBe('medium')
+  })
+
+  it('GET /api/internal/settings recovers from a stored transcriptVerbosity that is not a level without losing other preferences', async () => {
+    db.prepare(
+      `INSERT INTO user_preferences (user_id, preferences, updated_at)
+       VALUES (?, ?, ?)`,
+    ).run('default', JSON.stringify({ transcriptVerbosity: 'verbose', autoScroll: false }), Date.now())
+
+    const res = await authorizedRequest()
+
+    expect(res.status).toBe(200)
+    const body = await readJson(res, SettingsResponseSchema)
+    expect(body.preferences.transcriptVerbosity).toBe('medium')
+    expect(body.preferences.autoScroll).toBe(false)
   })
 
   it('GET /api/internal/settings recovers from a stored colorTheme removed from the catalog without losing other preferences', async () => {

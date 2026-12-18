@@ -5,11 +5,12 @@ import { useSettings } from '@/hooks/useSettings'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { MANAGER_COLOR_THEME_ID, OPENCODE_THEMES, isColorThemeId } from '@opencode-manager/shared/themes'
-import { UserPreferencesSchema, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { DEFAULT_TRANSCRIPT_VERBOSITY, UserPreferencesSchema, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import { readNewSessionDefault, writeNewSessionDefault, type NewSessionDefaultMode } from '@/components/session/newSessionDefault'
 
 const themePreferenceSchema = UserPreferencesSchema.pick({ theme: true })
 const fontSizePreferenceSchema = UserPreferencesSchema.pick({ fontSize: true })
+const transcriptVerbosityPreferenceSchema = UserPreferencesSchema.pick({ transcriptVerbosity: true })
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -208,6 +209,33 @@ export function GeneralSettings() {
 
         {!preferences?.simpleChatMode && (
           <>
+            <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="transcriptVerbosity">Transcript verbosity</Label>
+                <p className="text-sm text-muted-foreground">
+                  How much tool activity the chat shows. Low rolls tool calls into one summary line you can expand.
+                </p>
+              </div>
+              <Select
+                value={preferences?.transcriptVerbosity ?? DEFAULT_TRANSCRIPT_VERBOSITY}
+                onValueChange={(value) => {
+                  const parsedVerbosity = transcriptVerbosityPreferenceSchema.safeParse({ transcriptVerbosity: value })
+                  if (parsedVerbosity.success && parsedVerbosity.data.transcriptVerbosity) {
+                    updateSettings({ transcriptVerbosity: parsedVerbosity.data.transcriptVerbosity })
+                  }
+                }}
+              >
+                <SelectTrigger id="transcriptVerbosity" className="w-full shrink-0 sm:w-40">
+                  <SelectValue placeholder="Select a verbosity level" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="flex items-start justify-between gap-4 py-3">
               <div className="min-w-0 space-y-0.5">
                 <Label htmlFor="showReasoning">Show reasoning</Label>
@@ -224,9 +252,9 @@ export function GeneralSettings() {
 
             <div className="flex items-start justify-between gap-4 py-3">
               <div className="min-w-0 space-y-0.5">
-                <Label htmlFor="groupToolCalls">Group exploration</Label>
+                <Label htmlFor="groupToolCalls">Group tool calls</Label>
                 <p className="text-sm text-muted-foreground">
-                  Collapse consecutive reads, searches, and fetches into one summary line
+                  Collapse tool activity into summary lines. Off shows every tool call on its own.
                 </p>
               </div>
               <Switch
