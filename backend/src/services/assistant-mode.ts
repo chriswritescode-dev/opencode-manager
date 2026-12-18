@@ -672,6 +672,7 @@ Retrieve the user's full settings, including all preferences. Stored credentials
     autoScroll: boolean,
     expandDiffs: boolean,
     expandToolCalls: boolean,
+    transcriptVerbosity?: 'low' | 'medium' | 'high',
     showReasoning: boolean,
     simpleChatMode: boolean,
     leaderKey?: string,

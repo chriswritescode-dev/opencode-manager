@@ -27,6 +27,21 @@ describe('SettingsService', () => {
     expect(settings.preferences.autoScroll).toBe(false)
   })
 
+  it('defaults a missing transcriptVerbosity and persists an updated level without losing other preferences', () => {
+    db.prepare(
+      `INSERT INTO user_preferences (user_id, preferences, updated_at)
+       VALUES (?, ?, ?)`
+    ).run('default', JSON.stringify({ autoScroll: false }), Date.now())
+
+    const settings = settingsService.getSettings()
+    const updated = settingsService.updateSettings({ transcriptVerbosity: 'high' })
+
+    expect(settings.preferences.transcriptVerbosity).toBe('medium')
+    expect(updated.preferences.transcriptVerbosity).toBe('high')
+    expect(updated.preferences.autoScroll).toBe(false)
+    expect(settingsService.getSettings().preferences.transcriptVerbosity).toBe('high')
+  })
+
   it('reads a stored git identity email that the request pattern rejects', () => {
     db.prepare(
       `INSERT INTO user_preferences (user_id, preferences, updated_at)

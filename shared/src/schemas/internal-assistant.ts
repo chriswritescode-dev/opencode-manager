@@ -112,6 +112,7 @@ export const AssistantSettingsPatchSchema = UserPreferencesSchema.pick({
   expandDiffs: true,
   expandToolCalls: true,
   groupToolCalls: true,
+  transcriptVerbosity: true,
   showReasoning: true,
   simpleChatMode: true,
   leaderKey: true,
