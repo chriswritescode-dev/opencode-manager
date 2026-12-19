@@ -202,17 +202,47 @@ export function createQueryCachePersister(
   const persister = createSyncStoragePersister({
     storage,
     key: QUERY_CACHE_STORAGE_KEY,
-    throttleTime,
+    throttleTime: 0,
     serialize: serializePersistedClient,
     retry,
   })
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let pendingClient: PersistedClient | null = null
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    const client = pendingClient
+    pendingClient = null
+    if (client === null || storage === null) return
+    writeClientToStorage(storage, client, retry)
+  }
+
+  const persistClient = (client: PersistedClient) => {
+    if (storage === null) return
+    if (throttleTime <= 0) {
+      writeClientToStorage(storage, client, retry)
+      return
+    }
+    pendingClient = client
+    if (timer === null) timer = setTimeout(flush, throttleTime)
+  }
+
+  const removeClient = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    pendingClient = null
+    return persister.removeClient()
+  }
 
   return {
     ...persister,
-    persistClient:
-      throttleTime <= 0 && storage !== null
-        ? (client) => writeClientToStorage(storage, client, retry)
-        : persister.persistClient,
+    persistClient,
+    removeClient,
     hasPersistedClient: () => {
       if (storage === null) return false
       try {
@@ -221,6 +251,7 @@ export function createQueryCachePersister(
         return false
       }
     },
+    flush,
   }
 }
 
@@ -237,6 +268,7 @@ export function createBusterGuardedPersister({
 }: BusterGuardedPersisterOptions): QueryCachePersister {
   let timer: ReturnType<typeof setTimeout> | null = null
   let pendingClient: PersistedClient | null = null
+  let submittedBuster: string | null = null
 
   const flush = () => {
     if (timer !== null) {
@@ -245,8 +277,17 @@ export function createBusterGuardedPersister({
     }
     const client = pendingClient
     pendingClient = null
-    if (client === null || client.buster !== readBuster()) return
-    void Promise.resolve(persister.persistClient(client)).catch(() => {})
+    const activeBuster = readBuster()
+    if (client !== null) {
+      if (client.buster !== activeBuster) return
+      submittedBuster = client.buster
+      void Promise.resolve(persister.persistClient(client)).catch(() => {})
+      persister.flush?.()
+      return
+    }
+    if (submittedBuster !== null && submittedBuster === activeBuster) {
+      persister.flush?.()
+    }
   }
 
   return {
@@ -261,6 +302,7 @@ export function createBusterGuardedPersister({
         timer = null
       }
       pendingClient = null
+      submittedBuster = null
       return persister.removeClient()
     },
     hasPersistedClient: () => persister.hasPersistedClient(),

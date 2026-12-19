@@ -358,7 +358,7 @@ describe('QueryCachePersistenceProvider', () => {
     installAuthRoutes({ user: USER_ONE, pending: false })
     const { store, storage } = createStorage()
     const client = createClient()
-    const persister = createQueryCachePersister(storage, 0)
+    const persister = createQueryCachePersister(storage)
 
     render(tree(persister, client, 10_000))
     await settle()

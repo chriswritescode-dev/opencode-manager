@@ -1,11 +1,9 @@
 import { useMemo } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
-import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import type { Repo } from '@/api/types'
 import {
   findRemoteProjectForSession,
-  listSessionPage,
   remoteProjectName,
 } from '@/api/opencode'
 import { usePendingInputSessionIDs } from '@/contexts/repo-worktrees-context'
@@ -23,8 +21,8 @@ import { LOCAL_SERVER_LABEL } from '@/components/navigation/LinkedServersNav'
 import { buildAllPinnedSessionKeys, buildScopedSessionKey } from '@/lib/sessionKey'
 import { getDirectoryName, getRepoDisplayName } from '@/lib/utils'
 import { getServerSessionPath, getSessionPath } from '@/lib/navigation'
-import { activeWorkSessionsQueryKey } from '@/lib/queryInvalidation'
 import { collectActiveRoots } from '@/lib/activeWork'
+import { activeWorkSessionsQueryOptions } from '@/hooks/useActiveWork'
 import {
   buildRepoByDirectory,
   buildRepoByProjectId,
@@ -98,15 +96,7 @@ export function useAllServerRecentSessions(
   )
 
   const sessionQueries = useQueries({
-    queries: activeServers.map((server) => ({
-      queryKey: activeWorkSessionsQueryKey(server.id),
-      queryFn: async (): Promise<SessionInfo[]> =>
-        (await listSessionPage({ limit: 50, order: 'desc' }, server.id)).items,
-      staleTime: 10000,
-      refetchOnWindowFocus: true,
-      refetchOnReconnect: true,
-      retry: 1,
-    })),
+    queries: activeServers.map((server) => activeWorkSessionsQueryOptions(server.id)),
   })
 
   const remoteProjectQueries = useQueries({
