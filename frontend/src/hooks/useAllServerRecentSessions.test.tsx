@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import {
   LOCAL_OPENCODE_SERVER_ID,
   type OpenCodeServer,
@@ -13,6 +13,8 @@ import { renderHookWithProviders } from '@/test/render'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { makeOpenCodeServer, makeRepo, makeSession } from '@/test/fixtures/api'
 import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
+import { useSessionStatus } from '@/stores/sessionStatusStore'
+import { SESSION_PINS_QUERY_KEY } from '@/hooks/useSessionPins'
 import { useAllServerRecentSessions } from './useAllServerRecentSessions'
 
 const repoA = makeRepo({ id: 1, name: 'Alpha', fullPath: '/repos/a', localPath: 'repos/a' })
@@ -54,6 +56,8 @@ interface RenderRecentOptions {
   extraRoutes?: FetchRoute[]
   enabled?: boolean
   limit?: number
+  includeIndicators?: boolean
+  onRender?: () => void
 }
 
 function renderRecent(options: RenderRecentOptions) {
@@ -66,7 +70,14 @@ function renderRecent(options: RenderRecentOptions) {
   )
 
   return renderHookWithProviders(
-    () => useAllServerRecentSessions({ enabled: options.enabled, limit: options.limit }),
+    () => {
+      options.onRender?.()
+      return useAllServerRecentSessions({
+        enabled: options.enabled,
+        limit: options.limit,
+        includeIndicators: options.includeIndicators,
+      })
+    },
     {
       events: true,
       fetchRoutes: [
@@ -234,6 +245,216 @@ describe('useAllServerRecentSessions', () => {
         'remote-new',
         'local-new',
       ])
+    })
+  })
+
+  it('ignores unrelated status and attention updates and reacts to displayed session indicators', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    let renders = 0
+    const { result } = renderRecent({
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      sessions: [createSession('local-new', 'Local new', '/repos/a', 5000)],
+      remoteSessions: {
+        srv_alpha: [
+          createSession('remote-new', 'Remote new', remoteProject.canonical, 10000, {
+            projectID: remoteProject.id,
+          }),
+        ],
+      },
+      onRender: () => {
+        renders += 1
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.entries).toHaveLength(2)
+    })
+
+    const entries = result.current.entries
+    const rendersAfterLoad = renders
+
+    act(() => {
+      useSessionStatus.getState().setStatus('unrelated-session', { type: 'busy' })
+    })
+    expect(renders).toBe(rendersAfterLoad)
+    expect(result.current.entries).toBe(entries)
+
+    act(() => {
+      useSessionAttentionStore.getState().publishLive({
+        serverId: null,
+        unreadCount: 1,
+        needsInputCount: 0,
+        sessions: {},
+      })
+    })
+    expect(renders).toBe(rendersAfterLoad)
+    expect(result.current.entries).toBe(entries)
+
+    act(() => {
+      useSessionAttentionStore.getState().markViewed('srv_alpha', 'unrelated-session', 20000)
+    })
+    expect(renders).toBe(rendersAfterLoad)
+    expect(result.current.entries).toBe(entries)
+
+    act(() => {
+      useSessionStatus.getState().setStatus('local-new', { type: 'busy' })
+    })
+    await waitFor(() => {
+      expect(
+        result.current.entries.find((entry) => entry.session.id === 'local-new')?.running,
+      ).toBe(true)
+    })
+    const afterStatus = result.current.entries
+    expect(afterStatus).not.toBe(entries)
+    expect(renders).toBeGreaterThan(rendersAfterLoad)
+
+    act(() => {
+      useSessionAttentionStore.getState().setUnread(LOCAL_OPENCODE_SERVER_ID, 'local-new', true)
+    })
+    await waitFor(() => {
+      expect(
+        result.current.entries.find((entry) => entry.session.id === 'local-new')?.unread,
+      ).toBe(true)
+    })
+    expect(result.current.entries).not.toBe(afterStatus)
+  })
+
+  it('selects the top newest sessions across servers with stable tie-breaking', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    const { result } = renderRecent({
+      limit: 3,
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      sessions: [
+        createSession('local-old', 'Local old', '/repos/a', 100),
+        createSession('local-tie', 'Local tie', '/repos/b', 300),
+        createSession('local-new', 'Local new', '/repos/a', 500),
+      ],
+      remoteSessions: {
+        srv_alpha: [
+          createSession('remote-tie', 'Remote tie', remoteProject.canonical, 300, {
+            projectID: remoteProject.id,
+          }),
+          createSession('remote-mid', 'Remote mid', remoteProject.canonical, 400, {
+            projectID: remoteProject.id,
+          }),
+          createSession('remote-old', 'Remote old', remoteProject.canonical, 50, {
+            projectID: remoteProject.id,
+          }),
+        ],
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.entries.map((entry) => entry.session.id)).toEqual([
+        'local-new',
+        'remote-mid',
+        'local-tie',
+      ])
+    })
+  })
+
+  it('returns no entries for limit zero', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    const { result } = renderRecent({
+      limit: 0,
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      sessions: [createSession('local-new', 'Local new', '/repos/a', 5000)],
+      remoteSessions: { srv_alpha: [] },
+    })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+    })
+    expect(result.current.entries).toEqual([])
+  })
+
+  it('resolves remote sessions without a matching project id by directory prefix', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    const { result } = renderRecent({
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      remoteSessions: {
+        srv_alpha: [
+          createSession(
+            'remote-nested',
+            'Remote nested',
+            `${remoteProject.canonical}/packages/web`,
+            10000,
+            { projectID: 'global' },
+          ),
+        ],
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.entries).toHaveLength(1)
+    })
+    expect(result.current.entries[0]).toMatchObject({
+      projectName: 'Remote Alpha',
+      key: `srv_alpha:${remoteProject.canonical}/packages/web:remote-nested`,
+    })
+  })
+
+  it('skips indicator work when includeIndicators is false until re-enabled', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    const options: RenderRecentOptions = {
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      sessions: [createSession('local-new', 'Local new', '/repos/a', 5000)],
+      remoteSessions: {
+        srv_alpha: [
+          createSession('remote-new', 'Remote new', remoteProject.canonical, 10000, {
+            projectID: remoteProject.id,
+          }),
+        ],
+      },
+      includeIndicators: false,
+    }
+    const { result, rerender, queryClient } = renderRecent(options)
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.entries).toHaveLength(2)
+    })
+    const hiddenEntries = result.current.entries
+    expect(
+      hiddenEntries.every(
+        (entry) => !entry.running && !entry.needsInput && !entry.unread && !entry.isPinned,
+      ),
+    ).toBe(true)
+
+    act(() => {
+      useSessionStatus.getState().setStatus('local-new', { type: 'busy' })
+      useSessionAttentionStore.getState().setUnread(LOCAL_OPENCODE_SERVER_ID, 'local-new', true)
+      queryClient.setQueryData(SESSION_PINS_QUERY_KEY, [
+        {
+          sessionId: 'local-new',
+          directory: '/repos/a',
+          serverId: LOCAL_OPENCODE_SERVER_ID,
+          pinnedAt: 1,
+        },
+      ])
+    })
+    expect(result.current.entries).toBe(hiddenEntries)
+    expect(result.current.entries).toHaveLength(2)
+    expect(
+      result.current.entries.every(
+        (entry) => !entry.running && !entry.needsInput && !entry.unread && !entry.isPinned,
+      ),
+    ).toBe(true)
+
+    options.includeIndicators = true
+    rerender()
+
+    await waitFor(() => {
+      const local = result.current.entries.find((entry) => entry.session.id === 'local-new')
+      expect(local).toMatchObject({ running: true, unread: true, isPinned: true })
     })
   })
 })

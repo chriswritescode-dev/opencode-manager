@@ -47,8 +47,11 @@ function toSidebarItem(entry: CrossServerRecentEntry): SidebarSessionItem {
 
 export function CrossServerRecentSection(props: CrossServerRecentSectionProps) {
   const { enabled, isCurrent } = props
-  const { hasMultipleServers, entries, isLoading } = useAllServerRecentSessions({ enabled })
   const [collapsed, toggleCollapsed] = usePersistentBoolean(COLLAPSED_STORAGE_KEY, false)
+  const { hasMultipleServers, entries, isLoading } = useAllServerRecentSessions({
+    enabled,
+    includeIndicators: !collapsed,
+  })
   const projectNames = useMemo(
     () => Array.from(new Set(entries.map((entry) => entry.projectName))),
     [entries],

@@ -79,12 +79,14 @@ export interface ActiveRoots {
   running: Set<string>
 }
 
-export function collectActiveRoots(input: {
+export interface CollectActiveRootsInput {
   statuses: ReadonlyMap<string, SessionStatusType>
   parents: ReadonlyMap<string, string | null>
   runningShells: ReadonlyMap<string, { sessionID: string }>
   pendingInputSessionIDs: Iterable<string>
-}): ActiveRoots {
+}
+
+function computeActiveRoots(input: CollectActiveRootsInput): ActiveRoots {
   const { statuses, parents, runningShells, pendingInputSessionIDs } = input
 
   const needsInput = new Set<string>()
@@ -131,6 +133,19 @@ function cacheByInput<I, V>(
     cached = { input, value }
     return value
   }
+}
+
+const cachedActiveRoots = cacheByInput<CollectActiveRootsInput, ActiveRoots>(
+  computeActiveRoots,
+  (left, right) =>
+    left.statuses === right.statuses &&
+    left.parents === right.parents &&
+    left.runningShells === right.runningShells &&
+    left.pendingInputSessionIDs === right.pendingInputSessionIDs,
+)
+
+export function collectActiveRoots(input: CollectActiveRootsInput): ActiveRoots {
+  return cachedActiveRoots(input)
 }
 
 function sameActivityInput<I extends ActivityIndexInput>(left: I, right: I): boolean {

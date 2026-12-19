@@ -163,6 +163,43 @@ describe('collectActiveRoots', () => {
 
     expect(roots.running.size).toBe(1)
   })
+
+  it('reuses cached roots for identical input references and recomputes when an input changes', () => {
+    const initialPending: string[] = []
+    const nextPending: string[] = []
+    const input = {
+      statuses: statuses({ session: { type: 'busy' } }),
+      parents: new Map<string, string | null>(),
+      runningShells: new Map<string, { sessionID: string }>(),
+      pendingInputSessionIDs: initialPending,
+    }
+
+    const cached = collectActiveRoots(input)
+    expect(collectActiveRoots(input)).toBe(cached)
+
+    const changedStatuses = { ...input, statuses: statuses({}) }
+    const fromStatuses = collectActiveRoots(changedStatuses)
+    expect(fromStatuses).not.toBe(cached)
+    expect(collectActiveRoots(changedStatuses)).toBe(fromStatuses)
+
+    const changedParents = { ...changedStatuses, parents: new Map<string, string | null>() }
+    const fromParents = collectActiveRoots(changedParents)
+    expect(fromParents).not.toBe(fromStatuses)
+    expect(collectActiveRoots(changedParents)).toBe(fromParents)
+
+    const changedShells = {
+      ...changedParents,
+      runningShells: new Map<string, { sessionID: string }>(),
+    }
+    const fromShells = collectActiveRoots(changedShells)
+    expect(fromShells).not.toBe(fromParents)
+    expect(collectActiveRoots(changedShells)).toBe(fromShells)
+
+    const changedPending = { ...changedShells, pendingInputSessionIDs: nextPending }
+    const fromPending = collectActiveRoots(changedPending)
+    expect(fromPending).not.toBe(fromShells)
+    expect(collectActiveRoots(changedPending)).toBe(fromPending)
+  })
 })
 
 describe('buildRepoActivityIndex and repoActivityFromIndex', () => {

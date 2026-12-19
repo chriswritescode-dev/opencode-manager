@@ -1,21 +1,25 @@
 import { useMemo } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import type { Repo } from '@/api/types'
 import {
-  findRemoteProjectForSession,
+  findRemoteProjectForDirectory,
+  GLOBAL_OPENCODE_PROJECT_ID,
   remoteProjectName,
+  type OpenCodeProject,
 } from '@/api/opencode'
 import { usePendingInputSessionIDs } from '@/contexts/repo-worktrees-context'
 import { useOpenCodeServers, useOpenCodeServerStatuses } from '@/hooks/useOpenCodeServers'
 import { remoteProjectsQueryOptions, useOpenCodeProjects } from '@/hooks/useRemoteProjects'
 import { useSessionPins } from '@/hooks/useSessionPins'
 import { useNavigableRepos } from '@/hooks/useSidebarRepoGroups'
-import { useSessionStatus } from '@/stores/sessionStatusStore'
+import { useSessionStatus, type SessionStatusType } from '@/stores/sessionStatusStore'
 import {
   attentionKey,
   isSessionUnread,
   useSessionAttentionStore,
+  type SessionAttentionRecord,
 } from '@/stores/sessionAttentionStore'
 import { LOCAL_SERVER_LABEL } from '@/components/navigation/LinkedServersNav'
 import { buildAllPinnedSessionKeys, buildScopedSessionKey } from '@/lib/sessionKey'
@@ -32,6 +36,12 @@ import type { DrawerSessionEntry } from '@/components/navigation/useDrawerSessio
 
 export const CROSS_SERVER_RECENT_LIMIT = 8
 
+const EMPTY_SESSIONS: readonly SessionInfo[] = []
+const EMPTY_PROJECTS: readonly OpenCodeProject[] = []
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+const EMPTY_TOP_CANDIDATES: readonly TopRecentCandidate[] = []
+const EMPTY_ENTRIES: CrossServerRecentEntry[] = []
+
 export interface CrossServerRecentEntry extends DrawerSessionEntry {
   serverName: string
 }
@@ -39,6 +49,7 @@ export interface CrossServerRecentEntry extends DrawerSessionEntry {
 export interface UseAllServerRecentSessionsOptions {
   enabled?: boolean
   limit?: number
+  includeIndicators?: boolean
 }
 
 export interface AllServerRecentSessionsResult {
@@ -47,11 +58,252 @@ export interface AllServerRecentSessionsResult {
   isLoading: boolean
 }
 
+interface RemoteProjectIndex {
+  projects: readonly OpenCodeProject[]
+  byId: ReadonlyMap<string, OpenCodeProject>
+}
+
+interface ActiveRecentServer {
+  id: string
+  name: string
+  isLocal: boolean
+}
+
+interface ScannedRecentCandidate {
+  activityAt: number
+  order: number
+  serverId: string
+  serverName: string
+  serverIsLocal: boolean
+  session: SessionInfo
+  repo: Repo | null
+  attentionKey: string
+  remoteProjectIndex: RemoteProjectIndex | undefined
+}
+
+interface TopRecentCandidate {
+  key: string
+  attentionKey: string
+  session: SessionInfo
+  repo: Repo | null
+  projectName: string
+  serverName: string
+  serverId: string
+  path: string
+  activityAt: number
+}
+
+interface ActivitySelectorState {
+  statuses: ReadonlyMap<string, SessionStatusType>
+  parents: ReadonlyMap<string, string | null>
+  runningShells: ReadonlyMap<string, { sessionID: string }>
+}
+
+interface AttentionSelectorState {
+  records: Record<string, SessionAttentionRecord>
+  baselines: Record<string, number>
+}
+
+interface HiddenSelectorState {
+  records: Record<string, SessionAttentionRecord>
+}
+
+function combineSessionPages(
+  results: ReadonlyArray<{ data?: SessionInfo[]; isLoading: boolean }>,
+) {
+  return {
+    pages: results.map((result) => result.data ?? EMPTY_SESSIONS),
+    isLoading: results.some((result) => result.isLoading),
+  }
+}
+
+function combineProjectPages(
+  results: ReadonlyArray<{ data?: OpenCodeProject[]; isLoading: boolean }>,
+) {
+  return {
+    pages: results.map((result) => result.data ?? EMPTY_PROJECTS),
+    isLoading: results.some((result) => result.isLoading),
+  }
+}
+
+function buildRemoteProjectIndex(projects: readonly OpenCodeProject[]): RemoteProjectIndex {
+  const byId = new Map<string, OpenCodeProject>()
+  for (const project of projects) {
+    if (!byId.has(project.id)) byId.set(project.id, project)
+  }
+  return { projects, byId }
+}
+
+function resolveRemoteProject(
+  index: RemoteProjectIndex | undefined,
+  session: Pick<SessionInfo, 'projectID' | 'location'>,
+): OpenCodeProject | undefined {
+  if (!index) return undefined
+  if (session.projectID && session.projectID !== GLOBAL_OPENCODE_PROJECT_ID) {
+    return index.byId.get(session.projectID)
+  }
+  return (
+    (session.projectID ? index.byId.get(session.projectID) : undefined) ??
+    findRemoteProjectForDirectory(index.projects, session.location.directory)
+  )
+}
+
+function isBetterCandidate(a: ScannedRecentCandidate, b: ScannedRecentCandidate): boolean {
+  return a.activityAt > b.activityAt || (a.activityAt === b.activityAt && a.order < b.order)
+}
+
+function siftUp(heap: ScannedRecentCandidate[], index: number): void {
+  let current = index
+  while (current > 0) {
+    const parent = (current - 1) >> 1
+    if (!isBetterCandidate(heap[parent], heap[current])) break
+    const parentCandidate = heap[parent]
+    heap[parent] = heap[current]
+    heap[current] = parentCandidate
+    current = parent
+  }
+}
+
+function siftDown(heap: ScannedRecentCandidate[]): void {
+  let current = 0
+  while (true) {
+    const left = current * 2 + 1
+    if (left >= heap.length) break
+    const right = left + 1
+    let worst = left
+    if (right < heap.length && isBetterCandidate(heap[left], heap[right])) {
+      worst = right
+    }
+    if (!isBetterCandidate(heap[current], heap[worst])) break
+    const currentCandidate = heap[current]
+    heap[current] = heap[worst]
+    heap[worst] = currentCandidate
+    current = worst
+  }
+}
+
+interface SelectTopRecentCandidatesInput {
+  servers: ReadonlyArray<ActiveRecentServer>
+  sessionPages: ReadonlyArray<readonly SessionInfo[]>
+  remoteProjectIndexes: ReadonlyArray<RemoteProjectIndex>
+  repoByDirectory: ReadonlyMap<string, Repo>
+  repoByProjectId: ReadonlyMap<string, Repo>
+  hiddenKeys: ReadonlySet<string>
+  limit: number
+}
+
+function selectTopRecentCandidates(input: SelectTopRecentCandidatesInput): TopRecentCandidate[] {
+  const {
+    servers,
+    sessionPages,
+    remoteProjectIndexes,
+    repoByDirectory,
+    repoByProjectId,
+    hiddenKeys,
+    limit,
+  } = input
+  if (limit <= 0) return []
+  const heap: ScannedRecentCandidate[] = []
+  const remoteOffset = servers[0]?.isLocal ? 1 : 0
+  let order = 0
+
+  for (let serverIndex = 0; serverIndex < servers.length; serverIndex += 1) {
+    const server = servers[serverIndex]
+    const sessions = sessionPages[serverIndex] ?? EMPTY_SESSIONS
+    const remoteProjectIndex = server.isLocal
+      ? undefined
+      : remoteProjectIndexes[serverIndex - remoteOffset]
+
+    for (const session of sessions) {
+      if (session.parentID) continue
+      if (session.time.archived) continue
+      const activityAt = session.time.idle ?? session.time.updated
+      const worst = heap[0]
+      if (heap.length >= limit && worst && activityAt <= worst.activityAt) continue
+      const sessionAttentionKey = attentionKey(server.id, session.id)
+      if (hiddenKeys.has(sessionAttentionKey)) continue
+      let repo: Repo | null = null
+      if (server.isLocal) {
+        const matchedRepo = resolveLocalSessionRepo({
+          session,
+          repoByDirectory,
+          repoByProjectId,
+        })
+        if (!matchedRepo) continue
+        repo = matchedRepo
+      }
+      const candidate: ScannedRecentCandidate = {
+        activityAt,
+        order,
+        serverId: server.id,
+        serverName: server.name,
+        serverIsLocal: server.isLocal,
+        session,
+        repo,
+        attentionKey: sessionAttentionKey,
+        remoteProjectIndex,
+      }
+      order += 1
+      if (heap.length < limit) {
+        heap.push(candidate)
+        siftUp(heap, heap.length - 1)
+      } else {
+        heap[0] = candidate
+        siftDown(heap)
+      }
+    }
+  }
+
+  heap.sort((a, b) => (b.activityAt - a.activityAt) || (a.order - b.order))
+
+  const winners: TopRecentCandidate[] = []
+  for (const candidate of heap) {
+    const scopedKey = buildScopedSessionKey(
+      candidate.serverId,
+      candidate.session.location.directory,
+      candidate.session.id,
+    )
+    if (candidate.serverIsLocal) {
+      const repo = candidate.repo
+      if (!repo) continue
+      winners.push({
+        key: scopedKey,
+        attentionKey: candidate.attentionKey,
+        session: candidate.session,
+        repo,
+        projectName: getRepoDisplayName(repo),
+        serverName: candidate.serverName,
+        serverId: candidate.serverId,
+        path: getSessionPath(repo.id, candidate.session.id),
+        activityAt: candidate.activityAt,
+      })
+      continue
+    }
+    const project = resolveRemoteProject(candidate.remoteProjectIndex, candidate.session)
+    const projectName = project
+      ? remoteProjectName(project)
+      : getDirectoryName(candidate.session.location.directory) || candidate.serverName
+    winners.push({
+      key: scopedKey,
+      attentionKey: candidate.attentionKey,
+      session: candidate.session,
+      repo: null,
+      projectName,
+      serverName: candidate.serverName,
+      serverId: candidate.serverId,
+      path: getServerSessionPath(candidate.serverId, candidate.session.id),
+      activityAt: candidate.activityAt,
+    })
+  }
+  return winners
+}
+
 export function useAllServerRecentSessions(
   options: UseAllServerRecentSessionsOptions = {},
 ): AllServerRecentSessionsResult {
   const requestedEnabled = options.enabled ?? true
   const limit = options.limit ?? CROSS_SERVER_RECENT_LIMIT
+  const includeIndicators = options.includeIndicators ?? true
   const { servers } = useOpenCodeServers()
   const { statusById } = useOpenCodeServerStatuses()
 
@@ -95,121 +347,160 @@ export function useAllServerRecentSessions(
     [connectedRemoteServers, enabled, isLocalConnected],
   )
 
-  const sessionQueries = useQueries({
+  const sessionQueryState = useQueries({
     queries: activeServers.map((server) => activeWorkSessionsQueryOptions(server.id)),
+    combine: combineSessionPages,
   })
 
-  const remoteProjectQueries = useQueries({
+  const remoteProjectQueryState = useQueries({
     queries: connectedRemoteServers.map((server) => ({
       ...remoteProjectsQueryOptions(server.id),
       enabled,
     })),
+    combine: combineProjectPages,
   })
+
+  const remoteProjectIndexes = useMemo(
+    () => remoteProjectQueryState.pages.map(buildRemoteProjectIndex),
+    [remoteProjectQueryState.pages],
+  )
+
+  const selectHiddenSignature = useMemo(() => {
+    if (!enabled) return () => ''
+    let lastRecords: Record<string, SessionAttentionRecord> | undefined
+    let lastSignature = ''
+    return (state: HiddenSelectorState): string => {
+      if (state.records === lastRecords) return lastSignature
+      lastRecords = state.records
+      const hidden: string[] = []
+      for (let serverIndex = 0; serverIndex < activeServers.length; serverIndex += 1) {
+        const server = activeServers[serverIndex]
+        const sessions = sessionQueryState.pages[serverIndex] ?? EMPTY_SESSIONS
+        for (const session of sessions) {
+          const key = attentionKey(server.id, session.id)
+          if (state.records[key]?.hidden) hidden.push(key)
+        }
+      }
+      lastSignature = hidden.join('\0')
+      return lastSignature
+    }
+  }, [activeServers, enabled, sessionQueryState.pages])
+  const hiddenSignature = useSessionAttentionStore(selectHiddenSignature)
+
+  const topCandidates = useMemo(() => {
+    if (!enabled || limit <= 0) return EMPTY_TOP_CANDIDATES
+    const hiddenKeys = hiddenSignature
+      ? new Set(hiddenSignature.split('\0'))
+      : EMPTY_STRING_SET
+    return selectTopRecentCandidates({
+      servers: activeServers,
+      sessionPages: sessionQueryState.pages,
+      remoteProjectIndexes,
+      repoByDirectory,
+      repoByProjectId,
+      hiddenKeys,
+      limit,
+    })
+  }, [
+    activeServers,
+    enabled,
+    hiddenSignature,
+    limit,
+    remoteProjectIndexes,
+    repoByDirectory,
+    repoByProjectId,
+    sessionQueryState.pages,
+  ])
+
+  const pendingInputSessionIDs = usePendingInputSessionIDs()
+
+  const selectActivityMask = useMemo(() => {
+    if (!enabled || !includeIndicators || topCandidates.length === 0) return () => ''
+    return (state: ActivitySelectorState): string => {
+      const roots = collectActiveRoots({
+        statuses: state.statuses,
+        parents: state.parents,
+        runningShells: state.runningShells,
+        pendingInputSessionIDs,
+      })
+      let mask = ''
+      for (const candidate of topCandidates) {
+        const needsInput = roots.needsInput.has(candidate.session.id)
+        const running = roots.running.has(candidate.session.id)
+        const code = (needsInput ? 2 : 0) + (running ? 1 : 0)
+        mask += String(code)
+      }
+      return mask
+    }
+  }, [enabled, includeIndicators, pendingInputSessionIDs, topCandidates])
+  const activityMask = useSessionStatus(selectActivityMask)
+
+  const selectUnreadMask = useMemo(() => {
+    if (!enabled || !includeIndicators || topCandidates.length === 0) return () => ''
+    let lastRecords: Record<string, SessionAttentionRecord> | undefined
+    let lastBaselines: Record<string, number> | undefined
+    let lastMask = ''
+    return (state: AttentionSelectorState): string => {
+      if (state.records === lastRecords && state.baselines === lastBaselines) return lastMask
+      lastRecords = state.records
+      lastBaselines = state.baselines
+      let mask = ''
+      for (const candidate of topCandidates) {
+        const unread = isSessionUnread({
+          record: state.records[candidate.attentionKey],
+          baseline: state.baselines[candidate.serverId],
+          activityAt: candidate.activityAt,
+        })
+        mask += unread ? '1' : '0'
+      }
+      lastMask = mask
+      return mask
+    }
+  }, [enabled, includeIndicators, topCandidates])
+  const unreadMask = useSessionAttentionStore(selectUnreadMask)
 
   const { data: pins } = useSessionPins()
   const pinnedServerKeys = useMemo(
-    () => buildAllPinnedSessionKeys(pins ?? []),
-    [pins],
+    () => (enabled && includeIndicators ? buildAllPinnedSessionKeys(pins ?? []) : EMPTY_STRING_SET),
+    [enabled, includeIndicators, pins],
   )
 
-  const statuses = useSessionStatus((state) => state.statuses)
-  const parents = useSessionStatus((state) => state.parents)
-  const runningShells = useSessionStatus((state) => state.runningShells)
-  const pendingInputSessionIDs = usePendingInputSessionIDs()
-  const roots = useMemo(
-    () => collectActiveRoots({ statuses, parents, runningShells, pendingInputSessionIDs }),
-    [statuses, parents, runningShells, pendingInputSessionIDs],
-  )
-
-  const records = useSessionAttentionStore((state) => state.records)
-  const baselines = useSessionAttentionStore((state) => state.baselines)
+  const pinMask = useMemo(() => {
+    if (!enabled || !includeIndicators || topCandidates.length === 0) return ''
+    let mask = ''
+    for (const candidate of topCandidates) {
+      mask += pinnedServerKeys.has(candidate.key) ? '1' : '0'
+    }
+    return mask
+  }, [enabled, includeIndicators, pinnedServerKeys, topCandidates])
 
   const entries = useMemo(() => {
-    if (!enabled) return []
-    const localCount = isLocalConnected ? 1 : 0
-    const result: CrossServerRecentEntry[] = []
-
-    activeServers.forEach((server, index) => {
-      const sessions = sessionQueries[index]?.data ?? []
-      const projects = server.isLocal
-        ? []
-        : (remoteProjectQueries[index - localCount]?.data ?? [])
-
-      for (const session of sessions) {
-        if (session.parentID) continue
-        if (session.time.archived) continue
-        const record = records[attentionKey(server.id, session.id)]
-        if (record?.hidden) continue
-
-        let repo: Repo | null = null
-        let projectName: string
-        let path: string
-
-        if (server.isLocal) {
-          const matchedRepo = resolveLocalSessionRepo({
-            session,
-            repoByDirectory,
-            repoByProjectId,
-            worktreeByDirectory: new Map(),
-          })
-          if (!matchedRepo) continue
-          repo = matchedRepo
-          projectName = getRepoDisplayName(matchedRepo)
-          path = getSessionPath(matchedRepo.id, session.id)
-        } else {
-          const project = findRemoteProjectForSession(projects, session)
-          projectName = project
-            ? remoteProjectName(project)
-            : getDirectoryName(session.location.directory) || server.name
-          path = getServerSessionPath(server.id, session.id)
-        }
-
-        const activityAt = session.time.idle ?? session.time.updated
-        const scopedKey = buildScopedSessionKey(server.id, session.location.directory, session.id)
-        result.push({
-          key: scopedKey,
-          session,
-          repo,
-          projectName,
-          serverName: server.name,
-          serverId: server.id,
-          path,
-          isPinned: pinnedServerKeys.has(scopedKey),
-          needsInput: roots.needsInput.has(session.id),
-          running: roots.running.has(session.id),
-          unread: isSessionUnread({
-            record,
-            baseline: baselines[server.id],
-            activityAt,
-          }),
-          activityAt,
-        })
+    if (topCandidates.length === 0) return EMPTY_ENTRIES
+    return topCandidates.map((candidate, index) => {
+      const activityCode = activityMask[index]
+      return {
+        key: candidate.key,
+        session: candidate.session,
+        repo: candidate.repo,
+        projectName: candidate.projectName,
+        serverName: candidate.serverName,
+        serverId: candidate.serverId,
+        path: candidate.path,
+        isPinned: pinMask[index] === '1',
+        needsInput: activityCode === '2' || activityCode === '3',
+        running: activityCode === '1' || activityCode === '3',
+        unread: unreadMask[index] === '1',
+        activityAt: candidate.activityAt,
       }
     })
-
-    result.sort((a, b) => b.activityAt - a.activityAt)
-    return result.slice(0, limit)
-  }, [
-    activeServers,
-    baselines,
-    enabled,
-    isLocalConnected,
-    limit,
-    pinnedServerKeys,
-    records,
-    remoteProjectQueries,
-    repoByDirectory,
-    repoByProjectId,
-    roots,
-    sessionQueries,
-  ])
+  }, [activityMask, pinMask, topCandidates, unreadMask])
 
   const isLoading =
     enabled &&
     (isReposLoading ||
       (isLocalConnected && isLocalProjectsLoading) ||
-      sessionQueries.some((query) => query.isLoading) ||
-      remoteProjectQueries.some((query) => query.isLoading))
+      sessionQueryState.isLoading ||
+      remoteProjectQueryState.isLoading)
 
   return {
     hasMultipleServers: hasConnectedRemoteServers,
