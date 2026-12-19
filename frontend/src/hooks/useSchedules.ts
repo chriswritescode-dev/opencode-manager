@@ -100,7 +100,7 @@ export function useMarkScheduleRunViewed() {
   })
 }
 
-export function useMarkAllScheduleRunsViewed() {
+export function useMarkAllScheduleRunsViewed(options?: { silent?: boolean }) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -109,7 +109,7 @@ export function useMarkAllScheduleRunsViewed() {
       queryClient.invalidateQueries({ queryKey: UNREAD_SCHEDULE_RUNS_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
-      showToast.success('All reports marked as read')
+      if (!options?.silent) showToast.success('All reports marked as read')
     },
   })
 }

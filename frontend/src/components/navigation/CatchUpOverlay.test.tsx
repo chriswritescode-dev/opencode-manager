@@ -12,7 +12,7 @@ import type { AppRoutesSeed } from '@/test/fixtures/appRoutes'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { permissionAsked } from '@/test/fixtures/events'
 import { makeRepo, makeScheduleRun, makeScheduleRunWithContext, makeSession, makeUserMessage } from '@/test/fixtures/api'
-import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
+import { attentionKey, useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { CatchUpOverlay } from './CatchUpOverlay'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
 
@@ -38,6 +38,11 @@ const unreadRun: UnreadScheduleRun = {
   preview: 'All checks passed',
 }
 
+const secondUnreadRun: UnreadScheduleRun = {
+  ...makeScheduleRunWithContext({ id: 12, jobName: 'Weekly build' }),
+  preview: 'Build succeeded',
+}
+
 interface RenderOptions {
   seed?: AppRoutesSeed
   withOverlay?: boolean
@@ -46,6 +51,7 @@ interface RenderOptions {
   runDetail?: Partial<ScheduleRun>
   sessionMessages?: SessionMessageInfo[]
   sessionMessagesStatus?: number
+  allRunsViewedStatus?: number
 }
 
 function renderCatchUp({
@@ -56,12 +62,16 @@ function renderCatchUp({
   runDetail,
   sessionMessages = [],
   sessionMessagesStatus,
+  allRunsViewedStatus,
 }: RenderOptions = {}) {
   installWindowSize(375)
   const capturedSearch = { current: '' }
   const capturedPathname = { current: '' }
   const capturedNavigationType = { current: '' }
   const user = userEvent.setup()
+  const unreadSchedules = seed.unreadSchedules
+  const viewedRunIds = new Set<number>()
+  let allRunsViewed = false
 
   const sessionMessagesResponse = () =>
     sessionMessagesStatus !== undefined
@@ -91,7 +101,38 @@ function renderCatchUp({
         {
           method: 'POST',
           path: '/api/schedules/all/runs/:runId/viewed',
-          respond: () => ({ json: { updated: true } }),
+          respond: (_request, params) => {
+            viewedRunIds.add(Number(params.runId))
+            return { json: { updated: true } }
+          },
+        },
+        {
+          method: 'GET',
+          path: '/api/schedules/all/runs/unread',
+          respond: () => {
+            if (!unreadSchedules) return { json: { runs: [], total: 0, failed: 0 } }
+            if (allRunsViewed) return { json: { runs: [], total: 0, failed: 0 } }
+            const runs = unreadSchedules.runs.filter((run) => !viewedRunIds.has(run.id))
+            const removed = unreadSchedules.runs.length - runs.length
+            return {
+              json: {
+                runs,
+                total: Math.max(0, unreadSchedules.total - removed),
+                failed: runs.filter((run) => run.status === 'failed').length,
+              },
+            }
+          },
+        },
+        {
+          method: 'POST',
+          path: '/api/schedules/all/runs/viewed',
+          respond: () => {
+            if (allRunsViewedStatus !== undefined) {
+              return { status: allRunsViewedStatus, json: { error: 'Failed to mark reports read' } }
+            }
+            allRunsViewed = true
+            return { json: { updated: unreadSchedules?.runs.length ?? 0 } }
+          },
         },
         {
           method: 'GET',
@@ -170,6 +211,31 @@ const previewMessages: SessionMessageInfo[] = [
   makeUserMessage({ id: 'msg_1', text: 'Which files changed?', time: { created: 1000 } }),
   assistantReply('msg_2', 'Two files changed under the drawer.'),
 ]
+
+function seedUnreadSessions() {
+  useSessionAttentionStore.setState({
+    version: 1,
+    baselines: { [LOCAL_OPENCODE_SERVER_ID]: 1000 },
+    records: {},
+    live: {
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      unreadCount: 2,
+      needsInputCount: 0,
+      sessions: {
+        's-1': {
+          title: 'Alpha newest session',
+          path: '/repos/1/sessions/s-1',
+          activityAt: 5000,
+        },
+        's-2': {
+          title: 'Second unread session',
+          path: '/repos/1/sessions/s-2',
+          activityAt: 4000,
+        },
+      },
+    },
+  })
+}
 
 function seedUnreadSessionWithDetails() {
   useSessionAttentionStore.setState({
@@ -485,6 +551,114 @@ describe('CatchUpOverlay', () => {
 
     await waitFor(() => expect(capturedPathname.current).toBe('/schedules'))
     expect(capturedSearch.current).toBe('?scheduleTab=runs&runId=11')
+  })
+
+  it('marks all unread sessions and reports read in bulk, keeps permissions, and undoes bulk session reads', async () => {
+    seedUnreadSessions()
+    const { eventStream, fetchFake, user } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+    })
+
+    await connectTestEventStream(eventStream)
+    act(() => eventStream?.message(permissionAsked(permission, { directory: '/repos/a' })))
+    expect(await screen.findByText('Allow run command?')).toBeInTheDocument()
+    expect(await screen.findByText('3 more waiting')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Mark all read' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/viewed')).toBeDefined()
+    })
+    const serverId = LOCAL_OPENCODE_SERVER_ID
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-1')]?.lastViewedAt).toBeGreaterThan(5000)
+      expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-2')]?.lastViewedAt).toBeGreaterThan(4000)
+    })
+    expect(screen.getByText('Allow run command?')).toBeInTheDocument()
+    expect(await screen.findByText('Everything waiting on you, one card at a time.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-1')]).toBeUndefined()
+    expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-2')]).toBeUndefined()
+    expect(await screen.findByText('2 more waiting')).toBeInTheDocument()
+  })
+
+  it('preserves sessions skipped with Keep unread when marking all read', async () => {
+    seedUnreadSessions()
+    const { user } = renderCatchUp()
+
+    expect(await screen.findByText('Alpha newest session')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep unread' }))
+
+    expect(await screen.findByText('Second unread session')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Mark all read' }))
+
+    await waitFor(() => {
+      expect(
+        useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 's-2')]?.lastViewedAt,
+      ).toBeGreaterThan(4000)
+    })
+    expect(useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 's-1')]).toBeUndefined()
+  })
+
+  it('selects specific unread items in select mode, keeps unselected unread, and undoes discarded sessions', async () => {
+    seedUnreadSessions()
+    const { fetchFake, user } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun, secondUnreadRun], total: 2, failed: 0 } },
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Select' }))
+
+    expect(screen.getByRole('checkbox', { name: /Alpha newest session/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Second unread session/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Nightly audit/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Weekly build/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(screen.getByRole('button', { name: 'Deselect all' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark 4 read' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Deselect all' }))
+    expect(screen.getByRole('button', { name: 'Mark 0 read' })).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: /Alpha newest session/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Nightly audit/ }))
+    await user.click(screen.getByRole('button', { name: 'Mark 2 read' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/11/viewed')).toBeDefined()
+    })
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/viewed')).toHaveLength(0)
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/12/viewed')).toHaveLength(0)
+    const serverId = LOCAL_OPENCODE_SERVER_ID
+    await waitFor(() => {
+      expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-1')]?.lastViewedAt).toBeGreaterThan(5000)
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(screen.getByText('Weekly build')).toBeInTheDocument()
+    })
+    expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-2')]).toBeUndefined()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(useSessionAttentionStore.getState().records[attentionKey(serverId, 's-1')]).toBeUndefined()
+    expect(await screen.findByText('2 more waiting')).toBeInTheDocument()
+  })
+
+  it('shows an error and keeps sessions unread when bulk report marking fails', async () => {
+    seedUnreadSession()
+    const { fetchFake, user } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun], total: 1, failed: 0 } },
+      allRunsViewedStatus: 500,
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Mark all read' }))
+
+    expect(await screen.findByText('Failed to mark reports read. Please try again.')).toBeInTheDocument()
+    expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/viewed')).toBeDefined()
+    expect(useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 's-1')]).toBeUndefined()
   })
 })
 

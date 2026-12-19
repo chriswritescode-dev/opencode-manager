@@ -48,7 +48,7 @@ interface LowLayoutDraft {
 const layoutOptionKeys = new WeakMap<AssistantLayout, string>()
 
 function optionKey(options: TranscriptLayoutOptions): string {
-  return `${options.verbosity}|${options.grouping}|${options.showReasoning}|${options.simpleChatMode}|${options.sessionBusy}`
+  return `${options.verbosity}|${options.grouping}|${options.showReasoning}|${options.simpleChatMode}`
 }
 
 function isExplorationTool(part: AssistantContentPart): part is SessionMessageAssistantTool {
@@ -241,7 +241,9 @@ function buildLowLayouts(messages: SessionMessageInfo[], options: TranscriptLayo
 
     if (message.finish === undefined && message.time.completed === undefined) {
       draft.fileChanges = true
-      placeTurnFooter(draft)
+      if (!options.sessionBusy || (open === null && isRenderableLowDraft(draft, options))) {
+        placeTurnFooter(draft)
+      }
       continue
     }
 

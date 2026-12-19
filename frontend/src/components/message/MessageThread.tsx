@@ -723,7 +723,7 @@ export const MessageThread = memo(function MessageThread({
       simpleChatMode,
       sessionBusy: isSessionBusy,
     }
-    const optionsKey = [transcriptVerbosity, groupToolCalls, showReasoning, simpleChatMode, isSessionBusy].join('|')
+    const optionsKey = [transcriptVerbosity, groupToolCalls, showReasoning, simpleChatMode].join('|')
     const previous = layoutStateRef.current
     const next = buildTranscriptLayouts(
       visibleMessages,
@@ -787,9 +787,9 @@ export const MessageThread = memo(function MessageThread({
           message={message}
           nextAssistantMessageId={nextAssistantIdByMessageId.get(message.id)}
           isLastUserMessage={message.id === lastUserMessageId}
-          isSessionBusy={isSessionBusy}
+          isSessionBusy={message.id === lastUserMessageId && isSessionBusy}
           onUndoMessage={onUndoMessage}
-          editingUserMessageId={editingUserMessageId}
+          editingUserMessageId={editingUserMessageId === message.id ? editingUserMessageId : null}
           handleStartEditUserMessage={handleStartEditUserMessage}
           handleCancelEdit={handleCancelEdit}
           sessionID={sessionID}

@@ -9,7 +9,7 @@ import { appRoutes } from '@/test/fixtures/appRoutes'
 import { makeOpenCodeServer, makeSession } from '@/test/fixtures/api'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { OpenCodeProject } from '@/api/opencode'
-import type { OpenCodeServer, OpenCodeServerStatus } from '@opencode-manager/shared/schemas'
+import type { OpenCodeServer, OpenCodeServerStatus, SessionPin } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 
@@ -53,8 +53,10 @@ interface RenderOptions {
   statuses?: OpenCodeServerStatus[]
   projects?: FetchRoute['respond']
   sessions?: SessionInfo[]
+  sessionDetails?: SessionInfo[]
   sessionNextCursor?: string
   sessionResponder?: FetchRoute['respond']
+  pins?: readonly SessionPin[]
 }
 
 function RemoteListHarness({ serverId, search = '' }: { serverId: string; search?: string }) {
@@ -103,7 +105,9 @@ function renderRemote(options: RenderOptions = {}) {
           statuses: options.statuses ?? [connectedStatus(true)],
           projects: [alpha, beta],
           sessions: options.sessions ?? [createSession('a1', '/projects/alpha')],
+          sessionDetails: options.sessionDetails,
           sessionNextCursor: options.sessionNextCursor,
+          pins: options.pins,
         }),
       ],
     },
@@ -410,5 +414,105 @@ describe('RemoteProjectNavList', () => {
     })
 
     expect(await screen.findByText('Server unreachable')).toBeInTheDocument()
+  })
+
+  it('sorts a pinned remote session to the top of its project with a pinned icon', async () => {
+    const now = Date.now()
+    renderRemote({
+      route: '/servers/srv_kitchen/projects?directory=%2Fprojects%2Falpha',
+      projects: () => ({ json: [alpha] }),
+      sessions: [
+        createSession('a_new', '/projects/alpha', now),
+        createSession('a_old', '/projects/alpha', now - 20_000),
+      ],
+      pins: [
+        {
+          sessionId: 'a_old',
+          directory: '/projects/alpha',
+          serverId: 'srv_kitchen',
+          pinnedAt: 1,
+        },
+      ],
+    })
+
+    const pinnedRow = await screen.findByRole('button', { name: /Session a_old/ })
+    const newerRow = screen.getByRole('button', { name: /Session a_new/ })
+    expect(
+      pinnedRow.compareDocumentPosition(newerRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(pinnedRow.querySelector('[aria-label="Pinned"]')).not.toBeNull()
+    expect(newerRow.querySelector('[aria-label="Pinned"]')).toBeNull()
+  })
+
+  it('fetches a missing pinned remote session and shows it at the top of its project', async () => {
+    const now = Date.now()
+    const { fetchFake } = renderRemote({
+      route: '/servers/srv_kitchen/projects?directory=%2Fprojects%2Falpha',
+      projects: () => ({ json: [alpha] }),
+      sessions: [createSession('a_new', '/projects/alpha', now)],
+      sessionDetails: [createSession('a_missing', '/projects/alpha', now - 30_000)],
+      pins: [
+        {
+          sessionId: 'a_missing',
+          directory: '/projects/alpha',
+          serverId: 'srv_kitchen',
+          pinnedAt: 1,
+        },
+      ],
+    })
+
+    const pinnedRow = await screen.findByRole('button', { name: /Session a_missing/ })
+    const newerRow = screen.getByRole('button', { name: /Session a_new/ })
+    expect(
+      pinnedRow.compareDocumentPosition(newerRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(pinnedRow.querySelector('[aria-label="Pinned"]')).not.toBeNull()
+    expect(
+      fetchFake.findRequests(
+        'GET',
+        '/api/opencode/servers/srv_kitchen/api/session/a_missing',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('does not apply local or other-server pins to this remote server', async () => {
+    const now = Date.now()
+    const { fetchFake } = renderRemote({
+      route: '/servers/srv_kitchen/projects?directory=%2Fprojects%2Falpha',
+      projects: () => ({ json: [alpha] }),
+      sessions: [
+        createSession('a_new', '/projects/alpha', now),
+        createSession('a_old', '/projects/alpha', now - 20_000),
+      ],
+      sessionDetails: [createSession('a_missing', '/projects/alpha', now - 30_000)],
+      pins: [
+        {
+          sessionId: 'a_old',
+          directory: '/projects/alpha',
+          serverId: 'local',
+          pinnedAt: 1,
+        },
+        {
+          sessionId: 'a_missing',
+          directory: '/projects/alpha',
+          serverId: 'srv_other',
+          pinnedAt: 2,
+        },
+      ],
+    })
+
+    const newerRow = await screen.findByRole('button', { name: /Session a_new/ })
+    const olderRow = screen.getByRole('button', { name: /Session a_old/ })
+    expect(
+      newerRow.compareDocumentPosition(olderRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Session a_missing/ })).toBeNull()
+    expect(document.querySelector('[aria-label="Pinned"]')).toBeNull()
+    expect(
+      fetchFake.findRequests(
+        'GET',
+        '/api/opencode/servers/srv_kitchen/api/session/a_missing',
+      ),
+    ).toHaveLength(0)
   })
 })

@@ -243,6 +243,15 @@ describe('SessionDetailsSheet', () => {
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Session details')
     expect(screen.getByText('feat/header')).toBeInTheDocument()
   })
+
+  it('shows the session action grid including Pin on desktop when actions are provided', () => {
+    const actions = makeActions()
+    renderSheet({ actions, remote: true, serverName: 'Mac Studio' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+
+    expect(actions.lifecycle.togglePin).toHaveBeenCalledTimes(1)
+  })
 })
 
 const phoneSession = makeSession({

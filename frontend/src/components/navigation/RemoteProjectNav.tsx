@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { useQueries } from '@tanstack/react-query'
+import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import {
   findRemoteProjectForSession,
   remoteProjectName,
@@ -7,17 +9,19 @@ import {
 } from '@/api/opencode'
 import type { Session } from '@/api/types'
 import { ActivityStateIndicator } from '@/components/activity/ActivityStateIndicator'
-import { useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
+import { sessionQueryOptions, useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useActiveRemoteDirectory } from '@/hooks/useActiveRemoteDirectory'
 import { useRemoteProjectsByActivity } from '@/hooks/useRemoteProjects'
 import { useOpenCodeServers, useOpenCodeServerStatuses } from '@/hooks/useOpenCodeServers'
 import { useProjectActivityState } from '@/hooks/useActiveWork'
+import { useSessionPins } from '@/hooks/useSessionPins'
 import { useSessionSearch } from '@/hooks/useSessionSearch'
 import {
   getServerProjectPath,
   getServerSessionPath,
 } from '@/lib/navigation'
-import { getSessionKey } from '@/lib/sessionKey'
+import { buildPinnedSessionKeys, buildSessionKey, getSessionKey } from '@/lib/sessionKey'
+import { partitionSessions } from '@/components/session/session-partition'
 import {
   NewSessionButton,
   RepoNavGroup,
@@ -27,14 +31,21 @@ import {
 } from '@/components/navigation/RepoSessionNav'
 import {
   SIDEBAR_SESSIONS_PER_REPO,
+  combineQuerySessions,
   isCurrentSessionItem,
+  mergeExtraSessions,
   normalizeDirectory,
   type SidebarSessionItem,
 } from '@/components/navigation/sidebar-session-tree'
 
 const REMOTE_SEARCH_LIMIT = 50
 
-function buildRemoteItem(session: Session, serverId: string, projectLabel: string): SidebarSessionItem {
+function buildRemoteItem(
+  session: Session,
+  serverId: string,
+  projectLabel: string,
+  isPinned: boolean,
+): SidebarSessionItem {
   return {
     key: getSessionKey(session),
     session,
@@ -43,7 +54,7 @@ function buildRemoteItem(session: Session, serverId: string, projectLabel: strin
     repoLabel: projectLabel,
     branchLabel: null,
     isWorktree: false,
-    isPinned: false,
+    isPinned,
     path: getServerSessionPath(serverId, session.id),
   }
 }
@@ -58,6 +69,7 @@ interface RemoteSessionRowsProps {
   serverId: string
   projectLabel: string
   sessions: Session[]
+  pinnedKeys: ReadonlySet<string>
   isLoading: boolean
   isError: boolean
   hasMore?: boolean
@@ -69,6 +81,7 @@ function RemoteSessionRows({
   serverId,
   projectLabel,
   sessions,
+  pinnedKeys,
   isLoading,
   isError,
   hasMore,
@@ -80,6 +93,10 @@ function RemoteSessionRows({
     () => sessions.filter((session) => !session.time.archived),
     [sessions],
   )
+  const sortedSessions = useMemo(() => {
+    const { pinned, today, older } = partitionSessions(visibleSessions, pinnedKeys, getSessionKey)
+    return [...pinned, ...today, ...older]
+  }, [visibleSessions, pinnedKeys])
 
   if (isLoading) return <SessionNavStatus>Loading sessions...</SessionNavStatus>
   if (isError) return <SessionNavStatus>Failed to load sessions</SessionNavStatus>
@@ -87,8 +104,13 @@ function RemoteSessionRows({
 
   return (
     <>
-      {visibleSessions.map((session) => {
-        const item = buildRemoteItem(session, serverId, projectLabel)
+      {sortedSessions.map((session) => {
+        const item = buildRemoteItem(
+          session,
+          serverId,
+          projectLabel,
+          pinnedKeys.has(getSessionKey(session)),
+        )
         return (
           <SessionNavRow
             key={item.key}
@@ -117,12 +139,54 @@ function RemoteProjectSessions({ serverId, project, onSelectSession }: RemotePro
     project: { id: project.id },
     limit: SIDEBAR_SESSIONS_PER_REPO,
   })
+  const { data: pins } = useSessionPins()
+  const pinnedKeys = useMemo(
+    () => buildPinnedSessionKeys(pins ?? [], serverId),
+    [pins, serverId],
+  )
+  const loadedKeys = useMemo(
+    () => new Set(data.map((session) => buildSessionKey(session.location.directory, session.id))),
+    [data],
+  )
+  const projectDirectories = useMemo(() => {
+    const directories = new Set<string>()
+    for (const rawDirectory of [project.canonical, ...(project.sandboxes ?? [])]) {
+      const normalized = normalizeDirectory(rawDirectory)
+      if (normalized) directories.add(normalized)
+    }
+    return [...directories]
+  }, [project.canonical, project.sandboxes])
+  const missingPins = useMemo(
+    () =>
+      (pins ?? []).filter((pin) => {
+        if ((pin.serverId ?? LOCAL_OPENCODE_SERVER_ID) !== serverId) return false
+        const directory = normalizeDirectory(pin.directory)
+        if (!directory) return false
+        const matchesProject = projectDirectories.some(
+          (projectDir) => directory === projectDir || directory.startsWith(`${projectDir}/`),
+        )
+        if (!matchesProject) return false
+        return !loadedKeys.has(buildSessionKey(pin.directory, pin.sessionId))
+      }),
+    [pins, serverId, projectDirectories, loadedKeys],
+  )
+  const pinnedSessions = useQueries({
+    queries: missingPins.map((pin) =>
+      sessionQueryOptions(pin.sessionId, pin.directory, serverId),
+    ),
+    combine: combineQuerySessions,
+  })
+  const sessions = useMemo(
+    () => mergeExtraSessions(data, pinnedSessions),
+    [data, pinnedSessions],
+  )
 
   return (
     <RemoteSessionRows
       serverId={serverId}
       projectLabel={remoteProjectName(project)}
-      sessions={data}
+      sessions={sessions}
+      pinnedKeys={pinnedKeys}
       isLoading={isLoading}
       isError={isError}
       hasMore={Boolean(hasNextPage)}
@@ -283,6 +347,11 @@ function RemoteProjectSearchResults({
     serverId,
     initialQuery: search,
   })
+  const { data: pins } = useSessionPins()
+  const pinnedKeys = useMemo(
+    () => buildPinnedSessionKeys(pins ?? [], serverId),
+    [pins, serverId],
+  )
 
   useEffect(() => {
     setQuery(search)
@@ -343,6 +412,7 @@ function RemoteProjectSearchResults({
                 serverId={serverId}
                 projectLabel={remoteProjectName(project)}
                 sessions={matchedSessions}
+                pinnedKeys={pinnedKeys}
                 isLoading={false}
                 isError={false}
                 onSelectSession={onSelectSession}

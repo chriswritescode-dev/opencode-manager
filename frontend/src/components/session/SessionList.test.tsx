@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { Session } from '@/api/types'
 import type { ReactNode } from 'react'
 import { installElementScrollMetrics } from '@/test/browserFakes'
-import { makeSession } from '@/test/fixtures/api'
+import { makeOpenCodeServer, makeSession } from '@/test/fixtures/api'
 import { createSessionServer, type SessionServer } from '@/test/fixtures/sessionServer'
 import type { FetchRouteResult } from '@/test/fetchFake'
 import { renderWithProviders } from '@/test/render'
@@ -35,6 +35,7 @@ interface RenderSessionListOptions {
   createDirectory?: string
   renderSessions?: (args: SessionListRenderArgs) => ReactNode
   onSelectSession?: (sessionID: string) => void
+  serverId?: string
 }
 
 function renderSessionList(options: RenderSessionListOptions) {
@@ -45,7 +46,13 @@ function renderSessionList(options: RenderSessionListOptions) {
       onSelectSession={options.onSelectSession ?? vi.fn()}
       renderSessions={options.renderSessions}
     />,
-    { auth: false, theme: false, tts: false, fetchRoutes: options.server.routes },
+    {
+      auth: false,
+      theme: false,
+      tts: false,
+      fetchRoutes: options.server.routes,
+      serverId: options.serverId,
+    },
   )
 }
 
@@ -279,7 +286,7 @@ describe('SessionList', () => {
     const pinnedAt = Date.now()
     const server = createSessionServer({
       sessions: [session('ses_a', 'pinned session', '/w/a', pinnedAt)],
-      pins: [{ sessionId: 'ses_a', directory: '/w/a', pinnedAt }],
+      pins: [{ sessionId: 'ses_a', directory: '/w/a', serverId: 'local', pinnedAt }],
     })
     renderSessionList({ server })
 
@@ -300,6 +307,34 @@ describe('SessionList', () => {
       expect(fetchFake.lastRequest('PUT', '/api/session-pins')?.body).toEqual({
         sessionId: 'ses_x',
         directory: '/w/a',
+        serverId: 'local',
+        pinned: true,
+      }),
+    )
+  })
+
+  it('scopes pins to the active OpenCode server', async () => {
+    const user = userEvent.setup()
+    const pinnedAt = Date.now()
+    const server = createSessionServer({
+      remoteServers: [makeOpenCodeServer({ id: 'srv_remote', name: 'Remote' })],
+      remoteSessions: [session('ses_r', 'remote session', '/w/a', pinnedAt)],
+      pins: [{ sessionId: 'ses_r', directory: '/w/a', serverId: 'local', pinnedAt }],
+    })
+    const { fetchFake } = renderSessionList({ server, serverId: 'srv_remote' })
+
+    expect(await screen.findByText('remote session')).toBeInTheDocument()
+    await waitFor(() => expect(fetchFake.findRequests('GET', '/api/session-pins')).toHaveLength(1))
+    expect(screen.queryByText('Pinned')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Session actions' }))
+    await user.click(screen.getByText('Pin to top'))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('PUT', '/api/session-pins')?.body).toEqual({
+        sessionId: 'ses_r',
+        directory: '/w/a',
+        serverId: 'srv_remote',
         pinned: true,
       }),
     )
