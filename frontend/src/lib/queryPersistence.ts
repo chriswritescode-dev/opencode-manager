@@ -268,7 +268,6 @@ export function createBusterGuardedPersister({
 }: BusterGuardedPersisterOptions): QueryCachePersister {
   let timer: ReturnType<typeof setTimeout> | null = null
   let pendingClient: PersistedClient | null = null
-  let submittedBuster: string | null = null
 
   const flush = () => {
     if (timer !== null) {
@@ -277,17 +276,9 @@ export function createBusterGuardedPersister({
     }
     const client = pendingClient
     pendingClient = null
-    const activeBuster = readBuster()
-    if (client !== null) {
-      if (client.buster !== activeBuster) return
-      submittedBuster = client.buster
-      void Promise.resolve(persister.persistClient(client)).catch(() => {})
-      persister.flush?.()
-      return
-    }
-    if (submittedBuster !== null && submittedBuster === activeBuster) {
-      persister.flush?.()
-    }
+    if (client === null || client.buster !== readBuster()) return
+    void Promise.resolve(persister.persistClient(client)).catch(() => {})
+    persister.flush?.()
   }
 
   return {
@@ -302,7 +293,6 @@ export function createBusterGuardedPersister({
         timer = null
       }
       pendingClient = null
-      submittedBuster = null
       return persister.removeClient()
     },
     hasPersistedClient: () => persister.hasPersistedClient(),

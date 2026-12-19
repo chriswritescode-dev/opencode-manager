@@ -831,7 +831,7 @@ describe('createBusterGuardedPersister', () => {
     expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(true)
   })
 
-  it('drops the pending save on flush when the buster changes', () => {
+  it('drops the pending save on flush when the buster changes', async () => {
     vi.useFakeTimers()
     const { store, storage } = createStorage()
     let buster: string | null = 'http://localhost|user-1'
@@ -843,6 +843,7 @@ describe('createBusterGuardedPersister', () => {
     void persister.persistClient(buildPersistedClient({ mutations: [], queries: [] }))
     buster = 'http://localhost|user-2'
     persister.flush?.()
+    await vi.advanceTimersByTimeAsync(PERSIST_THROTTLE_MS * 2)
 
     expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
   })
