@@ -48,7 +48,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
   const [localMdContent, setLocalMdContent] = useState<string | null>(null)
   const virtualizedRef = useRef<VirtualizedTextViewHandle>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const highlightedLineRef = useRef<HTMLPreElement>(null)
+  const highlightedLineRef = useRef<HTMLSpanElement>(null)
   const isMobilePreview = isMobileModal || Boolean(onCloseModal)
   const [isFullscreen, setIsFullscreen] = useState(isMobilePreview)
   const isDesktopFullscreen = isFullscreen && !isMobilePreview
@@ -346,24 +346,22 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
               ? highlightedLine - 1
               : -1
           if (targetIndex >= 0) {
-            const hasBefore = targetIndex > 0
-            const hasAfter = targetIndex < lines.length - 1
-            const before = hasBefore ? lines.slice(0, targetIndex).join('\n') || ' ' : ''
-            const after = hasAfter ? lines.slice(targetIndex + 1).join('\n') || ' ' : ''
+            const before = targetIndex > 0 ? `${lines.slice(0, targetIndex).join('\n')}\n` : ''
+            const after = targetIndex < lines.length - 1 ? `\n${lines.slice(targetIndex + 1).join('\n')}` : ''
             return (
-              <div
+              <pre
                 data-testid="large-text-preview"
                 className={`pb-[200px] p-3 text-sm leading-[20px] bg-muted text-foreground rounded font-mono ${wrapClass}`}
               >
-                {hasBefore && <pre className={wrapClass}>{before}</pre>}
-                <pre
+                {before}
+                <span
                   ref={highlightedLineRef}
-                  className={`bg-warning/30 transition-colors duration-300 ${wrapClass}`}
+                  className="bg-warning/30 transition-colors duration-300"
                 >
                   {lines[targetIndex] || ' '}
-                </pre>
-                {hasAfter && <pre className={wrapClass}>{after}</pre>}
-              </div>
+                </span>
+                {after}
+              </pre>
             )
           }
           return (
