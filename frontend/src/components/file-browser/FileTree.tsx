@@ -35,6 +35,8 @@ interface FileTreeProps {
   basePath?: string
   onNavigateUp?: () => void
   canNavigateUp?: boolean
+  readOnly?: boolean
+  onDownload?: (file: FileInfo) => void
 }
 
 interface TreeNodeProps {
@@ -45,9 +47,11 @@ interface TreeNodeProps {
   selectedFile?: FileInfo | null
   onDelete?: (path: string) => void
   onRename?: (oldPath: string, newPath: string) => void
+  readOnly?: boolean
+  onDownload?: (file: FileInfo) => void
 }
 
-function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename }: TreeNodeProps) {
+function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename, readOnly = false, onDownload }: TreeNodeProps) {
   const isMobile = useMobile()
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -96,8 +100,14 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
   const handleDownload = () => {
     if (file.isDirectory) return
 
+    if (onDownload) {
+      onDownload(file)
+      return
+    }
     void saveFileFromUrl(getFileApiUrl(file.path, { params: { download: true } }), file.name)
   }
+
+  const showActionsMenu = !readOnly || !file.isDirectory
 
   const getFileIcon = () => {
     if (file.isDirectory) {
@@ -176,34 +186,40 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
           )}
         </div>
         
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Actions for ${file.name}`}
-              className={`w-6 h-6 p-0 ${isMobile ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
-            >
-              <MoreVertical className="w-3 h-3" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            {!file.isDirectory && (
-              <DropdownMenuItem onClick={handleDownload}>
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={handleRename}>
-              <Edit3 className="w-4 h-4 mr-2" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleDelete} className="text-destructive">
-              <Trash2 className="w-4 h-4 mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {showActionsMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Actions for ${file.name}`}
+                className={`w-6 h-6 p-0 ${isMobile ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+              >
+                <MoreVertical className="w-3 h-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {!file.isDirectory && (
+                <DropdownMenuItem onClick={handleDownload}>
+                  <Download className="w-4 h-4 mr-2" />
+                  Download
+                </DropdownMenuItem>
+              )}
+              {!readOnly && (
+                <>
+                  <DropdownMenuItem onClick={handleRename}>
+                    <Edit3 className="w-4 h-4 mr-2" />
+                    Rename
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleDelete} className="text-destructive">
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    Delete
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       
       {file.isDirectory && expanded && file.children && (
@@ -218,25 +234,29 @@ function TreeNode({ file, level, onFileSelect, onDirectoryClick, selectedFile, o
               selectedFile={selectedFile}
               onDelete={onDelete}
               onRename={onRename}
+              readOnly={readOnly}
+              onDownload={onDownload}
             />
           ))}
         </div>
       )}
 
-      <DeleteDialog
-        open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
-        onConfirm={handleDeleteConfirm}
-        onCancel={handleDeleteCancel}
-        title={`Delete ${file.isDirectory ? 'Folder' : 'File'}`}
-        description={`Are you sure you want to delete this ${file.isDirectory ? 'folder' : 'file'}?`}
-        itemName={file.name}
-      />
+      {!readOnly && (
+        <DeleteDialog
+          open={deleteDialogOpen}
+          onOpenChange={setDeleteDialogOpen}
+          onConfirm={handleDeleteConfirm}
+          onCancel={handleDeleteCancel}
+          title={`Delete ${file.isDirectory ? 'Folder' : 'File'}`}
+          description={`Are you sure you want to delete this ${file.isDirectory ? 'folder' : 'file'}?`}
+          itemName={file.name}
+        />
+      )}
     </div>
   )
 }
 
-export const FileTree = memo(function FileTree({ files, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename, currentPath = '', basePath = '', onNavigateUp, canNavigateUp }: FileTreeProps) {
+export const FileTree = memo(function FileTree({ files, onFileSelect, onDirectoryClick, selectedFile, onDelete, onRename, currentPath = '', basePath = '', onNavigateUp, canNavigateUp, readOnly = false, onDownload }: FileTreeProps) {
   const handleGoUp = () => {
     onNavigateUp?.()
   }
@@ -270,7 +290,8 @@ export const FileTree = memo(function FileTree({ files, onFileSelect, onDirector
             selectedFile={selectedFile}
             onDelete={onDelete}
             onRename={onRename}
-            
+            readOnly={readOnly}
+            onDownload={onDownload}
           />
         ))
       )}

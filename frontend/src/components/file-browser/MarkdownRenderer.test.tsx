@@ -37,4 +37,29 @@ describe('MarkdownRenderer', () => {
       getFileApiUrl('repo/docs/img/logo.png', { params: { raw: true } }),
     )
   })
+
+  it('resolves relative images with resolveImageUrl instead of the local file API', () => {
+    const resolveImageUrl = vi.fn((path: string) => `https://remote.example/raw/${path}`)
+    render(
+      <MarkdownRenderer
+        content={'![logo](img/logo.png)'}
+        filePath="repo/docs/README.md"
+        resolveImageUrl={resolveImageUrl}
+      />,
+    )
+
+    expect(resolveImageUrl).toHaveBeenCalledWith('repo/docs/img/logo.png')
+    const image = screen.getByAltText('logo')
+    expect(image).toHaveAttribute('src', 'https://remote.example/raw/repo/docs/img/logo.png')
+    expect(image.getAttribute('src')).not.toBe(getFileApiUrl('repo/docs/img/logo.png', { params: { raw: true } }))
+  })
+
+  it('disables task list checkboxes when onContentChange is omitted', () => {
+    render(<MarkdownRenderer content={'- [ ] first\n- [x] second'} />)
+
+    const [first, second] = screen.getAllByRole('checkbox')
+    expect(first).toBeDisabled()
+    expect(second).toBeDisabled()
+    expect(first).not.toHaveClass('cursor-pointer')
+  })
 })

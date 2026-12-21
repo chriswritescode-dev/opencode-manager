@@ -22,9 +22,13 @@ interface FilePreviewProps {
   onFileSaved?: () => void
   initialLineNumber?: number
   onOpenFile?: (path: string) => void
+  readOnly?: boolean
+  rawFileUrl?: string
+  resolveImageUrl?: (path: string) => string | null
+  onDownload?: () => void
 }
 
-export const FilePreview = memo(function FilePreview({ file, hideHeader = false, isMobileModal = false, onCloseModal, onFileSaved, initialLineNumber, onOpenFile }: FilePreviewProps) {
+export const FilePreview = memo(function FilePreview({ file, hideHeader = false, isMobileModal = false, onCloseModal, onFileSaved, initialLineNumber, onOpenFile, readOnly = false, rawFileUrl, resolveImageUrl, onDownload }: FilePreviewProps) {
   const isMarkdownFile = file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.mdx') || file.mimeType === 'text/markdown'
   const isHtmlFile = /\.html?$/i.test(file.name) || file.mimeType === 'text/html'
   const hasRenderedPreview = isMarkdownFile || isHtmlFile
@@ -47,10 +51,10 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
   const [isFullscreen, setIsFullscreen] = useState(isMobilePreview)
   const isDesktopFullscreen = isFullscreen && !isMobilePreview
   
-  const shouldVirtualize = file.size > VIRTUALIZATION_THRESHOLD_BYTES && !file.mimeType?.startsWith('image/')
+  const shouldVirtualize = !readOnly && file.size > VIRTUALIZATION_THRESHOLD_BYTES && !file.mimeType?.startsWith('image/')
   const isMarkdownTooLarge = file.size > MARKDOWN_PREVIEW_SIZE_LIMIT
   const showHtmlPreview = isHtmlFile && renderedPreview && viewMode !== 'edit'
-  const rawFileUrl = getFileApiUrl(file.path, { params: { raw: true } })
+  const effectiveRawFileUrl = rawFileUrl ?? getFileApiUrl(file.path, { params: { raw: true } })
   
   useEffect(() => {
     setFullContentLoaded(false)
@@ -107,6 +111,10 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
   }
 
   const handleDownload = () => {
+    if (onDownload) {
+      onDownload()
+      return
+    }
     void saveFileFromUrl(getFileApiUrl(file.path, { params: { download: true } }), file.name)
   }
 
@@ -226,7 +234,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
       return (
         <div className="flex justify-center p-4">
           <img 
-            src={rawFileUrl}
+            src={effectiveRawFileUrl}
             alt={file.name}
             className="max-w-full h-auto object-contain rounded"
           />
@@ -235,7 +243,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
     }
 
     if (showHtmlPreview) {
-      return <SandboxedHtmlFrame src={rawFileUrl} title={file.name} className="h-full" />
+      return <SandboxedHtmlFrame src={effectiveRawFileUrl} title={file.name} className="h-full" />
     }
 
     if (shouldVirtualize && isTextFile) {
@@ -271,7 +279,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
                   <div className="w-6 h-6 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin" />
                 </div>
               ) : fullContent ? (
-                <MarkdownRenderer content={fullContent} onContentChange={handleFullMarkdownContentChange} filePath={file.path} onOpenFile={onOpenFile} />
+                <MarkdownRenderer content={fullContent} onContentChange={readOnly ? undefined : handleFullMarkdownContentChange} filePath={file.path} onOpenFile={onOpenFile} resolveImageUrl={resolveImageUrl} />
               ) : null}
             </>
           )}
@@ -279,7 +287,16 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
       )
     }
 
-    if (file.content === undefined) return null
+    if (file.content === undefined) {
+      if (readOnly) {
+        return (
+          <div className="text-center text-muted-foreground py-8">
+            File too large to preview inline — download to view content
+          </div>
+        )
+      }
+      return null
+    }
 
     if (isTextFile) {
       if (viewMode === 'edit') {
@@ -304,13 +321,13 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
         if (!displayContent) {
           return (
             <div className="text-center text-muted-foreground py-8">
-              Empty file - click Edit to add content
+              {readOnly ? 'Empty file' : 'Empty file - click Edit to add content'}
             </div>
           )
         }
         
         if (isMarkdownFile && renderedPreview) {
-          return <MarkdownRenderer content={displayContent} onContentChange={handleLocalMarkdownContentChange} filePath={file.path} onOpenFile={onOpenFile} />
+          return <MarkdownRenderer content={displayContent} onContentChange={readOnly ? undefined : handleLocalMarkdownContentChange} filePath={file.path} onOpenFile={onOpenFile} resolveImageUrl={resolveImageUrl} />
         }
         
         const lines = displayContent.split('\n')
@@ -382,7 +399,9 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
               <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1 flex-wrap">
                 <span className="bg-muted px-1.5 py-0.5 rounded text-xs truncate max-w-[80px] flex-shrink-0">{file.mimeType || 'Unknown'}</span>
                 <span className="truncate flex-shrink-0">{formatFileSize(file.size)}</span>
-                <span className="hidden sm:inline truncate flex-shrink-0">{formatDate(file.lastModified)}</span>
+                {new Date(file.lastModified).getTime() > 0 && (
+                  <span className="hidden sm:inline truncate flex-shrink-0">{formatDate(file.lastModified)}</span>
+                )}
                 {shouldVirtualize && (
                   <span className="text-xs text-info flex-shrink-0">Virtualized</span>
                 )}
@@ -405,9 +424,9 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
                 </Button>
               )}
 
-              {isHtmlFile && viewMode !== 'edit' && (
+              {isHtmlFile && viewMode !== 'edit' && effectiveRawFileUrl && (
                 <Button variant="outline" size="sm" asChild className="h-7 w-7 p-0">
-                  <a href={rawFileUrl} target="_blank" rel="noopener noreferrer" title="Open HTML in new tab" onClick={(e) => e.stopPropagation()}>
+                  <a href={effectiveRawFileUrl} target="_blank" rel="noopener noreferrer" title="Open HTML in new tab" onClick={(e) => e.stopPropagation()}>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 </Button>
@@ -425,7 +444,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
                 </Button>
               )}
               
-              {isTextFile && viewMode !== 'edit' && (
+              {!readOnly && isTextFile && viewMode !== 'edit' && (
                 <Button variant="outline" size="sm" aria-label="Edit file" onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleEdit() }} className="h-7 w-7 p-0">
                   <Edit3 className="w-3 h-3" />
                 </Button>

@@ -113,6 +113,61 @@ describe('FilePreview header buttons', () => {
     expect(screen.getByRole('button', { name: 'Download file' })).toBeInTheDocument()
   })
 
+  it('hides the edit action in read-only mode and renders large text files directly', () => {
+    const file = { ...textFile('notes.txt', 'text/plain'), size: 60_000, content: btoa('first line\nsecond line') }
+    render(<FilePreview file={file} readOnly />)
+
+    expect(screen.queryByRole('button', { name: 'Edit file' })).not.toBeInTheDocument()
+    expect(screen.getByText('first line')).toBeInTheDocument()
+    expect(screen.getByText('second line')).toBeInTheDocument()
+    expect(screen.queryByText('Virtualized')).not.toBeInTheDocument()
+  })
+
+  it('shows the large-file fallback message in read-only mode when content is missing', () => {
+    const file = { ...textFile('huge.txt', 'text/plain'), size: 3_000_000, content: undefined }
+    render(<FilePreview file={file} readOnly />)
+
+    expect(screen.getByText('File too large to preview inline — download to view content')).toBeInTheDocument()
+  })
+
+  it('uses the supplied raw file URL for images and HTML previews', () => {
+    const rawFileUrl = 'https://remote.example/raw/docker/photo.png'
+    const { unmount } = render(
+      <FilePreview file={{ ...textFile('photo.png', 'image/png'), content: undefined }} rawFileUrl={rawFileUrl} readOnly />,
+    )
+    expect(screen.getByAltText('photo.png')).toHaveAttribute('src', rawFileUrl)
+    unmount()
+
+    const htmlUrl = 'https://remote.example/raw/docker/report.html'
+    render(<FilePreview file={textFile('report.html', 'text/html')} rawFileUrl={htmlUrl} readOnly />)
+    expect(screen.getByTitle('report.html')).toHaveAttribute('src', htmlUrl)
+    expect(screen.getByTitle('Open HTML in new tab')).toHaveAttribute('href', htmlUrl)
+  })
+
+  it('calls a custom download handler instead of the local file API', () => {
+    const onDownload = vi.fn()
+    render(<FilePreview file={textFile('Dockerfile', 'text/plain')} readOnly onDownload={onDownload} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download file' }))
+    expect(onDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('omits the modified date when lastModified is the epoch', () => {
+    render(<FilePreview file={{ ...textFile('remote.txt', 'text/plain'), lastModified: new Date(0) }} readOnly />)
+
+    expect(screen.queryByText(new Date(0).toLocaleString())).not.toBeInTheDocument()
+  })
+
+  it('disables markdown task checkboxes in read-only mode', () => {
+    const file = { ...textFile('tasks.md', 'text/markdown'), content: btoa('- [ ] first\n- [x] second') }
+    render(<FilePreview file={file} readOnly />)
+
+    const [first, second] = screen.getAllByRole('checkbox')
+    expect(first).toBeDisabled()
+    expect(second).toBeDisabled()
+    expect(first).not.toHaveClass('cursor-pointer')
+  })
+
   it('keeps the success and destructive tints on the edit actions in dark mode', () => {
     render(<FilePreview file={textFile('Dockerfile', 'text/plain')} />)
 

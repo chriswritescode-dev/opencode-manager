@@ -128,7 +128,7 @@ function PanelResizeHandle({ width, minWidth, maxWidth, onWidthChange }: PanelRe
   )
 }
 
-const REMOTE_TOOL_KEYS: ReadonlySet<string> = new Set(['sessions', 'mcp', 'skills', 'source-control', 'terminal'])
+const REMOTE_TOOL_KEYS: ReadonlySet<string> = new Set(['sessions', 'files', 'mcp', 'skills', 'source-control', 'terminal'])
 
 function useFloatingPanelDismiss(
   floating: boolean,
@@ -324,13 +324,15 @@ export function ToolSidePanel({
 
   const renderTool = (tool: PanelTool) => {
     if (tool === 'files') {
+      if (isRemoteRoute && !filesBasePath) return null
       return (
         <FileBrowser
           embedded
           compact
           basePath={filesBasePath || '.'}
-          allowNavigateAboveBase={allowNavigateAboveBase}
+          allowNavigateAboveBase={isRemoteRoute ? false : allowNavigateAboveBase}
           initialSelectedFile={selectedFilePath}
+          serverId={isRemoteRoute ? routeServerId : undefined}
         />
       )
     }

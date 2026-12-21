@@ -12,6 +12,7 @@ import { GPU_ACCELERATED_STYLE, MODAL_TRANSITION_MS } from '@/lib/utils'
 import { useSwipeBack } from '@/hooks/useMobile'
 import { downloadDirectoryAsZip } from '@/api/files'
 import { downloadRepo } from '@/api/repos'
+import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import type { FileInfo } from '@/types/files'
 import {
   DropdownMenu,
@@ -31,10 +32,12 @@ interface FileBrowserSheetProps {
   initialSelectedFile?: string
   allowNavigateAboveBase?: boolean
   onFileSelect?: (file: FileInfo) => void
+  serverId?: string
 }
 
-export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose, basePath = '', repoName, repoId, initialSelectedFile, allowNavigateAboveBase = false, onFileSelect }: FileBrowserSheetProps) {
+export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose, basePath = '', repoName, repoId, initialSelectedFile, allowNavigateAboveBase = false, onFileSelect, serverId }: FileBrowserSheetProps) {
   const normalizedBasePath = basePath || '.'
+  const isRemote = serverId !== undefined && !isLocalOpenCodeServer(serverId)
   const [isEditing, setIsEditing] = useState(false)
   const [displayPath, setDisplayPath] = useState<string>('/')
   const [shouldRender, setShouldRender] = useState(false)
@@ -145,7 +148,7 @@ export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose
               <PathDisplay path={displayPath} maxSegments={4} className="truncate" />
             </div>
             <div className="flex items-center gap-2">
-              {repoId != null && !isEditing && (
+              {!isRemote && repoId != null && !isEditing && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -193,21 +196,24 @@ export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose
             onDirectoryLoad={handleDirectoryLoad}
             onPreviewStateChange={setIsPreviewOpen}
             allowNavigateAboveBase={allowNavigateAboveBase}
+            serverId={serverId}
           />
         </FullscreenSheetContent>
       </FullscreenSheet>
 
-      <DownloadDialog
-        open={downloadDialog !== null}
-        onOpenChange={(open) => !open && setDownloadDialog(null)}
-        onDownload={downloadDialog?.type === 'directory' ? handleDownloadDirectory : handleDownloadRepo}
-        title={downloadDialog?.type === 'directory' ? 'Download Current Directory' : 'Download Repository'}
-        description={downloadDialog?.type === 'directory'
-          ? 'This will create a ZIP archive of the current directory and all its contents.'
-          : 'This will create a ZIP archive of the entire repository.'}
-        itemName={downloadDialog?.type === 'directory' ? currentPath.split('/').pop() || 'Directory' : repoName || 'Repository'}
-        targetPath={downloadDialog?.type === 'directory' ? currentPath : basePath}
-      />
+      {!isRemote && (
+        <DownloadDialog
+          open={downloadDialog !== null}
+          onOpenChange={(open) => !open && setDownloadDialog(null)}
+          onDownload={downloadDialog?.type === 'directory' ? handleDownloadDirectory : handleDownloadRepo}
+          title={downloadDialog?.type === 'directory' ? 'Download Current Directory' : 'Download Repository'}
+          description={downloadDialog?.type === 'directory'
+            ? 'This will create a ZIP archive of the current directory and all its contents.'
+            : 'This will create a ZIP archive of the entire repository.'}
+          itemName={downloadDialog?.type === 'directory' ? currentPath.split('/').pop() || 'Directory' : repoName || 'Repository'}
+          targetPath={downloadDialog?.type === 'directory' ? currentPath : basePath}
+        />
+      )}
     </div>,
     document.body,
   )

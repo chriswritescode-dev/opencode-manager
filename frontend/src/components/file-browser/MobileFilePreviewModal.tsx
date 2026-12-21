@@ -11,6 +11,10 @@ interface MobileFilePreviewModalProps {
   file: FileInfo | null;
   showFilePreviewHeader?: boolean;
   onOpenFile?: (path: string) => void;
+  readOnly?: boolean;
+  rawFileUrl?: string;
+  resolveImageUrl?: (path: string) => string | null;
+  onDownload?: () => void;
 }
 
 export const MobileFilePreviewModal = memo(function MobileFilePreviewModal({
@@ -19,6 +23,10 @@ export const MobileFilePreviewModal = memo(function MobileFilePreviewModal({
   file,
   showFilePreviewHeader = false,
   onOpenFile,
+  readOnly,
+  rawFileUrl,
+  resolveImageUrl,
+  onDownload,
 }: MobileFilePreviewModalProps) {
   const [localFile, setLocalFile] = useState<FileInfo | null>(null);
   const isClosingRef = useRef(false);
@@ -80,6 +88,10 @@ export const MobileFilePreviewModal = memo(function MobileFilePreviewModal({
             isMobileModal={showFilePreviewHeader}
             onCloseModal={handleClose}
             onOpenFile={onOpenFile}
+            readOnly={readOnly}
+            rawFileUrl={rawFileUrl}
+            resolveImageUrl={resolveImageUrl}
+            onDownload={onDownload}
           />
         </div>
       </FullscreenSheet>

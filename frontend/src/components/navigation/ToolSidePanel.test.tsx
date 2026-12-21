@@ -539,7 +539,7 @@ describe('ToolSidePanel', () => {
       within(rail)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
-    ).toEqual(['Sessions', 'MCP', 'Skills', 'Source Control', 'Terminal'])
+    ).toEqual(['Sessions', 'Files', 'MCP', 'Skills', 'Source Control', 'Terminal'])
 
     await user.click(screen.getByRole('button', { name: 'MCP' }))
     expect(await screen.findByRole('complementary', { name: 'MCP' })).toBeInTheDocument()

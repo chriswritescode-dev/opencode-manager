@@ -197,13 +197,38 @@ describe('SessionDetail remote server mode', () => {
     renderRemoteSession()
     await screen.findByText('Remote chat')
 
-    for (const label of ['Sessions', 'MCP', 'Skills', 'Source Control', 'Terminal']) {
+    for (const label of ['Sessions', 'Files', 'MCP', 'Skills', 'Source Control', 'Terminal']) {
       expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
     }
-    for (const label of ['Files', 'Preview', 'Actions', 'Schedules', 'Secrets']) {
+    for (const label of ['Preview', 'Actions', 'Schedules', 'Secrets']) {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
     }
     expect(screen.getByRole('button', { name: 'Open sessions' })).toBeInTheDocument()
+  })
+
+  it('browses remote project files in the side panel without calling local /api/files', async () => {
+    const { fetchFake } = renderRemoteSession({
+      route: `${sessionPath}?panel=files`,
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: `${remoteApi}/fs/list`,
+          respond: () => ({
+            json: {
+              location: { directory: REMOTE_DIRECTORY },
+              data: [{ path: 'README.md', type: 'file' }],
+            },
+          }),
+        },
+      ],
+    })
+
+    expect(await screen.findByRole('complementary', { name: 'Files' })).toBeInTheDocument()
+    expect(await screen.findByText('README.md')).toBeInTheDocument()
+    expect(
+      fetchFake.lastRequest('GET', `${remoteApi}/fs/list`)?.searchParams.get('location[directory]'),
+    ).toBe(REMOTE_DIRECTORY)
+    expect(fetchFake.findRequests('GET', '/api/files')).toHaveLength(0)
   })
 
   it('shows the session goal bar for a remote session', async () => {

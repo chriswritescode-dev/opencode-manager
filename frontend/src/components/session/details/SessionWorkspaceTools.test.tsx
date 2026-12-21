@@ -164,18 +164,23 @@ describe('SessionWorkspaceTools', () => {
     ).toEqual(['MCP', 'Skills', 'Secrets', 'Actions', 'Reset Permissions'])
   })
 
-  it('hides the manager-only tiles on a linked session', async () => {
+  it('shows the Files tile and hides the other manager-only tiles on a linked session', async () => {
     const user = userEvent.setup()
-    renderLinked()
+    const { onClose } = renderLinked()
 
     const tools = screen.getByRole('group', { name: 'Workspace tools' })
     expect(
       within(tools).getAllByRole('button').map((button) => button.textContent?.trim()),
-    ).toEqual(['Git', 'Terminal', 'Multi-Runs', 'Schedules', 'Repo Settings'])
+    ).toEqual(['Files', 'Git', 'Terminal', 'Multi-Runs', 'Schedules', 'Repo Settings'])
 
-    for (const hidden of ['Files', 'Preview', 'Walkthrough', 'Actions', 'Reset Permissions']) {
+    for (const hidden of ['Preview', 'Walkthrough', 'Actions', 'Reset Permissions']) {
       expect(screen.queryByRole('button', { name: hidden })).not.toBeInTheDocument()
     }
+
+    await user.click(within(tools).getByRole('button', { name: 'Files' }))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(panelSearch().get('dialog')).toBe('files'))
 
     await user.click(within(tools).getByRole('button', { name: 'Repo Settings' }))
 
