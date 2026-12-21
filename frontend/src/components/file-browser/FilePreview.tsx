@@ -332,13 +332,34 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
         }
         
         const lines = displayContent.split('\n')
-        if (readOnly && highlightedLine === undefined && lines.length > MAX_INLINE_LINE_NODES) {
+        if (readOnly && lines.length > MAX_INLINE_LINE_NODES) {
+          const wrapClass = lineWrap
+            ? 'whitespace-pre-wrap break-words overflow-x-hidden'
+            : 'whitespace-pre overflow-x-auto'
+          const targetIndex =
+            highlightedLine !== undefined && highlightedLine >= 1 && highlightedLine <= lines.length
+              ? highlightedLine - 1
+              : -1
+          if (targetIndex >= 0) {
+            const before = lines.slice(0, targetIndex).join('\n')
+            const after = lines.slice(targetIndex + 1).join('\n')
+            return (
+              <div
+                data-testid="large-text-preview"
+                className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${wrapClass}`}
+              >
+                {before && <pre className={wrapClass}>{before}</pre>}
+                <pre className={`bg-warning/30 transition-colors duration-300 ${wrapClass}`}>
+                  {lines[targetIndex] || ' '}
+                </pre>
+                {after && <pre className={wrapClass}>{after}</pre>}
+              </div>
+            )
+          }
           return (
             <pre
               data-testid="large-text-preview"
-              className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${
-                lineWrap ? 'whitespace-pre-wrap break-words overflow-x-hidden' : 'whitespace-pre overflow-x-auto'
-              }`}
+              className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${wrapClass}`}
             >
               {displayContent}
             </pre>

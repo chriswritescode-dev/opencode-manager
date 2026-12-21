@@ -426,7 +426,7 @@ describe('fetchRemoteFile', () => {
     ])
 
     await expect(fetchRemoteFile(SERVER_ID, BASE_PATH, 'src')).rejects.toMatchObject({
-      message: 'File not found',
+      message: 'list missing',
       statusCode: 404,
     })
   })

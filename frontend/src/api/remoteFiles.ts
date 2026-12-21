@@ -284,14 +284,7 @@ export async function fetchRemoteFile(
   })
   if (response.status === 404) {
     await response.body?.cancel().catch(() => undefined)
-    try {
-      return await fetchRemoteDirectory(serverId, basePath, filePath)
-    } catch (fallbackError) {
-      if (fallbackError instanceof FetchError && fallbackError.statusCode === 404) {
-        throw new FetchError('File not found', 404)
-      }
-      throw fallbackError
-    }
+    return fetchRemoteDirectory(serverId, basePath, filePath)
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
