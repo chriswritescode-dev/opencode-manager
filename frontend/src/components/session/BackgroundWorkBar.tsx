@@ -182,6 +182,8 @@ function BackgroundTaskRow({
   onView: (shell: ShellRecord) => void
   compact?: boolean
 }) {
+  const shell = task.kind === 'shell' ? task.shell : undefined
+  const childSessionID = task.kind === 'subagent' ? task.childSessionID : undefined
   const labelContent = (
     <>
       <span className="mt-0.5 flex shrink-0">
@@ -205,18 +207,18 @@ function BackgroundTaskRow({
         !compact && 'sm:flex-row sm:items-center sm:gap-2 sm:px-2 sm:py-1.5',
       )}
     >
-      {task.kind === 'shell' && task.shell ? (
+      {shell ? (
         <button
           type="button"
-          onClick={() => onView(task.shell!)}
+          onClick={() => onView(shell)}
           className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
         >
           {labelContent}
         </button>
-      ) : task.kind === 'subagent' && task.childSessionID && onChildSessionClick ? (
+      ) : childSessionID && onChildSessionClick ? (
         <button
           type="button"
-          onClick={() => onChildSessionClick(task.childSessionID!)}
+          onClick={() => onChildSessionClick(childSessionID)}
           className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
         >
           {labelContent}
@@ -235,30 +237,30 @@ function BackgroundTaskRow({
           {lifecycleLabel(task.status)}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          {task.kind === 'shell' && task.shell && (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onView(task.shell!)}>
+          {shell && (
+            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onView(shell)}>
               Output
             </Button>
           )}
-          {task.kind === 'shell' && task.status === 'running' && task.shell && (
+          {shell && task.status === 'running' && (
             <Button
               variant="ghost"
               size="sm"
               className="h-6 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-              disabled={killShell.isPending && killShell.variables === task.shell.id}
-              onClick={() => killShell.mutate(task.shell!.id)}
+              disabled={killShell.isPending && killShell.variables === shell.id}
+              onClick={() => killShell.mutate(shell.id)}
               aria-label={`Kill ${task.label}`}
             >
               <Square className="h-3 w-3" />
               Kill
             </Button>
           )}
-          {task.kind === 'subagent' && task.childSessionID && onChildSessionClick && (
+          {childSessionID && onChildSessionClick && (
             <Button
               variant="ghost"
               size="sm"
               className="h-6 gap-1 px-2 text-xs"
-              onClick={() => onChildSessionClick(task.childSessionID!)}
+              onClick={() => onChildSessionClick(childSessionID)}
               aria-label={`View ${task.label}`}
             >
               <ExternalLink className="h-3 w-3" />

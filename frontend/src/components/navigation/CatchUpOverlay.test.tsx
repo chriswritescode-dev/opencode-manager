@@ -660,6 +660,23 @@ describe('CatchUpOverlay', () => {
     expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/viewed')).toBeDefined()
     expect(useSessionAttentionStore.getState().records[attentionKey(LOCAL_OPENCODE_SERVER_ID, 's-1')]).toBeUndefined()
   })
+
+  it('marks each selected report by ID when all loaded reports are selected in select mode', async () => {
+    const { fetchFake, user } = renderCatchUp({
+      seed: { unreadSchedules: { runs: [unreadRun, secondUnreadRun], total: 2, failed: 0 } },
+    })
+
+    expect(await screen.findByText('Nightly audit')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Select' }))
+    await user.click(screen.getByRole('button', { name: 'Select all' }))
+    await user.click(screen.getByRole('button', { name: 'Mark 2 read' }))
+
+    await waitFor(() => {
+      expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/11/viewed')).toBeDefined()
+      expect(fetchFake.lastRequest('POST', '/api/schedules/all/runs/12/viewed')).toBeDefined()
+    })
+    expect(fetchFake.findRequests('POST', '/api/schedules/all/runs/viewed')).toHaveLength(0)
+  })
 })
 
 describe('InboxCatchUpRow', () => {

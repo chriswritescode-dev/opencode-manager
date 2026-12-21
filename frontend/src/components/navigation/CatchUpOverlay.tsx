@@ -535,30 +535,13 @@ export function CatchUpOverlay() {
   const discardSelected = async () => {
     if (bulkBusy || selectedCount === 0) return
     setIsBulkPending(true)
-    let reportError = false
-    let failedReportIds: number[] = []
+    const failedReportIds: number[] = []
     try {
-      if (selectedReports.length > 0) {
-        const allReportsSelected =
-          reports.length > 0 &&
-          selectedReports.length === reports.length &&
-          (unreadReports?.total ?? reports.length) <= reports.length
-        if (allReportsSelected) {
-          try {
-            await markAllRunsViewed.mutateAsync()
-          } catch {
-            reportError = true
-            failedReportIds = selectedReports.map((run) => run.id)
-          }
-        } else {
-          for (const run of selectedReports) {
-            try {
-              await markRunViewed.mutateAsync(run.id)
-            } catch {
-              failedReportIds.push(run.id)
-            }
-          }
-          reportError = failedReportIds.length > 0
+      for (const run of selectedReports) {
+        try {
+          await markRunViewed.mutateAsync(run.id)
+        } catch {
+          failedReportIds.push(run.id)
         }
       }
       if (selectedSessions.length > 0 && liveServerId !== null) {
@@ -570,7 +553,7 @@ export function CatchUpOverlay() {
         )
         setUndo({ kind: 'bulk-read', serverId: liveServerId, snapshot })
       }
-      if (reportError) {
+      if (failedReportIds.length > 0) {
         showToast.error('Failed to mark reports read. Please try again.')
         setSelectedReportIds(failedReportIds)
         setSelectedSessionIds([])
