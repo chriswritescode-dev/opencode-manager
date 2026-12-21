@@ -83,6 +83,8 @@ describe('PromptInput phone composer morph', () => {
     expect(chip).toHaveTextContent('high')
 
     await user.click(chip)
+    const variantStrip = await screen.findByRole('group', { name: 'Model variant' })
+    expect(variantStrip).toHaveClass('flex-nowrap', 'overflow-x-auto')
     await user.click(await screen.findByRole('menuitemradio', { name: 'low' }))
 
     await waitFor(() => expect(chip).toHaveTextContent('low'))

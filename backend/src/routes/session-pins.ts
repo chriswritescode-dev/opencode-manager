@@ -22,7 +22,7 @@ export function createSessionPinRoutes(database: Database) {
     try {
       const body = await c.req.json()
       const input = ToggleSessionPinRequestSchema.parse(body)
-      const pins = setSessionPin(database, input.sessionId, input.directory, input.pinned)
+      const pins = setSessionPin(database, input.sessionId, input.directory, input.pinned, input.serverId)
       return c.json({ pins })
     } catch (error) {
       if (error instanceof z.ZodError) {

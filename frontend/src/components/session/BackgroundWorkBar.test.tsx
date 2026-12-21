@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router-dom'
 import type { SessionMessageAssistant, SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import type { JsonObject } from '@opencode-manager/shared/utils'
@@ -572,6 +572,58 @@ describe('BackgroundWorkBar', () => {
     expect(screen.getByText('npm run dev')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Kill npm run dev' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Output' })).toBeInTheDocument()
+  })
+
+  it('opens the shell output dialog when clicking a running command in the pill', async () => {
+    resetSessionStatus()
+    const longCommand = `npm run ${'very-long-command-'.repeat(20)}build`
+    const result = renderBar([], false, {
+      variant: 'pill',
+      shells: [{ ...shell('dev'), command: longCommand }],
+      outputLoader: () => ({ json: { data: { output: 'live output', cursor: 11, size: 11, truncated: false } } }),
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
+    fireEvent.click(screen.getByRole('button', { name: longCommand }))
+
+    expect(await screen.findByText('live output')).toBeInTheDocument()
+    expect(result.fetchFake.lastRequest('GET', `${SHELLS_PATH}/:id/output`)?.path).toBe(`${SHELLS_PATH}/dev/output`)
+    expect(screen.getByRole('heading', { name: longCommand })).toHaveClass('whitespace-pre-wrap', 'break-all')
+  })
+
+  it('kills a running shell from the output dialog', async () => {
+    resetSessionStatus()
+    const result = renderBar([], false, {
+      variant: 'pill',
+      shells: [shell('dev')],
+      outputLoader: () => ({ json: { data: { output: 'working', cursor: 7, size: 7, truncated: false } } }),
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Output' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Running')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kill npm run dev' }))
+
+    await waitFor(() => expect(result.fetchFake.lastRequest('DELETE', `${SHELLS_PATH}/:id`)?.path).toBe(`${SHELLS_PATH}/dev`))
+    await waitFor(() => expect(within(dialog).getByText('Finished')).toBeInTheDocument())
+    expect(within(dialog).queryByRole('button', { name: 'Kill npm run dev' })).not.toBeInTheDocument()
+    clearShellExitRecord('/repo', 'dev')
+  })
+
+  it('expands the pill within the available width', async () => {
+    resetSessionStatus()
+    renderBar([], false, { variant: 'pill', shells: [shell('dev')] })
+
+    const pill = await screen.findByRole('button', { name: /1 running/ })
+    expect(pill.parentElement).not.toHaveClass('w-full')
+
+    fireEvent.click(pill)
+
+    expect(pill.parentElement).toHaveClass('w-full', 'min-w-0', 'max-w-full')
+    expect(screen.getByText('npm run dev').closest('li')).toHaveClass('min-w-0')
   })
 
   it('renders no pill while nothing is running', async () => {

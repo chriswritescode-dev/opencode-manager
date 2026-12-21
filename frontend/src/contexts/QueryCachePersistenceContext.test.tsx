@@ -12,6 +12,7 @@ import { QueryCachePersistenceProvider } from './QueryCachePersistenceContext'
 import { authClient } from '@/lib/auth-client'
 import {
   QUERY_CACHE_STORAGE_KEY,
+  createQueryCachePersister,
   queryCacheBuster,
   type QueryCachePersister,
 } from '@/lib/queryPersistence'
@@ -351,5 +352,30 @@ describe('QueryCachePersistenceProvider', () => {
 
     expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
     expect(client.getQueryData(['repos'])).toBeUndefined()
+  })
+
+  it('flushes a pending throttled save immediately on pagehide', async () => {
+    installAuthRoutes({ user: USER_ONE, pending: false })
+    const { store, storage } = createStorage()
+    const client = createClient()
+    const persister = createQueryCachePersister(storage)
+
+    render(tree(persister, client, 10_000))
+    await settle()
+
+    act(() => {
+      client.setQueryData(['session-pins'], [
+        { sessionId: 'ses_remote', directory: '/work/remote', serverId: 'srv_1', pinnedAt: 100 },
+      ])
+    })
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(true)
+    expect(store.get(QUERY_CACHE_STORAGE_KEY)).toContain('ses_remote')
   })
 })

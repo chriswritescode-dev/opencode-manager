@@ -23,9 +23,10 @@ interface DrawerSessionRowProps {
   projectNames: readonly string[]
   isCurrent: boolean
   peekOffset: number
+  serverLabel?: string
 }
 
-export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset }: DrawerSessionRowProps) {
+export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset, serverLabel }: DrawerSessionRowProps) {
   const { close } = useMobileDrawer()
   const navigation = useSessionPickerNavigation({ mode: 'replace', onClose: close })
   const lifecycle = useSessionLifecycleActions(entry.session, entry.serverId)
@@ -139,8 +140,15 @@ export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset }:
           <span className="block overflow-hidden whitespace-nowrap text-sm leading-tight text-foreground [mask-image:linear-gradient(to_right,black_calc(100%_-_20px),transparent)]">
             {title}
           </span>
-          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
-            {entry.projectName}
+          <span className="mt-0.5 block truncate text-xs leading-tight">
+            {serverLabel ? (
+              <>
+                <span className="text-highlight">{entry.projectName}</span>
+                <span className="text-muted-foreground"> · {serverLabel}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{entry.projectName}</span>
+            )}
           </span>
         </span>
         {indicator === 'needs-input' && (

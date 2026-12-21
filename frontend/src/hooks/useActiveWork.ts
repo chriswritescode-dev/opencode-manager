@@ -33,6 +33,23 @@ import type { Repo } from '@/api/types'
 const ACTIVE_WORK_SESSION_LIMIT = 50
 const ACTIVE_WORK_SESSIONS_STALE_MS = 10000
 
+export function activeWorkSessionsQueryOptions(serverId: string) {
+  return {
+    queryKey: activeWorkSessionsQueryKey(serverId),
+    queryFn: async (): Promise<SessionInfo[]> => {
+      const page = await listSessionPage(
+        { limit: ACTIVE_WORK_SESSION_LIMIT, order: 'desc' },
+        serverId,
+      )
+      return page.items
+    },
+    staleTime: ACTIVE_WORK_SESSIONS_STALE_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    retry: 1,
+  }
+}
+
 export function useActivityWindowMinutes(): number {
   const { preferences } = useSettings()
   return preferences?.activityWindowMinutes ?? DEFAULT_ACTIVITY_WINDOW_MINUTES
@@ -259,20 +276,7 @@ export function useActiveWork(windowMs: number): ActiveWorkResult {
   )
 
   const serverSessionPages = useQueries({
-    queries: remoteServerIds.map((serverId) => ({
-      queryKey: activeWorkSessionsQueryKey(serverId),
-      queryFn: async (): Promise<SessionInfo[]> => {
-        const page = await listSessionPage(
-          { limit: ACTIVE_WORK_SESSION_LIMIT, order: 'desc' },
-          serverId,
-        )
-        return page.items
-      },
-      staleTime: ACTIVE_WORK_SESSIONS_STALE_MS,
-      refetchOnWindowFocus: true,
-      refetchOnReconnect: true,
-      retry: 1,
-    })),
+    queries: remoteServerIds.map((serverId) => activeWorkSessionsQueryOptions(serverId)),
     combine: (results) => combineServerSessionPages(results, remoteServerIds),
   })
 

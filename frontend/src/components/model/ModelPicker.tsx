@@ -7,7 +7,6 @@ import { modelSelectionRef, type Model } from '@/api/providers'
 import { Input } from '@/components/ui/input'
 import { buildModelSections, filterModelSections, type ModelOption } from '@/lib/modelSections'
 import { isTextEntryElement } from '@/lib/domTargets'
-import { cn } from '@/lib/utils'
 import { formatCompactTokens } from '@/lib/contextUsage'
 
 interface ModelPickerProps {
@@ -51,12 +50,12 @@ interface VirtualizedListProps<T> {
   activeIndex?: number
 }
 
-const MODEL_OPTION_ROW_HEIGHT = 60
+const MODEL_OPTION_ROW_HEIGHT = 52
 const VIRTUAL_LIST_OVERSCAN = 8
 const EMPTY_MODELS: ModelListItem[] = []
 const EMPTY_PROVIDER_ITEMS: ProviderListItem[] = []
 const ICON_BUTTON_CLASS =
-  'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground/80 hover:bg-accent md:h-9 md:w-9'
+  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground hover:bg-accent'
 
 function formatModelCount(count: number) {
   return `${count} ${count === 1 ? 'model' : 'models'}`
@@ -405,7 +404,7 @@ export const ModelPicker = memo(function ModelPicker({
         data-model-index={index}
         data-active={isActive ? 'true' : undefined}
         onMouseMove={() => setActiveIndex(index)}
-        className={`group flex w-full items-center gap-2 rounded-xl py-2 text-left transition-colors hover:bg-accent ${isSelected ? 'bg-highlight/10' : ''} ${isActive ? 'bg-accent ring-1 ring-border' : ''}`}
+        className={`group flex w-full items-center gap-2 rounded-xl py-1.5 text-left transition-colors hover:bg-accent ${isSelected ? 'bg-highlight/10' : ''} ${isActive ? 'bg-accent ring-1 ring-border' : ''}`}
       >
         <button
           type="button"
@@ -478,7 +477,7 @@ export const ModelPicker = memo(function ModelPicker({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className={cn('flex shrink-0 items-center gap-2 px-4', showAllModels ? 'py-2' : 'pb-2 pt-2')}>
+      <div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
         {showAllModels ? (
           <>
             <button
@@ -495,7 +494,7 @@ export const ModelPicker = memo(function ModelPicker({
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search models..."
-                className="h-11 border-border bg-muted pl-9 text-sm text-foreground placeholder:text-placeholder md:h-9"
+                className="h-9 border-border bg-muted pl-9 text-sm text-foreground placeholder:text-placeholder"
                 autoComplete="off"
                 name="model-search"
               />
@@ -511,7 +510,16 @@ export const ModelPicker = memo(function ModelPicker({
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
-            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">Model</h2>
+            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-foreground">Model</h2>
+            <button
+              type="button"
+              onClick={() => setShowAllModels(true)}
+              className={ICON_BUTTON_CLASS}
+              aria-label="More models"
+              title="More models"
+            >
+              <Search className="h-4 w-4" />
+            </button>
           </>
         )}
       </div>
@@ -525,7 +533,7 @@ export const ModelPicker = memo(function ModelPicker({
               renderItem={(item, index) => renderModelOption(item, index)}
               getKey={(item) => item.key}
               emptyLabel="No models found"
-              className="px-4 pb-4 pt-2"
+              className="px-3 pb-2 pt-1"
               resetKey={`${selectedProviderId ?? 'all'}:${deferredSearchQuery}`}
               activeIndex={activeIndex}
             />
@@ -539,12 +547,12 @@ export const ModelPicker = memo(function ModelPicker({
                 renderItem={(item, index) => renderModelOption(item, index)}
                 getKey={(item) => item.key}
                 emptyLabel="No models found"
-                className="px-4 pb-4"
+                className="px-3 pb-2"
                 resetKey={selectedProviderId}
                 activeIndex={activeIndex}
               />
             ) : (
-              <div className="h-full overflow-y-auto px-4 pb-4">
+              <div className="h-full overflow-y-auto px-3 pb-2">
                 <div className="space-y-1">
                   {providerItems.map(renderProviderOption)}
                 </div>
@@ -556,29 +564,19 @@ export const ModelPicker = memo(function ModelPicker({
           </div>
         )
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden pb-safe pt-0">
-          <div ref={quickListRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-0">
+          <div ref={quickListRef} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-2">
             {quickSections.map(section => (
               <section key={section.title}>
-                <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <h3 className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   {section.icon ? <section.icon className="h-3.5 w-3.5" /> : null}
                   {section.title}
                 </h3>
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {section.models.map((item, index) => renderModelOption(item, (quickSectionOffsets.get(section.title) ?? 0) + index))}
                 </div>
               </section>
             ))}
-          </div>
-          <div className="flex-shrink-0 border-t border-border">
-            <button
-              type="button"
-              onClick={() => setShowAllModels(true)}
-              className="flex w-full items-center justify-between bg-card px-6 py-4 text-left text-sm font-semibold text-foreground transition-colors hover:bg-accent active:bg-card"
-            >
-              <span>More models</span>
-              <ChevronRight className="h-5 w-5 text-muted-foreground" />
-            </button>
           </div>
         </div>
       )}

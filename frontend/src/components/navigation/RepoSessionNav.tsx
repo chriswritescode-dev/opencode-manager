@@ -115,9 +115,11 @@ interface SessionNavRowProps {
   isCurrent: boolean
   onSelect: (path: string) => void
   repoLabel?: string
+  serverLabel?: string
+  stackRepoLabel?: boolean
 }
 
-export function SessionNavRow({ item, isCurrent, onSelect, repoLabel }: SessionNavRowProps) {
+export function SessionNavRow({ item, isCurrent, onSelect, repoLabel, serverLabel, stackRepoLabel = false }: SessionNavRowProps) {
   const { hasForSession: hasPermission } = usePermissions()
   const { hasForSession: hasForm } = useForms()
   const branchLabel = item.worktreeBranch ?? item.branchLabel
@@ -129,16 +131,36 @@ export function SessionNavRow({ item, isCurrent, onSelect, repoLabel }: SessionN
       aria-current={isCurrent ? 'page' : undefined}
       title={branchLabel ? `${item.repoLabel} · ${branchLabel}` : item.repoLabel}
       className={cn(
-        'flex h-9 w-full items-center gap-2 pl-4 pr-3.5 text-left text-[13.5px] text-foreground hover:bg-accent/50',
+        'flex w-full items-center gap-2 pl-4 text-left text-[13.5px] text-foreground hover:bg-accent/50',
+        stackRepoLabel ? 'min-h-12 py-1.5 pr-2' : 'h-9 pr-3.5',
         isCurrent && 'bg-primary/25 font-semibold',
       )}
     >
       <span className="w-3 shrink-0">
         {item.isPinned && <Pin className="h-3 w-3" aria-label="Pinned" />}
       </span>
-      <span className="min-w-0 flex-1 truncate">{item.session.title || 'Untitled Session'}</span>
-      {repoLabel && (
-        <span className="max-w-24 shrink-0 truncate text-xs text-highlight">{repoLabel}</span>
+      {stackRepoLabel ? (
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate">{item.session.title || 'Untitled Session'}</span>
+            <span className="shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+              {formatShortRelativeTime(new Date(item.session.time.updated))}
+            </span>
+          </span>
+          {repoLabel && (
+            <span className="block truncate text-[11.5px] leading-tight">
+              <span className="text-highlight">{repoLabel}</span>
+              {serverLabel && <span className="text-muted-foreground"> · {serverLabel}</span>}
+            </span>
+          )}
+        </span>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate">{item.session.title || 'Untitled Session'}</span>
+          {repoLabel && (
+            <span className="max-w-24 shrink-0 truncate text-xs text-highlight">{repoLabel}</span>
+          )}
+        </>
       )}
       {item.worktreeBranch && (
         <span className="max-w-24 shrink-0 truncate font-mono text-2xs text-primary">
@@ -152,9 +174,11 @@ export function SessionNavRow({ item, isCurrent, onSelect, repoLabel }: SessionN
       {hasForm(item.session.id) && (
         <HelpCircle className="h-3 w-3 shrink-0 text-info" aria-label="Pending form" />
       )}
-      <span className="ml-auto min-w-[30px] shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-        {formatShortRelativeTime(new Date(item.session.time.updated))}
-      </span>
+      {!stackRepoLabel && (
+        <span className="ml-auto min-w-[30px] shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+          {formatShortRelativeTime(new Date(item.session.time.updated))}
+        </span>
+      )}
     </button>
   )
 }

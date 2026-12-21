@@ -1,7 +1,7 @@
 import { useRef, useEffect, useMemo, memo } from 'react'
 import { unwrapSandboxExecCommand } from '@opencode-manager/shared/utils'
 import { toolContentText, type SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
-import { useSettings } from '@/hooks/useSettings'
+import { useSettingPreference } from '@/hooks/useSettings'
 import { useChildLifecycleForSession } from '@/stores/sessionStatusStore'
 import { useToolCallPermission } from '@/contexts/event-context'
 import { useChildSessionReconciliation } from '@/hooks/useOpenCode'
@@ -85,7 +85,7 @@ function ClickableJson({ json, onFileClick }: { json: unknown; onFileClick?: (fi
 }
 
 export const ToolCallPart = memo(function ToolCallPart({ part, messageID, directory, repoFullPath, repoLocalPath, shellOutcome, onFileClick, onChildSessionClick, onOpenWalkthrough }: ToolCallPartProps) {
-  const { preferences } = useSettings()
+  const expandToolCalls = useSettingPreference('expandToolCalls', false)
   const isMobile = useMobile()
   const isSubagent = part.name === 'subagent'
   const subagentSessionId = isSubagent ? subagentSessionID(part) : undefined
@@ -130,7 +130,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, messageID, direct
       : undefined
   const failedShellExit =
     foregroundShellExit !== undefined && foregroundShellExit !== 0 ? foregroundShellExit : undefined
-  const [detailsOpen, setDetailsOpen] = useToolDetailsState(preferences?.expandToolCalls ?? false)
+  const [detailsOpen, setDetailsOpen] = useToolDetailsState(expandToolCalls)
 
   useEffect(() => {
     if (part.name !== 'shell' || !detailsOpen || !userOpenedDetailsRef.current) return

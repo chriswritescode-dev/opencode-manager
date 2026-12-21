@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import type { SessionPin } from '@opencode-manager/shared/schemas'
+import type { OpenCodeServer, OpenCodeServerStatus, SessionPin } from '@opencode-manager/shared/schemas'
 import type { FetchRoute } from '@/test/fetchFake'
 import { renderWithProviders, connectTestEventStream } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
@@ -19,6 +19,7 @@ import {
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { useSidebarServerStore } from '@/stores/sidebarServerStore'
 import type { OpenCodeProject } from '@/api/opencode'
+import { LOCAL_SERVER_LABEL } from './LinkedServersNav'
 import { DrawerSessionList } from './DrawerSessionList'
 
 
@@ -61,7 +62,9 @@ const sessions = [
   createSession('s-pinned', 'Pinned session', '/repos/b', 1000),
 ]
 
-const pins: SessionPin[] = [{ sessionId: 's-pinned', directory: '/repos/b', pinnedAt: 50 }]
+const pins: SessionPin[] = [
+  { sessionId: 's-pinned', directory: '/repos/b', pinnedAt: 50, serverId: LOCAL_OPENCODE_SERVER_ID },
+]
 
 const mutationRoutes: FetchRoute[] = [
   {
@@ -92,9 +95,11 @@ interface RenderDrawerOptions {
   extraRoutes?: FetchRoute[]
   scrollable?: boolean
   projects?: OpenCodeProject[]
+  servers?: OpenCodeServer[]
+  statuses?: OpenCodeServerStatus[]
 }
 
-function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false, extraRoutes = [], scrollable = false, projects: seedProjects = [remoteProject] }: RenderDrawerOptions = {}) {
+function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions, pins: seedPins = pins, remote = false, search = '', isSearching = false, extraRoutes = [], scrollable = false, projects: seedProjects = [remoteProject], servers: seedServers, statuses: seedStatuses = [] }: RenderDrawerOptions = {}) {
   if (remote) useSidebarServerStore.setState({ serverId: remoteServer.id })
   const capturedPathname = { current: '' }
   const capturedSearch = { current: '' }
@@ -120,7 +125,8 @@ function renderDrawer({ route = '/?mobileTab=drawer', sessions: seed = sessions,
         ...extraRoutes,
         ...appRoutes({
           repos: remote ? [] : [repoA, repoB],
-          servers: remote ? [remoteServer] : [],
+          servers: seedServers ?? (remote ? [remoteServer] : []),
+          statuses: seedStatuses,
           projects: seedProjects,
           sessions: seed,
           pins: seedPins,
@@ -521,5 +527,100 @@ describe('DrawerSessionList', () => {
     })
 
     expect(await screen.findByText('Second page session')).toBeInTheDocument()
+  })
+
+  it('shows pinned sessions on a linked server without the Assistant row', async () => {
+    const remoteSession = createSession('s-remote-pinned', 'Remote pinned session', remoteProject.canonical, 9000, {
+      projectID: remoteProject.id,
+    })
+    renderDrawer({
+      remote: true,
+      sessions: [remoteSession],
+      pins: [
+        {
+          sessionId: 's-remote-pinned',
+          directory: remoteProject.canonical,
+          pinnedAt: 50,
+          serverId: remoteServer.id,
+        },
+      ],
+    })
+
+    const pinned = within(await screen.findByRole('region', { name: 'Pinned' }))
+    expect(await pinned.findByText('Remote pinned session')).toBeInTheDocument()
+    expect(pinned.queryByText('Assistant')).not.toBeInTheDocument()
+  })
+
+  it('shows a collapsible recent-across-servers section when a remote server is connected', async () => {
+    useSessionAttentionStore.setState({
+      ...useSessionAttentionStore.getState(),
+      records: { [`${LOCAL_OPENCODE_SERVER_ID}:s-hidden`]: { hidden: true } },
+    })
+    const connectedStatus: OpenCodeServerStatus = {
+      serverId: remoteServer.id,
+      connected: true,
+      version: null,
+      error: null,
+    }
+    const remoteSession = createSession('s-remote-new', 'Remote newest session', remoteProject.canonical, 9000, {
+      projectID: remoteProject.id,
+    })
+    const remoteRoutes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: `/api/opencode/servers/${remoteServer.id}/api/session`,
+        respond: () => ({ json: { data: [remoteSession], cursor: {} } }),
+      },
+    ]
+    const { user, capturedPathname } = renderDrawer({
+      servers: [remoteServer],
+      statuses: [connectedStatus],
+      extraRoutes: remoteRoutes,
+    })
+
+    const section = await screen.findByRole('region', { name: 'Recent across servers' })
+    await within(section).findByText('Remote newest session')
+
+    const rows = within(section)
+      .getAllByRole('button')
+      .filter((button) => !button.hasAttribute('aria-haspopup') && !button.hasAttribute('aria-expanded'))
+    expect(rows.map((row) => row.textContent ?? '')).toEqual([
+      expect.stringContaining('Remote newest session'),
+      expect.stringContaining('Alpha newest session'),
+      expect.stringContaining('Older beta session'),
+      expect.stringContaining('Pinned session'),
+    ])
+    expect(within(rows[0]).getByText('Remote Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[0]).getByText('· Remote')).toHaveClass('text-muted-foreground')
+    expect(within(rows[1]).getByText('Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[1]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
+
+    const header = within(section).getByRole('button', { name: /Recent across servers/ })
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    expect(within(header).getByText('4')).toBeInTheDocument()
+
+    await user.click(header)
+
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(within(section).queryByText('Remote newest session')).not.toBeInTheDocument()
+    expect(readStoredValue('oc:navigation:cross-server-recents-collapsed')).toBe('true')
+
+    await user.click(header)
+
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    await user.click(within(section).getByText('Remote newest session').closest('button')!)
+    await waitFor(() =>
+      expect(capturedPathname.current).toBe('/servers/srv_remote/sessions/s-remote-new'),
+    )
+  })
+
+  it('hides the recent-across-servers section when no remote server is connected', async () => {
+    renderDrawer({
+      servers: [remoteServer],
+      statuses: [{ serverId: remoteServer.id, connected: false, version: null, error: null }],
+    })
+
+    await screen.findByText('Alpha newest session')
+    expect(screen.queryByRole('region', { name: 'Recent across servers' })).not.toBeInTheDocument()
   })
 })

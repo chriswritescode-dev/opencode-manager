@@ -103,20 +103,24 @@ export function useDrawerSessions(
   }, [query, search, setQuery])
 
   const trimmedSearch = search.trim()
-  const pinnedKeys = useMemo(() => buildPinnedSessionKeys(pins ?? []), [pins])
+  const pinnedKeys = useMemo(() => buildPinnedSessionKeys(pins ?? [], serverId), [pins, serverId])
   const loadedKeys = useMemo(
     () => new Set(filteredSessions.map((session) => getSessionKey(session))),
     [filteredSessions],
   )
   const missingPins = useMemo(() => {
-    if (!isLocal || trimmedSearch) return []
+    if (trimmedSearch) return []
     return (pins ?? []).filter(
-      (pin) => !loadedKeys.has(buildSessionKey(pin.directory, pin.sessionId)),
+      (pin) =>
+        (pin.serverId ?? LOCAL_OPENCODE_SERVER_ID) === serverId &&
+        !loadedKeys.has(buildSessionKey(pin.directory, pin.sessionId)),
     )
-  }, [isLocal, trimmedSearch, pins, loadedKeys])
+  }, [trimmedSearch, pins, loadedKeys, serverId])
 
   const pinnedSessions = useQueries({
-    queries: missingPins.map((pin) => sessionQueryOptions(pin.sessionId, pin.directory)),
+    queries: missingPins.map((pin) =>
+      sessionQueryOptions(pin.sessionId, pin.directory, serverId),
+    ),
     combine: combineQuerySessions,
   })
 
@@ -203,7 +207,7 @@ export function useDrawerSessions(
         projectName,
         serverId,
         path: repo ? getSessionPath(repo.id, session.id) : getServerSessionPath(serverId, session.id),
-        isPinned: isLocal && pinnedKeys.has(buildSessionKey(directory, session.id)),
+        isPinned: pinnedKeys.has(buildSessionKey(directory, session.id)),
         needsInput: flags?.needsInput ?? false,
         running: flags?.running ?? false,
         unread: isSessionUnread({ record, baseline: baselines[serverId], activityAt }),

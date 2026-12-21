@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
 import type { RepoSibling } from '@opencode-manager/shared/utils'
-import type { SessionPin } from '@opencode-manager/shared/schemas'
+import {
+  LOCAL_OPENCODE_SERVER_ID,
+  type OpenCodeServer,
+  type OpenCodeServerStatus,
+  type SessionPin,
+} from '@opencode-manager/shared/schemas'
 import { DesktopSessionTree } from './DesktopSessionTree'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { formCreated, permissionAsked } from '@/test/fixtures/events'
-import { makeRepo, makeSession } from '@/test/fixtures/api'
+import { makeOpenCodeServer, makeRepo, makeSession } from '@/test/fixtures/api'
 import type { Repo } from '@/api/types'
+import type { OpenCodeProject } from '@/api/opencode'
 import type { FetchRoute } from '@/test/fetchFake'
+import { LOCAL_SERVER_LABEL } from './LinkedServersNav'
 
 const repoA = makeRepo({ id: 1, name: 'Alpha', fullPath: '/repos/a', localPath: 'repos/a', lastAccessedAt: 20, branch: undefined, currentBranch: undefined })
 const repoB = makeRepo({ id: 2, name: 'Beta', fullPath: '/repos/b', localPath: 'repos/b', lastAccessedAt: 10, branch: undefined, currentBranch: undefined })
@@ -39,6 +46,10 @@ interface RenderOptions {
   siblingsError?: boolean
   permissionSessionID?: string
   formSessionID?: string
+  servers?: OpenCodeServer[]
+  statuses?: OpenCodeServerStatus[]
+  projects?: OpenCodeProject[]
+  extraRoutes?: FetchRoute[]
 }
 
 function renderTree(options: RenderOptions = {}) {
@@ -77,11 +88,15 @@ function renderTree(options: RenderOptions = {}) {
       route: options.route ?? '/repos/1',
       events: true,
       fetchRoutes: [
+        ...(options.extraRoutes ?? []),
         ...searchErrorRoute,
         ...siblingsErrorRoute,
         ...appRoutes({
           repos: options.repos ?? [repoA, repoB, repoC],
           siblings: options.siblings ?? [],
+          servers: options.servers ?? [],
+          statuses: options.statuses ?? [],
+          projects: options.projects ?? [],
           sessions,
           sessionDetails: options.sessionDetails,
           pins: options.pins ?? [],
@@ -257,7 +272,14 @@ describe('DesktopSessionTree', () => {
       route: '/repos/1',
       sessions: [createSession('a1', '/repos/a'), createSession('a2', '/repos/a', Date.now() - 1000)],
       sessionDetails: [createSession('old', '/repos/a', Date.now() - 100000)],
-      pins: [{ sessionId: 'old', directory: '/repos/a', pinnedAt: 1 }],
+      pins: [
+        {
+          sessionId: 'old',
+          directory: '/repos/a',
+          pinnedAt: 1,
+          serverId: LOCAL_OPENCODE_SERVER_ID,
+        },
+      ],
     })
 
     await screen.findByRole('button', { name: /Session old/ })
@@ -458,5 +480,86 @@ describe('DesktopSessionTree', () => {
 
     expect(await screen.findByLabelText('Pending permission')).toBeTruthy()
     expect(await screen.findByLabelText('Pending form')).toBeTruthy()
+  })
+
+  it('shows a collapsible recent-across-servers section that navigates and hides while searching', async () => {
+    const user = userEvent.setup()
+    const remoteServer = makeOpenCodeServer({ id: 'srv_remote', name: 'Remote' })
+    const remoteProject: OpenCodeProject = {
+      id: 'p_remote',
+      canonical: '/remote/alpha',
+      name: 'Remote Alpha',
+      time: { created: 1, updated: 2, active: 0 },
+      sandboxes: [],
+    }
+    const remoteSession = makeSession({
+      id: 'r1',
+      title: 'Session r1',
+      projectID: remoteProject.id,
+      location: { directory: remoteProject.canonical },
+      time: { created: 9000, updated: 10000 },
+    })
+    const localSessions = [
+      createSession('a1', '/repos/a', 5000),
+      createSession('b1', '/repos/b', 4000),
+      createSession('c1', '/repos/c', 3000),
+    ]
+    const { capturedPathname } = renderTree({
+      route: '/repos/1',
+      sessions: localSessions,
+      servers: [remoteServer],
+      statuses: [{ serverId: remoteServer.id, connected: true, version: null, error: null }],
+      projects: [remoteProject],
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: `/api/opencode/servers/${remoteServer.id}/api/session`,
+          respond: () => ({ json: { data: [remoteSession], cursor: {} } }),
+        },
+      ],
+    })
+
+    const section = await screen.findByRole('region', { name: 'Recent across servers' })
+    await waitFor(() => {
+      expect(
+        within(section)
+          .getAllByRole('button')
+          .filter((button) => !button.hasAttribute('aria-expanded')),
+      ).toHaveLength(4)
+    })
+
+    const rows = within(section)
+      .getAllByRole('button')
+      .filter((button) => !button.hasAttribute('aria-expanded'))
+    expect(rows.map((row) => row.textContent ?? '')).toEqual([
+      expect.stringContaining('Session r1'),
+      expect.stringContaining('Session a1'),
+      expect.stringContaining('Session b1'),
+      expect.stringContaining('Session c1'),
+    ])
+    expect(rows[0]).toHaveAttribute('title', 'Remote Alpha · Remote')
+    expect(rows[1]).toHaveAttribute('title', `Alpha · ${LOCAL_SERVER_LABEL}`)
+    expect(within(rows[0]).getByText('Remote Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[0]).getByText('· Remote')).toHaveClass('text-muted-foreground')
+    expect(within(rows[1]).getByText('Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[1]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
+
+    const header = within(section).getByRole('button', { name: /Recent across servers/ })
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(within(section).queryByText('Session r1')).not.toBeInTheDocument()
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(within(section).getByText('Session r1')).toBeInTheDocument())
+
+    await user.click(within(section).getByText('Session r1').closest('button')!)
+    await waitFor(() => expect(capturedPathname.current).toBe('/servers/srv_remote/sessions/r1'))
+
+    const input = screen.getByLabelText('Search sessions')
+    await user.type(input, 'Session')
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Recent across servers' })).toBeNull(),
+    )
   })
 })

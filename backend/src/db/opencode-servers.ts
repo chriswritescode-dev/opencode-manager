@@ -5,6 +5,7 @@ import { trimUrlTrailingSlashes } from '@opencode-manager/shared/utils'
 import { z } from 'zod'
 import { deleteSecret, readEncryptedSecret, writeEncryptedSecret } from './secrets'
 import { selectRow, selectRows } from './rows'
+import { deleteSessionPinsForServer } from './session-pins'
 
 const OpenCodeServerRowSchema = z.object({
   id: z.string(),
@@ -153,6 +154,7 @@ export function updateOpenCodeServer(
 export function deleteOpenCodeServer(db: Database, serverId: string): boolean {
   const remove = db.transaction(() => {
     const result = db.prepare('DELETE FROM opencode_servers WHERE id = ?').run(serverId)
+    deleteSessionPinsForServer(db, serverId)
     deleteSecret(db, passwordSecretKey(serverId))
     return result.changes > 0
   })

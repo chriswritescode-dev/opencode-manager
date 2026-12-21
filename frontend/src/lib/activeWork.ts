@@ -75,16 +75,50 @@ export function rootSessionID(
 }
 
 export interface ActiveRoots {
-  needsInput: Set<string>
-  running: Set<string>
+  readonly needsInput: ReadonlySet<string>
+  readonly running: ReadonlySet<string>
 }
 
-export function collectActiveRoots(input: {
+export interface CollectActiveRootsInput {
   statuses: ReadonlyMap<string, SessionStatusType>
   parents: ReadonlyMap<string, string | null>
   runningShells: ReadonlyMap<string, { sessionID: string }>
   pendingInputSessionIDs: Iterable<string>
-}): ActiveRoots {
+}
+
+interface NormalizedActiveRootsInput extends CollectActiveRootsInput {
+  pendingInputSessionIDs: readonly string[]
+}
+
+const EMPTY_PENDING_IDS: readonly string[] = []
+const ACTIVITY_CACHE_LIMIT = 4
+
+function isStringArray(value: Iterable<string>): value is readonly string[] {
+  return Array.isArray(value)
+}
+
+function toPendingArray(pending: Iterable<string>): readonly string[] {
+  if (isStringArray(pending)) {
+    return pending.length === 0 ? EMPTY_PENDING_IDS : pending
+  }
+  const items = Array.from(pending)
+  return items.length === 0 ? EMPTY_PENDING_IDS : items
+}
+
+function snapshotStringList(items: readonly string[]): readonly string[] {
+  return items.length === 0 ? EMPTY_PENDING_IDS : [...items]
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
+function computeActiveRoots(input: NormalizedActiveRootsInput): ActiveRoots {
   const { statuses, parents, runningShells, pendingInputSessionIDs } = input
 
   const needsInput = new Set<string>()
@@ -101,7 +135,7 @@ export function collectActiveRoots(input: {
     running.add(rootSessionID(shell.sessionID, parents))
   }
 
-  return { needsInput, running }
+  return Object.freeze({ needsInput, running })
 }
 
 interface ActivityIndexInput {
@@ -112,40 +146,87 @@ interface ActivityIndexInput {
   pendingInputSessionIDs: Iterable<string>
 }
 
+interface NormalizedActivityIndexInput extends ActivityIndexInput {
+  pendingInputSessionIDs: readonly string[]
+}
+
 interface ServerActivityIndexInput extends ActivityIndexInput {
   sessionServers: ReadonlyMap<string, string>
   sessionProjects?: ReadonlyMap<string, string>
 }
 
-type ActivityIndex = Map<string, 'needs-input' | 'running'>
+interface NormalizedServerActivityIndexInput extends NormalizedActivityIndexInput {
+  sessionServers: ReadonlyMap<string, string>
+  sessionProjects?: ReadonlyMap<string, string>
+}
+
+type MutableActivityIndex = Map<string, 'needs-input' | 'running'>
+type ActivityIndex = ReadonlyMap<string, 'needs-input' | 'running'>
+
+function normalizePendingInput<T extends { pendingInputSessionIDs: Iterable<string> }>(
+  input: T,
+): Omit<T, 'pendingInputSessionIDs'> & { pendingInputSessionIDs: readonly string[] } {
+  return { ...input, pendingInputSessionIDs: toPendingArray(input.pendingInputSessionIDs) }
+}
+
+function snapshotPendingInput<T extends { pendingInputSessionIDs: readonly string[] }>(input: T): T {
+  return { ...input, pendingInputSessionIDs: snapshotStringList(input.pendingInputSessionIDs) }
+}
 
 function cacheByInput<I, V>(
   compute: (input: I) => V,
   sameInput: (left: I, right: I) => boolean,
+  snapshotInput: (input: I) => I,
 ): (input: I) => V {
-  let cached: { input: I; value: V } | null = null
+  const entries: Array<{ input: I; value: V }> = []
 
   return (input) => {
-    if (cached && sameInput(cached.input, input)) return cached.value
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index]
+      if (!sameInput(entry.input, input)) continue
+      if (index > 0) {
+        entries.splice(index, 1)
+        entries.unshift(entry)
+      }
+      return entry.value
+    }
     const value = compute(input)
-    cached = { input, value }
+    entries.unshift({ input: snapshotInput(input), value })
+    if (entries.length > ACTIVITY_CACHE_LIMIT) entries.pop()
     return value
   }
 }
 
-function sameActivityInput<I extends ActivityIndexInput>(left: I, right: I): boolean {
+const cachedActiveRoots = cacheByInput<NormalizedActiveRootsInput, ActiveRoots>(
+  computeActiveRoots,
+  (left, right) =>
+    left.statuses === right.statuses &&
+    left.parents === right.parents &&
+    left.runningShells === right.runningShells &&
+    sameStringList(left.pendingInputSessionIDs, right.pendingInputSessionIDs),
+  snapshotPendingInput,
+)
+
+export function collectActiveRoots(input: CollectActiveRootsInput): ActiveRoots {
+  return cachedActiveRoots(normalizePendingInput(input))
+}
+
+function sameActivityInput<I extends NormalizedActivityIndexInput>(
+  left: I,
+  right: I,
+): boolean {
   return (
     left.statuses === right.statuses &&
     left.parents === right.parents &&
     left.runningShells === right.runningShells &&
     left.directories === right.directories &&
-    left.pendingInputSessionIDs === right.pendingInputSessionIDs
+    sameStringList(left.pendingInputSessionIDs, right.pendingInputSessionIDs)
   )
 }
 
 function sameServerActivityInput(
-  left: ServerActivityIndexInput,
-  right: ServerActivityIndexInput,
+  left: NormalizedServerActivityIndexInput,
+  right: NormalizedServerActivityIndexInput,
 ): boolean {
   return (
     sameActivityInput(left, right) &&
@@ -155,11 +236,11 @@ function sameServerActivityInput(
 }
 
 function computeActivityIndex(
-  input: ActivityIndexInput,
+  input: NormalizedActivityIndexInput,
   keyOf: (sessionID: string, directory: string | null | undefined) => string | null,
-): ActivityIndex {
+): MutableActivityIndex {
   const { statuses, parents, runningShells, directories, pendingInputSessionIDs } = input
-  const index: ActivityIndex = new Map()
+  const index: MutableActivityIndex = new Map()
 
   const mark = (
     state: 'needs-input' | 'running',
@@ -198,13 +279,14 @@ function localActivityKey(_sessionID: string, directory?: string | null): string
   return normalizeDirectory(localDirectoryOf(directory))
 }
 
-const repoActivityIndex = cacheByInput<ActivityIndexInput, ActivityIndex>(
+const repoActivityIndex = cacheByInput<NormalizedActivityIndexInput, MutableActivityIndex>(
   (input) => computeActivityIndex(input, localActivityKey),
   sameActivityInput,
+  snapshotPendingInput,
 )
 
 export function buildRepoActivityIndex(input: ActivityIndexInput): ActivityIndex {
-  return repoActivityIndex(input)
+  return repoActivityIndex(normalizePendingInput(input))
 }
 
 export interface SessionDirectoryScope {
@@ -232,16 +314,13 @@ export function serverProjectIndexKey(serverId: string, projectID: string): stri
   return `${serverId}|project:${projectID}`
 }
 
-function computeServerActivityIndex(input: ServerActivityIndexInput): ActivityIndex {
-  const pendingInputSessionIDs = Array.from(input.pendingInputSessionIDs)
-  const index = computeActivityIndex(
-    { ...input, pendingInputSessionIDs },
-    (sessionID, directory) => {
-      const scope = sessionScopeOfDirectory(directory, input.sessionServers.get(sessionID))
-      if (scope.serverId === LOCAL_OPENCODE_SERVER_ID) return null
-      return serverIndexKey(scope.serverId, scope.directory)
-    },
-  )
+function computeServerActivityIndex(input: NormalizedServerActivityIndexInput): MutableActivityIndex {
+  const { pendingInputSessionIDs } = input
+  const index = computeActivityIndex(input, (sessionID, directory) => {
+    const scope = sessionScopeOfDirectory(directory, input.sessionServers.get(sessionID))
+    if (scope.serverId === LOCAL_OPENCODE_SERVER_ID) return null
+    return serverIndexKey(scope.serverId, scope.directory)
+  })
   if (!input.sessionProjects || input.sessionProjects.size === 0) return index
 
   const markProject = (
@@ -280,13 +359,14 @@ function computeServerActivityIndex(input: ServerActivityIndexInput): ActivityIn
   return index
 }
 
-const serverActivityIndex = cacheByInput<ServerActivityIndexInput, ActivityIndex>(
+const serverActivityIndex = cacheByInput<NormalizedServerActivityIndexInput, MutableActivityIndex>(
   computeServerActivityIndex,
   sameServerActivityInput,
+  snapshotPendingInput,
 )
 
 export function buildServerActivityIndex(input: ServerActivityIndexInput): ActivityIndex {
-  return serverActivityIndex(input)
+  return serverActivityIndex(normalizePendingInput(input))
 }
 
 export function serverActivityFromIndex(
@@ -421,7 +501,7 @@ export function needsWorktreeLookup(input: {
   repos: Repo[]
   sessions: Session[]
   parents: ReadonlyMap<string, string | null>
-  roots: { needsInput: Set<string>; running: Set<string> }
+  roots: ActiveRoots
   sessionServers?: ReadonlyMap<string, string>
 }): boolean {
   const { now, windowMs, repos, sessions, parents, roots, sessionServers } = input
@@ -443,7 +523,7 @@ export function buildActiveWork(input: {
   repos: Repo[]
   sessions: Session[]
   parents: ReadonlyMap<string, string | null>
-  roots: { needsInput: Set<string>; running: Set<string> }
+  roots: ActiveRoots
   outcomes: ReadonlyMap<string, ChildOutcome>
   worktrees?: ReadonlyArray<ActiveWorktree>
   sessionServers?: ReadonlyMap<string, string>

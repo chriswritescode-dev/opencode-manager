@@ -172,8 +172,8 @@ function focusDetachedTextarea() {
 }
 
 function providerModelList() {
-  const lists = Array.from(document.querySelectorAll('.overflow-y-auto.px-4.pb-4'))
-  const list = lists.find((element) => !element.classList.contains('pt-2'))
+  const lists = Array.from(document.querySelectorAll('.overflow-y-auto.px-3.pb-2'))
+  const list = lists.find((element) => !element.classList.contains('pt-1'))
   if (!list) throw new Error('No provider model list found')
   return list
 }
@@ -203,6 +203,21 @@ describe('ModelPicker theme tokens', () => {
 })
 
 describe('ModelPicker header', () => {
+  it('places the More models icon button in the header and removes the quick list bottom safe gap', async () => {
+    const { container } = await renderModelPicker()
+
+    const heading = screen.getByRole('heading', { name: 'Model' })
+    const header = heading.parentElement
+    if (!header) throw new Error('No model picker header found')
+    expect(within(header).getByRole('button', { name: 'More models' })).toHaveClass('h-9', 'w-9', 'text-foreground')
+
+    const list = screen.getByRole('heading', { name: 'Models' }).closest('div.overflow-y-auto')
+    expect(list).not.toBeNull()
+    expect(list).toHaveClass('space-y-2.5', 'px-3', 'pb-2')
+    expect(list).not.toHaveClass('pb-safe')
+    expect(container.querySelector('.pb-safe')).toBeNull()
+  })
+
   it('returns to the config panel from the quick list back arrow', async () => {
     const user = userEvent.setup()
     const onBack = vi.fn()
@@ -530,7 +545,7 @@ describe('ModelPicker keyboard navigation', () => {
     const textarea = focusDetachedTextarea()
     fireEvent.keyDown(textarea, { key: 'ArrowDown' })
 
-    expect(scrollFake.getScrollTop(list)).toBe(60)
+    expect(scrollFake.getScrollTop(list)).toBe(44)
   })
 })
 
