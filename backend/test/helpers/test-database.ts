@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import type { UserPreferences } from '@opencode-manager/shared/types'
-import { DEFAULT_USER_PREFERENCES, UserPreferencesSchema } from '@opencode-manager/shared/schemas'
+import { DEFAULT_USER_PREFERENCES, LOCAL_OPENCODE_SERVER_ID, UserPreferencesSchema } from '@opencode-manager/shared/schemas'
 import type { OpenCodeServer, ScheduleJob } from '@opencode-manager/shared/schemas'
 import { migrate } from '../../src/db/migration-runner'
 import { allMigrations } from '../../src/db/migrations'
@@ -88,8 +88,13 @@ export function seedScheduleJob(
   })
 }
 
-export function seedSessionPin(db: Database, sessionId: string, directory: string): SessionPinRecord[] {
-  return setSessionPin(db, sessionId, directory, true)
+export function seedSessionPin(
+  db: Database,
+  sessionId: string,
+  directory: string,
+  serverId: string = LOCAL_OPENCODE_SERVER_ID,
+): SessionPinRecord[] {
+  return setSessionPin(db, sessionId, directory, true, serverId)
 }
 
 export function seedSettings(db: Database, preferences: Partial<UserPreferences> = {}, userId = 'default'): void {

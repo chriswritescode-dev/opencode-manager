@@ -162,6 +162,7 @@ export function SessionDetailsSheet({
   ) : (
     <div className="flex min-w-0 flex-col gap-4">
       {hero}
+      {actions && <SessionActionGrid actions={actions} isChild={isChild} onClose={handleClose} />}
       <InfoRow
         label="Server"
         value={remote ? serverName || 'Remote server' : 'Local'}

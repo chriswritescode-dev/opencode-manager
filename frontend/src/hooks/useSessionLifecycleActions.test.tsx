@@ -24,9 +24,17 @@ const session = makeSession({
   time: { created: 1, updated: 100 },
 })
 
-function pinsRoute(pins: Array<{ sessionId: string; directory: string; pinnedAt: number }> = []): FetchRoute[] {
+type PinFixture = { sessionId: string; directory: string; pinnedAt: number; serverId?: string }
+
+function pinsRoute(pins: PinFixture[] = []): FetchRoute[] {
   return [
-    { method: 'GET', path: PINS_PATH, respond: () => ({ json: { pins } }) },
+    {
+      method: 'GET',
+      path: PINS_PATH,
+      respond: () => ({
+        json: { pins: pins.map((pin) => ({ ...pin, serverId: pin.serverId ?? LOCAL_OPENCODE_SERVER_ID })) },
+      }),
+    },
     { method: 'PUT', path: PINS_PATH, respond: (request) => ({ json: { pins: request.body ? [request.body] : [] } }) },
     { method: 'PATCH', path: '/api/opencode/api/session/:sessionId', respond: () => ({ status: 204 }) },
     { method: 'DELETE', path: '/api/opencode/api/session/:sessionId', respond: () => ({ status: 204 }) },
@@ -76,7 +84,7 @@ describe('useSessionLifecycleActions', () => {
     expect(queryClient.getQueryState(['opencode', 'session', SESSION_ID, DIRECTORY])?.isInvalidated).toBe(true)
   })
 
-  it('only allows pinning root sessions on the local server', () => {
+  it('allows pinning root sessions on both local and remote servers, but not child sessions', () => {
     const local = renderHookWithProviders(
       () => useSessionLifecycleActions(session, LOCAL_OPENCODE_SERVER_ID),
       { ...hookProviders, fetchRoutes: pinsRoute() },
@@ -91,8 +99,45 @@ describe('useSessionLifecycleActions', () => {
     )
 
     expect(local.result.current.canPin).toBe(true)
-    expect(remote.result.current.canPin).toBe(false)
+    expect(remote.result.current.canPin).toBe(true)
     expect(child.result.current.canPin).toBe(false)
+  })
+
+  it('pins a remote session with its serverId and isolates pinned state by server', async () => {
+    const remotePin = {
+      sessionId: SESSION_ID,
+      directory: DIRECTORY,
+      pinnedAt: 1,
+      serverId: 'srv_remote',
+    }
+    const local = renderHookWithProviders(
+      () => useSessionLifecycleActions(session, LOCAL_OPENCODE_SERVER_ID),
+      { ...hookProviders, fetchRoutes: pinsRoute([remotePin]) },
+    )
+    const remote = renderHookWithProviders(
+      () => useSessionLifecycleActions(session, 'srv_remote'),
+      { ...hookProviders, fetchRoutes: pinsRoute([remotePin]) },
+    )
+
+    await waitFor(() => expect(local.fetchFake.findRequests('GET', PINS_PATH)).toHaveLength(1))
+    await waitFor(() => expect(remote.result.current.isPinned).toBe(true))
+    expect(local.result.current.isPinned).toBe(false)
+
+    const unpinned = renderHookWithProviders(
+      () => useSessionLifecycleActions(session, 'srv_remote'),
+      { ...hookProviders, fetchRoutes: pinsRoute() },
+    )
+
+    act(() => unpinned.result.current.togglePin())
+
+    await waitFor(() => {
+      expect(unpinned.fetchFake.lastRequest('PUT', PINS_PATH)?.body).toEqual({
+        sessionId: SESSION_ID,
+        directory: DIRECTORY,
+        serverId: 'srv_remote',
+        pinned: true,
+      })
+    })
   })
 
   it('toggles unread, mute and hide through the attention store', () => {
@@ -132,6 +177,7 @@ describe('useSessionLifecycleActions', () => {
       expect(fetchFake.lastRequest('PUT', PINS_PATH)?.body).toEqual({
         sessionId: SESSION_ID,
         directory: DIRECTORY,
+        serverId: LOCAL_OPENCODE_SERVER_ID,
         pinned: true,
       })
     })

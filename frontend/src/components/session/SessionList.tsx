@@ -4,6 +4,7 @@ import type { DeleteSessionTarget } from "@/hooks/useOpenCode";
 import type { Session } from "@/api/types";
 import { useSessionPins, useToggleSessionPin } from '@/hooks/useSessionPins';
 import { getSessionKey, buildPinnedSessionKeys } from '@/lib/sessionKey';
+import { useOpenCodeServerId } from '@/contexts/opencode-server-context';
 import { partitionSessions } from './session-partition';
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { SessionCard } from "./SessionCard";
@@ -62,11 +63,12 @@ export const SessionList = ({
   const createSession = useCreateSession(sessionCreateDirectory, (newSession) => {
     onSelectSession(newSession.id);
   });
+  const serverId = useOpenCodeServerId();
   const { data: sessionPins } = useSessionPins();
   const togglePin = useToggleSessionPin();
   const pinnedKeys = useMemo(
-    () => buildPinnedSessionKeys(sessionPins ?? []),
-    [sessionPins],
+    () => buildPinnedSessionKeys(sessionPins ?? [], serverId),
+    [sessionPins, serverId],
   );
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [sessionToDelete, setSessionToDelete] = useState<DeleteSessionTarget | DeleteSessionTarget[] | null>(null);
@@ -82,7 +84,7 @@ export const SessionList = ({
   const handleTogglePin = (session: Session) => {
     const directory = session.location.directory;
     const key = getSessionKey(session);
-    togglePin.mutate({ sessionId: session.id, directory, pinned: !pinnedKeys.has(key) });
+    togglePin.mutate({ sessionId: session.id, directory, serverId, pinned: !pinnedKeys.has(key) });
   };
 
   const handleRetryNextPage = useCallback(() => {

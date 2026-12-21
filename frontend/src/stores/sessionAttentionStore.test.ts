@@ -113,6 +113,65 @@ describe('sessionAttentionStore actions', () => {
     expect(record?.manualUnread).toBe(false)
   })
 
+  it('marks many sessions viewed atomically with a live activity clamp and clears manual unread', () => {
+    useSessionAttentionStore.setState({
+      live: {
+        serverId: 'srv_a',
+        unreadCount: 2,
+        needsInputCount: 0,
+        sessions: {
+          ses_1: { title: 'One', path: '/p/one', activityAt: 900 },
+          ses_2: { title: 'Two', path: '/p/two', activityAt: 200 },
+        },
+      },
+    })
+    useSessionAttentionStore.getState().setUnread('srv_a', 'ses_1', true)
+    useSessionAttentionStore.getState().setUnread('srv_a', 'ses_2', true)
+    const setItemSpy = vi.spyOn(localStorage, 'setItem')
+    setItemSpy.mockClear()
+
+    useSessionAttentionStore.getState().markManyViewed('srv_a', ['ses_1', 'ses_2'], 600)
+
+    expect(setItemSpy).toHaveBeenCalledTimes(1)
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_1')]).toEqual({
+      lastViewedAt: 900,
+      manualUnread: false,
+    })
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_2')]).toEqual({
+      lastViewedAt: 600,
+      manualUnread: false,
+    })
+
+    setItemSpy.mockClear()
+    useSessionAttentionStore.getState().markManyViewed('srv_a', [], 1000)
+    expect(setItemSpy).not.toHaveBeenCalled()
+  })
+
+  it('restores prior records and removes previously absent keys atomically', () => {
+    useSessionAttentionStore.getState().setHidden('srv_a', 'ses_1', true)
+    useSessionAttentionStore.getState().markViewed('srv_a', 'ses_2', 500)
+    const snapshot = {
+      ses_1: undefined,
+      ses_2: { lastViewedAt: 100, manualUnread: true, muted: true },
+    } satisfies Record<string, SessionAttentionRecord | undefined>
+    const setItemSpy = vi.spyOn(localStorage, 'setItem')
+    setItemSpy.mockClear()
+
+    useSessionAttentionStore.getState().restoreRecords('srv_a', snapshot)
+
+    expect(setItemSpy).toHaveBeenCalledTimes(1)
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_1')]).toBeUndefined()
+    expect(useSessionAttentionStore.getState().records[attentionKey('srv_a', 'ses_2')]).toEqual({
+      lastViewedAt: 100,
+      manualUnread: true,
+      muted: true,
+    })
+
+    setItemSpy.mockClear()
+    useSessionAttentionStore.getState().restoreRecords('srv_a', {})
+    expect(setItemSpy).not.toHaveBeenCalled()
+  })
+
   it('persists attention mutations and reloads them through the codec', () => {
     useSessionAttentionStore.getState().setMuted('srv_a', 'ses_1', true)
     useSessionAttentionStore.getState().markViewed('srv_a', 'ses_1', 700)

@@ -272,7 +272,7 @@ const allowlistedFixtures = [
   {
     label: 'session pins',
     queryKey: [...SESSION_PINS_QUERY_KEY],
-    data: [{ sessionId: 'ses_1', directory: '/work/repo', pinnedAt: 1_700_000_000_000 }],
+    data: [{ sessionId: 'ses_1', directory: '/work/repo', serverId: 'local', pinnedAt: 1_700_000_000_000 }],
   },
   {
     label: 'linked servers',
@@ -580,6 +580,41 @@ describe('createQueryCachePersister', () => {
 
     expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(true)
   })
+
+  it('writes a pending throttled client synchronously on flush', async () => {
+    vi.useFakeTimers()
+    const { store, storage } = createStorage()
+    let writes = 0
+    const persister = createQueryCachePersister({
+      ...storage,
+      setItem: (key: string, value: string) => {
+        writes += 1
+        storage.setItem(key, value)
+      },
+    })
+
+    void persister.persistClient(buildPersistedClient({ mutations: [], queries: [] }))
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
+
+    persister.flush?.()
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(true)
+    expect(writes).toBe(1)
+    await vi.advanceTimersByTimeAsync(PERSIST_THROTTLE_MS * 2)
+    expect(writes).toBe(1)
+  })
+
+  it('cancels a pending throttled write on removeClient', async () => {
+    vi.useFakeTimers()
+    const { store, storage } = createStorage()
+    const persister = createQueryCachePersister(storage)
+
+    void persister.persistClient(buildPersistedClient({ mutations: [], queries: [] }))
+    persister.removeClient()
+    await vi.advanceTimersByTimeAsync(PERSIST_THROTTLE_MS * 2)
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
+  })
 })
 
 describe('applyPersistedQueryDefaults', () => {
@@ -776,6 +811,39 @@ describe('createBusterGuardedPersister', () => {
     persister.removeClient()
     await vi.advanceTimersByTimeAsync(PERSIST_THROTTLE_MS)
     await vi.advanceTimersByTimeAsync(1)
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
+  })
+
+  it('flushes a default-throttled wrapped persister synchronously', () => {
+    vi.useFakeTimers()
+    const { store, storage } = createStorage()
+    const persister = createBusterGuardedPersister({
+      persister: createQueryCachePersister(storage),
+      readBuster: () => 'http://localhost|user-1',
+    })
+
+    void persister.persistClient(buildPersistedClient({ mutations: [], queries: [] }))
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
+
+    persister.flush?.()
+
+    expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(true)
+  })
+
+  it('drops the pending save on flush when the buster changes', async () => {
+    vi.useFakeTimers()
+    const { store, storage } = createStorage()
+    let buster: string | null = 'http://localhost|user-1'
+    const persister = createBusterGuardedPersister({
+      persister: createQueryCachePersister(storage),
+      readBuster: () => buster,
+    })
+
+    void persister.persistClient(buildPersistedClient({ mutations: [], queries: [] }))
+    buster = 'http://localhost|user-2'
+    persister.flush?.()
+    await vi.advanceTimersByTimeAsync(PERSIST_THROTTLE_MS * 2)
 
     expect(store.has(QUERY_CACHE_STORAGE_KEY)).toBe(false)
   })

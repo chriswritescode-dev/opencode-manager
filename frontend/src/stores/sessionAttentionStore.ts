@@ -140,6 +140,8 @@ interface SessionAttentionStore extends SessionAttentionState {
   live: SessionAttentionLiveSummary
   ensureBaseline: (serverId: string, now: number) => void
   markViewed: (serverId: string, sessionId: string, at: number) => void
+  markManyViewed: (serverId: string, sessionIds: readonly string[], at: number) => void
+  restoreRecords: (serverId: string, snapshot: Readonly<Record<string, SessionAttentionRecord | undefined>>) => void
   setUnread: (serverId: string, sessionId: string, unread: boolean) => void
   setMuted: (serverId: string, sessionId: string, muted: boolean) => void
   setHidden: (serverId: string, sessionId: string, hidden: boolean) => void
@@ -177,6 +179,41 @@ export const useSessionAttentionStore = create<SessionAttentionStore>()((set, ge
       lastViewedAt: Math.max(record.lastViewedAt ?? 0, at),
       manualUnread: false,
     }))
+    persist(next)
+    set({ records: next.records })
+  },
+  markManyViewed: (serverId, sessionIds, at) => {
+    if (sessionIds.length === 0) return
+    const state = get()
+    const records = { ...state.records }
+    for (const sessionId of sessionIds) {
+      const key = attentionKey(serverId, sessionId)
+      const record = records[key] ?? {}
+      const liveActivityAt = state.live.serverId === serverId ? (state.live.sessions[sessionId]?.activityAt ?? 0) : 0
+      records[key] = {
+        ...record,
+        lastViewedAt: Math.max(record.lastViewedAt ?? 0, at, liveActivityAt),
+        manualUnread: false,
+      }
+    }
+    const next: SessionAttentionState = { version: 1, baselines: state.baselines, records: pruneRecords(records) }
+    persist(next)
+    set({ records: next.records })
+  },
+  restoreRecords: (serverId, snapshot) => {
+    const entries = Object.entries(snapshot)
+    if (entries.length === 0) return
+    const state = get()
+    const records = { ...state.records }
+    for (const [sessionId, entry] of entries) {
+      const key = attentionKey(serverId, sessionId)
+      if (entry === undefined) {
+        delete records[key]
+      } else {
+        records[key] = { ...entry }
+      }
+    }
+    const next: SessionAttentionState = { version: 1, baselines: state.baselines, records: pruneRecords(records) }
     persist(next)
     set({ records: next.records })
   },

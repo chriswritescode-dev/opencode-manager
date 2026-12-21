@@ -46,7 +46,12 @@ import { useOpenCodeProjects } from '@/hooks/useRemoteProjects'
 import { useSessionStatusForSession } from '@/stores/sessionStatusStore'
 import { useShortcutActions } from '@/contexts/keyboard-shortcuts-context'
 import { useSettings } from '@/hooks/useSettings'
-import { buildPinnedSessionKeys, getSessionKey } from '@/lib/sessionKey'
+import {
+  buildAllPinnedSessionKeys,
+  buildPinnedSessionKeys,
+  buildScopedSessionKey,
+  getSessionKey,
+} from '@/lib/sessionKey'
 import { formatShortcutLabel, resolveShortcutBindings } from '@/lib/keyboardShortcuts'
 import { cn, formatShortRelativeTime, getRepoDisplayName } from '@/lib/utils'
 import { FINE_POINTER_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
@@ -211,6 +216,7 @@ interface SessionPickerRowItemProps {
   isPendingDelete: boolean
   showRepo: boolean
   showActions: boolean
+  canDelete?: boolean
   label?: string
   onOpen: (row: SessionPickerRow) => void
   onHover: (index: number) => void
@@ -229,6 +235,7 @@ const SessionPickerRowItem = memo(function SessionPickerRowItem({
   isPendingDelete,
   showRepo,
   showActions,
+  canDelete = true,
   label,
   onOpen,
   onHover,
@@ -313,13 +320,13 @@ const SessionPickerRowItem = memo(function SessionPickerRowItem({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="z-[200]" onClick={(event) => event.stopPropagation()}>
-            {row.serverId ? null : (
-              <DropdownMenuItem onClick={() => onTogglePin(row)}>
-                {isPinned ? <PinOff className="h-4 w-4 mr-2" /> : <Pin className="h-4 w-4 mr-2" />}
-                {isPinned ? 'Unpin' : 'Pin'}
-              </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onTogglePin(row)}>
+              {isPinned ? <PinOff className="h-4 w-4 mr-2" /> : <Pin className="h-4 w-4 mr-2" />}
+              {isPinned ? 'Unpin' : 'Pin'}
+            </DropdownMenuItem>
+            {canDelete && (
+              <DropdownMenuItem onClick={() => onRequestDelete(row)}>Delete</DropdownMenuItem>
             )}
-            <DropdownMenuItem onClick={() => onRequestDelete(row)}>Delete</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu> : null}
       </div>
@@ -337,6 +344,7 @@ interface SessionPickerRowActionsOptions {
 
 interface SessionPickerRowActions {
   pinnedKeys: ReadonlySet<string>
+  isRowPinned: (row: SessionPickerRow) => boolean
   pendingDeleteKey: string | null
   clearPendingDelete: () => void
   openRow: (row: SessionPickerRow | undefined) => void
@@ -361,7 +369,11 @@ function useSessionPickerRowActions({
 }: SessionPickerRowActionsOptions): SessionPickerRowActions {
   const { data: sessionPins } = useSessionPins()
   const togglePin = useToggleSessionPin()
-  const pinnedKeys = useMemo(() => buildPinnedSessionKeys(sessionPins ?? []), [sessionPins])
+  const pinnedKeys = useMemo(
+    () => buildPinnedSessionKeys(sessionPins ?? [], LOCAL_OPENCODE_SERVER_ID),
+    [sessionPins],
+  )
+  const allPinnedKeys = useMemo(() => buildAllPinnedSessionKeys(sessionPins ?? []), [sessionPins])
   const deleteSession = useDeleteSession(directories)
   const queryClient = useQueryClient()
   const [rowToDelete, setRowToDelete] = useState<SessionPickerRow | null>(null)
@@ -422,16 +434,31 @@ function useSessionPickerRowActions({
     [pendingDeleteKey, performDelete],
   )
 
+  const isRowPinned = useCallback(
+    (row: SessionPickerRow) =>
+      allPinnedKeys.has(
+        buildScopedSessionKey(
+          row.serverId ?? LOCAL_OPENCODE_SERVER_ID,
+          row.session.location.directory,
+          row.session.id,
+        ),
+      ),
+    [allPinnedKeys],
+  )
+
   const handleTogglePin = useCallback(
     (row: SessionPickerRow) => {
-      if (row.serverId) return
+      const serverId = row.serverId ?? LOCAL_OPENCODE_SERVER_ID
       togglePin.mutate({
         sessionId: row.session.id,
         directory: row.session.location.directory,
-        pinned: !pinnedKeys.has(row.key),
+        serverId,
+        pinned: !allPinnedKeys.has(
+          buildScopedSessionKey(serverId, row.session.location.directory, row.session.id),
+        ),
       })
     },
-    [togglePin, pinnedKeys],
+    [togglePin, allPinnedKeys],
   )
 
   const handleRequestDelete = useCallback((row: SessionPickerRow) => {
@@ -462,6 +489,7 @@ function useSessionPickerRowActions({
 
   return {
     pinnedKeys,
+    isRowPinned,
     pendingDeleteKey,
     clearPendingDelete,
     openRow,
@@ -481,10 +509,11 @@ interface SessionPickerListProps {
   rowIndexByKey: ReadonlyMap<string, number>
   cursorIndex: number
   activeSessionID?: string
-  pinnedKeys: ReadonlySet<string>
+  isRowPinned: (row: SessionPickerRow) => boolean
   pendingDeleteKey: string | null
   showRepo: boolean
   showRowActions?: boolean
+  canDelete?: boolean
   labelFor?: (row: SessionPickerRow) => string | undefined
   emptyState: React.ReactNode
   onOpenRow: (row: SessionPickerRow) => void
@@ -506,10 +535,11 @@ function SessionPickerList({
   rowIndexByKey,
   cursorIndex,
   activeSessionID,
-  pinnedKeys,
+  isRowPinned,
   pendingDeleteKey,
   showRepo,
   showRowActions = true,
+  canDelete = true,
   labelFor,
   emptyState,
   onOpenRow,
@@ -556,10 +586,11 @@ function SessionPickerList({
                     optionId={optionId(optionBaseId, index)}
                     isCursor={index === cursorIndex}
                     isActive={row.session.id === activeSessionID}
-                    isPinned={pinnedKeys.has(row.key)}
+                    isPinned={isRowPinned(row)}
                     isPendingDelete={pendingDeleteKey === row.key}
                     showRepo={showRepo}
                     showActions={showRowActions}
+                    canDelete={canDelete}
                     label={labelFor?.(row)}
                     onOpen={onOpenRow}
                     onHover={onHoverRow}
@@ -675,6 +706,7 @@ function SessionPickerContent({
 
   const {
     pinnedKeys,
+    isRowPinned,
     pendingDeleteKey,
     clearPendingDelete,
     openRow,
@@ -793,7 +825,7 @@ function SessionPickerContent({
           rowIndexByKey={rowIndexByKey}
           cursorIndex={cursorIndex}
           activeSessionID={activeSessionID}
-          pinnedKeys={pinnedKeys}
+          isRowPinned={isRowPinned}
           pendingDeleteKey={pendingDeleteKey}
           showRepo={allProjects}
           labelFor={labelFor}
@@ -919,7 +951,7 @@ function ActivePickerContent({
   )
 
   const {
-    pinnedKeys,
+    isRowPinned,
     pendingDeleteKey,
     clearPendingDelete,
     openRow,
@@ -990,7 +1022,7 @@ function ActivePickerContent({
           rowIndexByKey={rowIndexByKey}
           cursorIndex={cursorIndex}
           activeSessionID={activeSessionID}
-          pinnedKeys={pinnedKeys}
+          isRowPinned={isRowPinned}
           pendingDeleteKey={pendingDeleteKey}
           showRepo
           emptyState={emptyState}
@@ -1011,8 +1043,6 @@ function ActivePickerContent({
     </>
   )
 }
-
-const EMPTY_PINNED_KEYS: ReadonlySet<string> = new Set()
 
 interface RemoteSessionPickerContentProps {
   open: boolean
@@ -1039,12 +1069,34 @@ function RemoteSessionPickerContent({
   searchInputRef,
   searchTrailing,
 }: RemoteSessionPickerContentProps) {
+  const serverId = useOpenCodeServerId()
+  const { data: sessionPins } = useSessionPins()
+  const togglePin = useToggleSessionPin()
   const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const optionBaseId = useId()
   const projectOption = useMemo(
     () => (projectId ? { id: projectId } : undefined),
     [projectId],
+  )
+  const pinnedKeys = useMemo(
+    () => buildPinnedSessionKeys(sessionPins ?? [], serverId),
+    [sessionPins, serverId],
+  )
+  const isRowPinned = useCallback(
+    (row: SessionPickerRow) => pinnedKeys.has(row.key),
+    [pinnedKeys],
+  )
+  const handleTogglePin = useCallback(
+    (row: SessionPickerRow) => {
+      togglePin.mutate({
+        sessionId: row.session.id,
+        directory: row.session.location.directory,
+        serverId,
+        pinned: !pinnedKeys.has(row.key),
+      })
+    },
+    [togglePin, pinnedKeys, serverId],
   )
 
   const {
@@ -1064,8 +1116,8 @@ function RemoteSessionPickerContent({
   })
 
   const sections = useMemo(
-    () => buildSections(filteredSessions, EMPTY_PINNED_KEYS, getSessionKey),
-    [filteredSessions],
+    () => buildSections(filteredSessions, pinnedKeys, getSessionKey),
+    [filteredSessions, pinnedKeys],
   )
   const rows = useMemo(() => sections.flatMap((section) => section.rows), [sections])
 
@@ -1140,10 +1192,10 @@ function RemoteSessionPickerContent({
         rowIndexByKey={rowIndexByKey}
         cursorIndex={cursorIndex}
         activeSessionID={activeSessionID}
-        pinnedKeys={EMPTY_PINNED_KEYS}
+        isRowPinned={isRowPinned}
         pendingDeleteKey={null}
         showRepo={false}
-        showRowActions={false}
+        canDelete={false}
         labelFor={labelFor}
         emptyState={
           isLoading
@@ -1156,7 +1208,7 @@ function RemoteSessionPickerContent({
         }
         onOpenRow={openRow}
         onHoverRow={moveCursor}
-        onTogglePin={() => undefined}
+        onTogglePin={handleTogglePin}
         onRequestDelete={() => undefined}
         registerRef={registerRef}
         onScroll={handleListScroll}
