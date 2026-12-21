@@ -274,7 +274,7 @@ describe('fetchRemoteFile', () => {
 
     const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'data/large.bin')
 
-    expect(result.size).toBe(REMOTE_MAX_INLINE_FILE_BYTES + 1)
+    expect(result.size).toBe(0)
     expect(result.mimeType).toBe('application/octet-stream')
     expect(result.content).toBeUndefined()
   })
@@ -325,7 +325,7 @@ describe('fetchRemoteFile', () => {
 
     const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'data/large.txt')
 
-    expect(result.size).toBe(REMOTE_MAX_INLINE_FILE_BYTES + 1)
+    expect(result.size).toBe(0)
     expect(result.content).toBeUndefined()
     expect(cancelled).toBe(true)
   })
@@ -428,6 +428,31 @@ describe('fetchRemoteFile', () => {
     await expect(fetchRemoteFile(SERVER_ID, BASE_PATH, 'src')).rejects.toMatchObject({
       message: 'File not found',
       statusCode: 404,
+    })
+  })
+
+  it('propagates non-404 errors from the directory fallback', async () => {
+    installRoutes([
+      {
+        method: 'GET',
+        path: READ_PATH,
+        respond: () => ({
+          status: 404,
+          json: { _tag: 'FileNotFoundError', message: 'read missing' },
+        }),
+      },
+      {
+        method: 'GET',
+        path: LIST_PATH,
+        respond: () => ({
+          status: 503,
+          json: { _tag: 'ServiceUnavailableError', message: 'server offline' },
+        }),
+      },
+    ])
+
+    await expect(fetchRemoteFile(SERVER_ID, BASE_PATH, 'src')).rejects.toMatchObject({
+      statusCode: 503,
     })
   })
 

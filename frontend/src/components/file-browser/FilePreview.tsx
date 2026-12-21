@@ -332,7 +332,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
         }
         
         const lines = displayContent.split('\n')
-        if (lines.length > MAX_INLINE_LINE_NODES) {
+        if (readOnly && highlightedLine === undefined && lines.length > MAX_INLINE_LINE_NODES) {
           return (
             <pre
               data-testid="large-text-preview"
@@ -411,7 +411,9 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
               </h3>
               <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1 flex-wrap">
                 <span className="bg-muted px-1.5 py-0.5 rounded text-xs truncate max-w-[80px] flex-shrink-0">{file.mimeType || 'Unknown'}</span>
-                <span className="truncate flex-shrink-0">{formatFileSize(file.size)}</span>
+                {(file.size > 0 || file.content !== undefined) && (
+                  <span className="truncate flex-shrink-0">{formatFileSize(file.size)}</span>
+                )}
                 {new Date(file.lastModified).getTime() > 0 && (
                   <span className="hidden sm:inline truncate flex-shrink-0">{formatDate(file.lastModified)}</span>
                 )}

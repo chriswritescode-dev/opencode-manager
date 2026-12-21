@@ -286,8 +286,11 @@ export async function fetchRemoteFile(
     await response.body?.cancel().catch(() => undefined)
     try {
       return await fetchRemoteDirectory(serverId, basePath, filePath)
-    } catch {
-      throw new FetchError('File not found', 404)
+    } catch (fallbackError) {
+      if (fallbackError instanceof FetchError && fallbackError.statusCode === 404) {
+        throw new FetchError('File not found', 404)
+      }
+      throw fallbackError
     }
   }
   if (!response.ok) {
@@ -321,11 +324,12 @@ export async function fetchRemoteFile(
         totalBytes += value.byteLength
         if (totalBytes > REMOTE_MAX_INLINE_FILE_BYTES) {
           await reader.cancel().catch(() => undefined)
+          const knownSize = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0
           return {
             name,
             path: resolvedPath,
             isDirectory: false,
-            size: totalBytes,
+            size: knownSize,
             mimeType: guessMimeType(name),
             lastModified: new Date(0),
           }
