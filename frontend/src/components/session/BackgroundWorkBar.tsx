@@ -8,6 +8,7 @@ import { ActivitySpinner } from '@/components/ui/activity-spinner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useBackgroundSession, useChildSessionReconciliation } from '@/hooks/useOpenCode'
+import { cn } from '@/lib/utils'
 import { useDialogParam } from '@/hooks/useDialogParam'
 import { useMultiRuns } from '@/hooks/useMultiRuns'
 import { useKillShell, useSessionShells } from '@/hooks/useSessionShells'
@@ -147,7 +148,7 @@ function ShellOutputView({ shell, directory, running }: { shell: ShellRecord; di
   }, [output])
 
   return (
-    <div className="max-h-[60vh] overflow-auto rounded bg-accent p-2">
+    <div className="max-h-[60vh] min-w-0 overflow-auto rounded bg-accent p-2">
       <pre className="whitespace-pre-wrap break-all text-xs">
         {truncated && <span className="text-muted-foreground">[earlier output omitted]{'\n'}</span>}
         {output || <span className="text-muted-foreground">{running ? 'Waiting for output…' : 'No output'}</span>}
@@ -173,50 +174,99 @@ function BackgroundTaskRow({
   killShell,
   onChildSessionClick,
   onView,
+  compact = false,
 }: {
   task: BackgroundTask
   killShell: ReturnType<typeof useKillShell>
   onChildSessionClick?: (sessionId: string) => void
   onView: (shell: ShellRecord) => void
+  compact?: boolean
 }) {
-  return (
-    <li className="flex flex-wrap items-center gap-2 border-b border-border px-2 py-1 last:border-b-0">
-      <BackgroundTaskKindIcon task={task} />
-      <span className="min-w-0 flex-1 truncate font-mono" title={task.label}>{task.label}</span>
-      <span className="flex items-center gap-1 text-muted-foreground">
-        <BackgroundTaskStatusIcon status={task.status} className="h-3 w-3" />
-        {lifecycleLabel(task.status)}
+  const labelContent = (
+    <>
+      <span className="mt-0.5 flex shrink-0">
+        <BackgroundTaskKindIcon task={task} />
       </span>
-      {task.kind === 'shell' && task.shell && (
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onView(task.shell!)}>
-          Output
-        </Button>
+      <span
+        className={cn(
+          'min-w-0 flex-1 line-clamp-2 text-left text-foreground',
+          task.kind === 'shell' ? 'break-all font-mono' : 'break-words',
+        )}
+        title={task.label}
+      >
+        {task.label}
+      </span>
+    </>
+  )
+  return (
+    <li
+      className={cn(
+        'flex min-w-0 flex-col gap-1.5 border-b border-border px-2.5 py-2 last:border-b-0',
+        !compact && 'sm:flex-row sm:items-center sm:gap-2 sm:px-2 sm:py-1.5',
       )}
-      {task.kind === 'shell' && task.status === 'running' && task.shell && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-          disabled={killShell.isPending && killShell.variables === task.shell.id}
-          onClick={() => killShell.mutate(task.shell!.id)}
-          aria-label={`Kill ${task.label}`}
+    >
+      {task.kind === 'shell' && task.shell ? (
+        <button
+          type="button"
+          onClick={() => onView(task.shell!)}
+          className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
         >
-          <Square className="h-3 w-3" />
-          Kill
-        </Button>
-      )}
-      {task.kind === 'subagent' && task.childSessionID && onChildSessionClick && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 gap-1 px-2 text-xs"
+          {labelContent}
+        </button>
+      ) : task.kind === 'subagent' && task.childSessionID && onChildSessionClick ? (
+        <button
+          type="button"
           onClick={() => onChildSessionClick(task.childSessionID!)}
-          aria-label={`View ${task.label}`}
+          className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
         >
-          <ExternalLink className="h-3 w-3" />
-          View
-        </Button>
+          {labelContent}
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-start gap-1.5">{labelContent}</div>
       )}
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-2 pl-5',
+          !compact && 'sm:justify-end sm:pl-0',
+        )}
+      >
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+          <BackgroundTaskStatusIcon status={task.status} className="h-3 w-3" />
+          {lifecycleLabel(task.status)}
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {task.kind === 'shell' && task.shell && (
+            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onView(task.shell!)}>
+              Output
+            </Button>
+          )}
+          {task.kind === 'shell' && task.status === 'running' && task.shell && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-xs text-destructive hover:text-destructive"
+              disabled={killShell.isPending && killShell.variables === task.shell.id}
+              onClick={() => killShell.mutate(task.shell!.id)}
+              aria-label={`Kill ${task.label}`}
+            >
+              <Square className="h-3 w-3" />
+              Kill
+            </Button>
+          )}
+          {task.kind === 'subagent' && task.childSessionID && onChildSessionClick && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => onChildSessionClick(task.childSessionID!)}
+              aria-label={`View ${task.label}`}
+            >
+              <ExternalLink className="h-3 w-3" />
+              View
+            </Button>
+          )}
+        </div>
+      </div>
     </li>
   )
 }
@@ -313,16 +363,34 @@ export function BackgroundWorkBar({
       killShell={killShell}
       onChildSessionClick={onChildSessionClick}
       onView={setViewing}
+      compact={isPill}
     />
   ))
   const shellDialog = (
     <Dialog open={viewing !== null} onOpenChange={(open) => { if (!open) setViewing(null) }}>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle className="truncate font-mono text-sm">{viewingShell?.command ?? viewing?.command}</DialogTitle>
-          <DialogDescription>
-            {viewingRunning ? 'Running in the background' : liveViewingShell === undefined ? 'Status unavailable' : 'Finished'}
-          </DialogDescription>
+      <DialogContent className="w-[calc(100%-1.5rem)] max-w-3xl overflow-hidden rounded-lg p-4 sm:p-6">
+        <DialogHeader className="min-w-0 pr-6 text-left">
+          <DialogTitle className="max-h-24 overflow-y-auto whitespace-pre-wrap break-all font-mono text-sm">
+            {viewingShell?.command ?? viewing?.command}
+          </DialogTitle>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <DialogDescription>
+              {viewingRunning ? 'Running' : liveViewingShell === undefined ? 'Status unavailable' : 'Finished'}
+            </DialogDescription>
+            {viewingRunning && viewingShell && (
+              <Button
+                variant="destructive"
+                size="sm"
+                className="h-7 shrink-0 gap-1 px-2.5 text-xs"
+                disabled={killShell.isPending && killShell.variables === viewingShell.id}
+                onClick={() => killShell.mutate(viewingShell.id)}
+                aria-label={`Kill ${viewingShell.command}`}
+              >
+                <Square className="h-3 w-3" />
+                Kill
+              </Button>
+            )}
+          </div>
         </DialogHeader>
         {viewingShell && <ShellOutputView key={viewingShell.id} shell={viewingShell} directory={directory} running={viewingRunning} />}
       </DialogContent>
@@ -332,7 +400,7 @@ export function BackgroundWorkBar({
   if (isPill) {
     const runningCount = tasks.length + runningMultiRunEntries.length
     return (
-      <div className="flex flex-col-reverse items-start gap-2 text-xs">
+      <div className={cn('flex max-w-full min-w-0 flex-col-reverse items-start gap-2 text-xs', expanded && 'w-full')}>
         {reconcilers}
         <button
           type="button"
@@ -345,21 +413,21 @@ export function BackgroundWorkBar({
           {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
         </button>
         {expanded && (
-          <div className="max-h-48 w-full overflow-auto rounded-xl border border-border bg-card/95 shadow-md backdrop-blur-sm">
-            {tasks.length > 0 && <ul>{taskRows}</ul>}
+          <div className="max-h-56 w-full min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-card/95 shadow-md backdrop-blur-sm">
+            {tasks.length > 0 && <ul className="w-full min-w-0">{taskRows}</ul>}
             {hasRunningMultiRun && (
-              <ul>
+              <ul className="w-full min-w-0">
                 {runningMultiRunEntries.map((entry) => (
-                  <li key={entry.id} className="border-b border-border px-2 last:border-b-0">
+                  <li key={entry.id} className="min-w-0 border-b border-border px-2 last:border-b-0">
                     <button
                       type="button"
                       onClick={() => setMultiRunsOpen(true)}
-                      className="flex min-h-11 w-full items-center gap-2 text-left"
+                      className="flex min-h-11 min-w-0 w-full items-center gap-2 text-left"
                     >
-                      <ActivitySpinner className="text-info" />
+                      <ActivitySpinner className="shrink-0 text-info" />
                       <span className="min-w-0 flex-1 truncate">{entry.runName}</span>
-                      <span className="truncate text-muted-foreground">{entry.model}</span>
-                      <span className="flex items-center gap-1 text-info">
+                      <span className="max-w-[40%] truncate text-muted-foreground">{entry.model}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-info">
                         <ExternalLink className="h-3 w-3" />
                         View
                       </span>
@@ -409,7 +477,7 @@ export function BackgroundWorkBar({
       </div>
 
       {expanded && tasks.length > 0 && (
-        <ul className="rounded-md border border-border bg-card">{taskRows}</ul>
+        <ul className="min-w-0 overflow-hidden rounded-md border border-border bg-card">{taskRows}</ul>
       )}
 
       {shellDialog}

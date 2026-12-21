@@ -113,7 +113,7 @@ describe('ComposerPillRows', () => {
   it('floats above the composer and opens the running list upward', async () => {
     renderPillRows({ messages: [backgroundSubagentTool('child-1')] })
 
-    expect(screen.getByTestId('composer-pill-rows')).toHaveClass('pointer-events-none', 'items-end')
+    expect(screen.getByTestId('composer-pill-rows')).toHaveClass('pointer-events-none', 'items-end', 'w-full', 'min-w-0')
 
     fireEvent.click(await screen.findByRole('button', { name: /1 running/ }))
 
