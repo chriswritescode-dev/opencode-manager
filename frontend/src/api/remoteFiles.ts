@@ -6,11 +6,40 @@ import { saveFile } from '@/lib/download'
 import { serverScopedKey } from '@/lib/serverScope'
 import { callOpenCode, openCodeApiBaseUrl } from './opencodeApi'
 
-export const REMOTE_MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024
+export const REMOTE_MAX_INLINE_FILE_BYTES = 512 * 1024
 
 const BASE64_CHUNK_SIZE = 0x8000
 const BINARY_MIME_TYPE = 'application/octet-stream'
 const TEXT_MIME_TYPE = 'text/plain'
+const UTF8_SAMPLE_BYTES = 8192
+
+const TEXT_FILENAMES = new Set([
+  'dockerfile',
+  'makefile',
+  'procfile',
+  'license',
+  'readme',
+  'changelog',
+  'brewfile',
+  'gemfile',
+  'rakefile',
+  'vagrantfile',
+  'jenkinsfile',
+  'justfile',
+  'caddyfile',
+  'codeowners',
+  'authors',
+  'notice',
+  '.gitignore',
+  '.dockerignore',
+  '.editorconfig',
+  '.env',
+  '.npmrc',
+  '.nvmrc',
+  '.prettierrc',
+  '.eslintrc',
+  '.babelrc',
+])
 
 const MIME_TYPES_BY_EXTENSION = new Map<string, string>([
   ['.txt', 'text/plain'],
@@ -152,10 +181,37 @@ export function getRemoteFileRawUrl(serverId: string, basePath: string, filePath
 
 export function guessMimeType(fileName: string): string {
   const normalizedName = baseNameOf(fileName).toLowerCase()
+  if (TEXT_FILENAMES.has(normalizedName)) return TEXT_MIME_TYPE
   const dotIndex = normalizedName.lastIndexOf('.')
   const hasExtension = dotIndex > 0 && dotIndex < normalizedName.length - 1
-  if (!hasExtension) return TEXT_MIME_TYPE
+  if (!hasExtension) return BINARY_MIME_TYPE
   return MIME_TYPES_BY_EXTENSION.get(normalizedName.slice(dotIndex)) ?? BINARY_MIME_TYPE
+}
+
+function isLikelyUtf8Text(bytes: Uint8Array): boolean {
+  let sampleEnd = Math.min(bytes.byteLength, UTF8_SAMPLE_BYTES)
+  if (bytes.byteLength > UTF8_SAMPLE_BYTES) {
+    let cursor = sampleEnd
+    for (let step = 0; step < 4 && cursor > 0; step += 1) {
+      const byte = bytes[cursor - 1]
+      if (byte === undefined || byte < 0x80) break
+      if (byte >= 0xc0) {
+        cursor -= 1
+        break
+      }
+      cursor -= 1
+    }
+    sampleEnd = cursor
+  }
+  const sample = bytes.subarray(0, sampleEnd)
+  if (sample.byteLength === 0) return true
+  if (sample.includes(0)) return false
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(sample)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function encodeBytesBase64(bytes: Uint8Array): string {
@@ -217,33 +273,103 @@ export async function fetchRemoteFile(
     return fetchRemoteDirectory(serverId, basePath, filePath)
   }
   const targetPath = target.path
-  const location = target.directory ? { directory: target.directory } : undefined
+  const name = baseNameOf(targetPath)
+  const resolvedPath = joinRemotePath(target.directory, targetPath)
+  const url = getRemoteFileRawUrl(serverId, basePath, filePath)
+  if (!url) {
+    throw new FetchError('Missing remote project directory', 400)
+  }
+  const response = await fetch(url, {
+    credentials: 'include',
+  })
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined)
+    try {
+      return await fetchRemoteDirectory(serverId, basePath, filePath)
+    } catch {
+      throw new FetchError('File not found', 404)
+    }
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new FetchError(
+      `Failed to load file: ${response.statusText || response.status}`,
+      response.status,
+    )
+  }
+  const headerLength = Number(response.headers.get('content-length'))
+  if (Number.isFinite(headerLength) && headerLength > REMOTE_MAX_INLINE_FILE_BYTES) {
+    await response.body?.cancel().catch(() => undefined)
+    return {
+      name,
+      path: resolvedPath,
+      isDirectory: false,
+      size: headerLength,
+      mimeType: guessMimeType(name),
+      lastModified: new Date(0),
+    }
+  }
   let bytes: Uint8Array
-  try {
-    bytes = await callOpenCode((api) => api.file.read({ location, path: targetPath }), serverId)
-  } catch (error) {
-    if (error instanceof FetchError && error.statusCode === 404) {
-      try {
-        return await fetchRemoteDirectory(serverId, basePath, filePath)
-      } catch {
-        throw error
+  if (response.body) {
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let totalBytes = 0
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        totalBytes += value.byteLength
+        if (totalBytes > REMOTE_MAX_INLINE_FILE_BYTES) {
+          await reader.cancel().catch(() => undefined)
+          return {
+            name,
+            path: resolvedPath,
+            isDirectory: false,
+            size: totalBytes,
+            mimeType: guessMimeType(name),
+            lastModified: new Date(0),
+          }
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    bytes = new Uint8Array(totalBytes)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+  } else {
+    const buffer = new Uint8Array(await response.arrayBuffer())
+    if (buffer.byteLength > REMOTE_MAX_INLINE_FILE_BYTES) {
+      return {
+        name,
+        path: resolvedPath,
+        isDirectory: false,
+        size: buffer.byteLength,
+        mimeType: guessMimeType(name),
+        lastModified: new Date(0),
       }
     }
-    throw error
+    bytes = buffer
   }
-  const name = baseNameOf(targetPath)
-  const file: FileInfo = {
+  let mimeType = guessMimeType(name)
+  const dotIndex = name.lastIndexOf('.')
+  const hasDotExtension = dotIndex > 0 && dotIndex < name.length - 1
+  if (mimeType === BINARY_MIME_TYPE && !hasDotExtension && isLikelyUtf8Text(bytes)) {
+    mimeType = TEXT_MIME_TYPE
+  }
+  return {
     name,
-    path: joinRemotePath(target.directory, targetPath),
+    path: resolvedPath,
     isDirectory: false,
     size: bytes.byteLength,
-    mimeType: guessMimeType(name),
+    mimeType,
     lastModified: new Date(0),
+    content: encodeBytesBase64(bytes),
   }
-  if (bytes.byteLength <= REMOTE_MAX_INLINE_FILE_BYTES) {
-    file.content = encodeBytesBase64(bytes)
-  }
-  return file
 }
 
 export async function downloadRemoteFile(

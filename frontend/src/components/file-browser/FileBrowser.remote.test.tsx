@@ -140,6 +140,18 @@ describe('FileBrowser remote mode', () => {
     expect(fetchFake.findRequests('GET', '/api/files')).toHaveLength(0)
   })
 
+  it('hides the navigate-up item when a remote browser lands on the filesystem root', async () => {
+    renderWithProviders(
+      <FileBrowser basePath={BASE_PATH} initialSelectedFile="/" serverId={SERVER_ID} embedded />,
+      renderOptions(remoteRoutes({
+        '': [{ path: 'README.md', type: 'file' }],
+      })),
+    )
+
+    expect(await screen.findByText('README.md')).toBeInTheDocument()
+    expect(screen.queryByText('..')).not.toBeInTheDocument()
+  })
+
   it('opens a remote file read-only in compact preview mode', async () => {
     const { fetchFake } = renderWithProviders(
       <FileBrowser basePath={BASE_PATH} serverId={SERVER_ID} embedded compact />,

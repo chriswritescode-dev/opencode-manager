@@ -218,7 +218,8 @@ useEffect(() => {
 
   const canNavigateUp = useCallback(() => {
     if (isRemote && !allowNavigateAboveBase) {
-      return normalizePath(currentPath) !== normalizePath(basePath)
+      const normalizedCurrent = normalizePath(currentPath)
+      return normalizedCurrent !== '/' && normalizedCurrent !== '' && normalizedCurrent !== normalizePath(basePath)
     }
 
     if (allowNavigateAboveBase && normalizePath(currentPath) === '') {

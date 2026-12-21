@@ -141,7 +141,18 @@ describe('FilePreview header buttons', () => {
     const htmlUrl = 'https://remote.example/raw/docker/report.html'
     render(<FilePreview file={textFile('report.html', 'text/html')} rawFileUrl={htmlUrl} readOnly />)
     expect(screen.getByTitle('report.html')).toHaveAttribute('src', htmlUrl)
-    expect(screen.getByTitle('Open HTML in new tab')).toHaveAttribute('href', htmlUrl)
+    expect(screen.queryByTitle('Open HTML in new tab')).not.toBeInTheDocument()
+  })
+
+  it('renders large read-only text files as a single pre block', () => {
+    const content = Array.from({ length: 2_001 }, (_, index) => `line ${index + 1}`).join('\n')
+    const file = { ...textFile('large.txt', 'text/plain'), size: content.length, content: btoa(content) }
+    render(<FilePreview file={file} readOnly />)
+
+    const preview = screen.getByTestId('large-text-preview')
+    expect(preview.tagName).toBe('PRE')
+    expect(preview.textContent?.split('\n')).toHaveLength(2_001)
+    expect(preview.querySelectorAll('div')).toHaveLength(0)
   })
 
   it('calls a custom download handler instead of the local file API', () => {

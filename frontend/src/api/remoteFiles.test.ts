@@ -25,6 +25,7 @@ function installRoutes(routes: FetchRoute[]): FetchFake {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -111,6 +112,8 @@ describe('guessMimeType', () => {
     ['archive.bin', 'application/octet-stream'],
     ['database.sqlite', 'application/octet-stream'],
     ['bundle.tar', 'application/octet-stream'],
+    ['bin/my-binary', 'application/octet-stream'],
+    ['scripts/deploy', 'application/octet-stream'],
   ])('maps %s to %s', (fileName, expected) => {
     expect(guessMimeType(fileName)).toBe(expected)
   })
@@ -276,6 +279,90 @@ describe('fetchRemoteFile', () => {
     expect(result.content).toBeUndefined()
   })
 
+  it('cancels the body without reading it when Content-Length exceeds the inline limit', async () => {
+    const cancel = vi.fn()
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array([65]))
+      },
+      cancel,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(stream, {
+            headers: { 'Content-Length': String(REMOTE_MAX_INLINE_FILE_BYTES + 1) },
+          }),
+      ),
+    )
+
+    const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'data/large.bin')
+
+    expect(result.size).toBe(REMOTE_MAX_INLINE_FILE_BYTES + 1)
+    expect(result.mimeType).toBe('application/octet-stream')
+    expect(result.content).toBeUndefined()
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels the reader once streamed bytes exceed the inline limit', async () => {
+    let pulled = 0
+    let cancelled = false
+    const firstChunk = new Uint8Array(REMOTE_MAX_INLINE_FILE_BYTES)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1
+        controller.enqueue(pulled === 1 ? firstChunk : new Uint8Array([1]))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(stream)),
+    )
+
+    const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'data/large.txt')
+
+    expect(result.size).toBe(REMOTE_MAX_INLINE_FILE_BYTES + 1)
+    expect(result.content).toBeUndefined()
+    expect(cancelled).toBe(true)
+  })
+
+  it('keeps NUL-containing extensionless binaries as application/octet-stream', async () => {
+    installRoutes([
+      {
+        method: 'GET',
+        path: READ_PATH,
+        respond: () => ({
+          text: '\u007fELF\u0000\u0001',
+        }),
+      },
+    ])
+
+    const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'bin/app')
+
+    expect(result.mimeType).toBe('application/octet-stream')
+    expect(result.size).toBe(6)
+    expect(result.content).toBeDefined()
+  })
+
+  it('previews extensionless UTF-8 scripts as text/plain', async () => {
+    installRoutes([
+      {
+        method: 'GET',
+        path: READ_PATH,
+        respond: () => ({ text: '#!/bin/sh\necho hi\n' }),
+      },
+    ])
+
+    const result = await fetchRemoteFile(SERVER_ID, BASE_PATH, 'scripts/deploy')
+
+    expect(result.mimeType).toBe('text/plain')
+    expect(result.content).toBe(btoa('#!/bin/sh\necho hi\n'))
+  })
+
   it('falls back to directory listing when read returns 404', async () => {
     const fetchFake = installRoutes([
       {
@@ -318,7 +405,7 @@ describe('fetchRemoteFile', () => {
     expect(listRequest?.searchParams.get('path')).toBe('src')
   })
 
-  it('rethrows the original read error when directory fallback also fails', async () => {
+  it('throws a 404 FetchError when directory fallback also fails', async () => {
     installRoutes([
       {
         method: 'GET',
@@ -339,8 +426,23 @@ describe('fetchRemoteFile', () => {
     ])
 
     await expect(fetchRemoteFile(SERVER_ID, BASE_PATH, 'src')).rejects.toMatchObject({
-      message: 'read missing',
+      message: 'File not found',
       statusCode: 404,
+    })
+  })
+
+  it('throws a FetchError with the response status for non-404 failures', async () => {
+    installRoutes([
+      {
+        method: 'GET',
+        path: READ_PATH,
+        respond: () => ({ status: 500, text: 'boom' }),
+      },
+    ])
+
+    await expect(fetchRemoteFile(SERVER_ID, BASE_PATH, 'src/main.ts')).rejects.toMatchObject({
+      message: 'Failed to load file: 500',
+      statusCode: 500,
     })
   })
 

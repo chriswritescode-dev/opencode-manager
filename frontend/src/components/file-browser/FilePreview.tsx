@@ -11,6 +11,7 @@ import { MarkdownRenderer } from './MarkdownRenderer'
 
 const VIRTUALIZATION_THRESHOLD_BYTES = 50_000
 const MARKDOWN_PREVIEW_SIZE_LIMIT = 1_000_000
+const MAX_INLINE_LINE_NODES = 2_000
 const SUCCESS_TINT_BUTTON_CLASS = 'h-7 w-7 p-0 border border-success bg-success/10 text-success hover:bg-success/20 hover:text-success dark:hover:bg-success/20'
 const DESTRUCTIVE_TINT_BUTTON_CLASS = 'h-7 w-7 p-0 border border-destructive bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive dark:hover:bg-destructive/20'
 
@@ -331,6 +332,18 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
         }
         
         const lines = displayContent.split('\n')
+        if (lines.length > MAX_INLINE_LINE_NODES) {
+          return (
+            <pre
+              data-testid="large-text-preview"
+              className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${
+                lineWrap ? 'whitespace-pre-wrap break-words overflow-x-hidden' : 'whitespace-pre overflow-x-auto'
+              }`}
+            >
+              {displayContent}
+            </pre>
+          )
+        }
         return (
           <div className={`pb-[200px] text-sm bg-muted text-foreground rounded font-mono ${
             lineWrap ? 'overflow-x-hidden' : 'overflow-x-auto'
@@ -424,7 +437,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
                 </Button>
               )}
 
-              {isHtmlFile && viewMode !== 'edit' && effectiveRawFileUrl && (
+              {!readOnly && isHtmlFile && viewMode !== 'edit' && effectiveRawFileUrl && (
                 <Button variant="outline" size="sm" asChild className="h-7 w-7 p-0">
                   <a href={effectiveRawFileUrl} target="_blank" rel="noopener noreferrer" title="Open HTML in new tab" onClick={(e) => e.stopPropagation()}>
                     <ExternalLink className="w-3 h-3" />
