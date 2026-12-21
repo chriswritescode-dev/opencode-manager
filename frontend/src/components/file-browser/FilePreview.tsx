@@ -48,6 +48,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
   const [localMdContent, setLocalMdContent] = useState<string | null>(null)
   const virtualizedRef = useRef<VirtualizedTextViewHandle>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const highlightedLineRef = useRef<HTMLPreElement>(null)
   const isMobilePreview = isMobileModal || Boolean(onCloseModal)
   const [isFullscreen, setIsFullscreen] = useState(isMobilePreview)
   const isDesktopFullscreen = isFullscreen && !isMobilePreview
@@ -91,7 +92,11 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
       const scrollPosition = (initialLineNumber - 1) * lineHeight
       setHighlightedLine(initialLineNumber)
       setTimeout(() => {
-        contentRef.current?.scrollTo({ top: scrollPosition, behavior: 'smooth' })
+        if (highlightedLineRef.current) {
+          highlightedLineRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        } else {
+          contentRef.current?.scrollTo({ top: scrollPosition, behavior: 'smooth' })
+        }
       }, 100)
       setTimeout(() => {
         setHighlightedLine(undefined)
@@ -341,25 +346,30 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
               ? highlightedLine - 1
               : -1
           if (targetIndex >= 0) {
-            const before = lines.slice(0, targetIndex).join('\n')
-            const after = lines.slice(targetIndex + 1).join('\n')
+            const hasBefore = targetIndex > 0
+            const hasAfter = targetIndex < lines.length - 1
+            const before = hasBefore ? lines.slice(0, targetIndex).join('\n') || ' ' : ''
+            const after = hasAfter ? lines.slice(targetIndex + 1).join('\n') || ' ' : ''
             return (
               <div
                 data-testid="large-text-preview"
-                className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${wrapClass}`}
+                className={`pb-[200px] p-3 text-sm leading-[20px] bg-muted text-foreground rounded font-mono ${wrapClass}`}
               >
-                {before && <pre className={wrapClass}>{before}</pre>}
-                <pre className={`bg-warning/30 transition-colors duration-300 ${wrapClass}`}>
+                {hasBefore && <pre className={wrapClass}>{before}</pre>}
+                <pre
+                  ref={highlightedLineRef}
+                  className={`bg-warning/30 transition-colors duration-300 ${wrapClass}`}
+                >
                   {lines[targetIndex] || ' '}
                 </pre>
-                {after && <pre className={wrapClass}>{after}</pre>}
+                {hasAfter && <pre className={wrapClass}>{after}</pre>}
               </div>
             )
           }
           return (
             <pre
               data-testid="large-text-preview"
-              className={`pb-[200px] p-3 text-sm bg-muted text-foreground rounded font-mono ${wrapClass}`}
+              className={`pb-[200px] p-3 text-sm leading-[20px] bg-muted text-foreground rounded font-mono ${wrapClass}`}
             >
               {displayContent}
             </pre>
