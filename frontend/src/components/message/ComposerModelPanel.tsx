@@ -39,7 +39,7 @@ export const ComposerModelPanel = memo(function ComposerModelPanel({
         />
       </div>
       {availableVariants.length > 0 ? (
-        <div className="shrink-0 border-t border-border py-2">
+        <div className="shrink-0 border-t border-border py-1.5">
           <VariantChips
             availableVariants={availableVariants}
             currentVariant={currentVariant}

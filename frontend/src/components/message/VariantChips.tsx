@@ -4,8 +4,8 @@ import { SessionMenuItem } from './AgentPickerList'
 
 const chipClassName = (mobile: boolean) =>
   cn(
-    'inline-flex shrink-0 items-center justify-center rounded-md border text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-    mobile ? 'min-h-9 px-3' : 'h-7 px-2',
+    'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full border text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+    mobile ? 'h-8 px-3' : 'h-7 px-2.5',
   )
 
 const chipTone = (selected: boolean) =>
@@ -27,7 +27,11 @@ export const VariantChips = memo(function VariantChips({
   mobile = false,
 }: VariantChipsProps) {
   return (
-    <div className="flex flex-wrap gap-1 px-2">
+    <div
+      role="group"
+      aria-label="Model variant"
+      className="flex flex-nowrap items-center gap-1.5 overflow-x-auto px-2.5 touch-pan-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       <SessionMenuItem
         role="menuitemradio"
         checked={currentVariant === undefined}
