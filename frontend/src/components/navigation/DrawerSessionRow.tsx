@@ -140,8 +140,15 @@ export function DrawerSessionRow({ entry, projectNames, isCurrent, peekOffset, s
           <span className="block overflow-hidden whitespace-nowrap text-sm leading-tight text-foreground [mask-image:linear-gradient(to_right,black_calc(100%_-_20px),transparent)]">
             {title}
           </span>
-          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
-            {serverLabel ? `${serverLabel} · ${entry.projectName}` : entry.projectName}
+          <span className="mt-0.5 block truncate text-xs leading-tight">
+            {serverLabel ? (
+              <>
+                <span className="text-highlight">{entry.projectName}</span>
+                <span className="text-muted-foreground"> · {serverLabel}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{entry.projectName}</span>
+            )}
           </span>
         </span>
         {indicator === 'needs-input' && (

@@ -537,10 +537,12 @@ describe('DesktopSessionTree', () => {
       expect.stringContaining('Session b1'),
       expect.stringContaining('Session c1'),
     ])
-    expect(rows[0]).toHaveAttribute('title', 'Remote · Remote Alpha')
-    expect(rows[1]).toHaveAttribute('title', `${LOCAL_SERVER_LABEL} · Alpha`)
-    expect(within(rows[0]).getByText('Remote')).toBeInTheDocument()
-    expect(within(rows[1]).getByText(LOCAL_SERVER_LABEL)).toBeInTheDocument()
+    expect(rows[0]).toHaveAttribute('title', 'Remote Alpha · Remote')
+    expect(rows[1]).toHaveAttribute('title', `Alpha · ${LOCAL_SERVER_LABEL}`)
+    expect(within(rows[0]).getByText('Remote Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[0]).getByText('· Remote')).toHaveClass('text-muted-foreground')
+    expect(within(rows[1]).getByText('Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[1]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
 
     const header = within(section).getByRole('button', { name: /Recent across servers/ })
     expect(header).toHaveAttribute('aria-expanded', 'true')

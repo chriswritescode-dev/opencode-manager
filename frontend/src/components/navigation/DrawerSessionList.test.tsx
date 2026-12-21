@@ -590,8 +590,10 @@ describe('DrawerSessionList', () => {
       expect.stringContaining('Older beta session'),
       expect.stringContaining('Pinned session'),
     ])
-    expect(within(section).getByText('Remote · Remote Alpha')).toBeInTheDocument()
-    expect(within(section).getByText(`${LOCAL_SERVER_LABEL} · Alpha`)).toBeInTheDocument()
+    expect(within(rows[0]).getByText('Remote Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[0]).getByText('· Remote')).toHaveClass('text-muted-foreground')
+    expect(within(rows[1]).getByText('Alpha')).toHaveClass('text-highlight')
+    expect(within(rows[1]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
 
     const header = within(section).getByRole('button', { name: /Recent across servers/ })
     expect(header).toHaveAttribute('aria-expanded', 'true')

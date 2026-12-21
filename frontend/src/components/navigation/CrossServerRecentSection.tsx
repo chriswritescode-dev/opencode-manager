@@ -37,7 +37,7 @@ function toSidebarItem(entry: CrossServerRecentEntry): SidebarSessionItem {
     session: entry.session,
     repoId: entry.repo?.id ?? 0,
     serverId: entry.serverId === LOCAL_OPENCODE_SERVER_ID ? undefined : entry.serverId,
-    repoLabel: `${entry.serverName} · ${entry.projectName}`,
+    repoLabel: `${entry.projectName} · ${entry.serverName}`,
     branchLabel: null,
     isWorktree: false,
     isPinned: entry.isPinned,
@@ -118,7 +118,9 @@ export function CrossServerRecentSection(props: CrossServerRecentSectionProps) {
             item={toSidebarItem(entry)}
             isCurrent={isCurrent(entry)}
             onSelect={props.onSelectSession}
-            repoLabel={entry.serverName}
+            repoLabel={entry.projectName}
+            serverLabel={entry.serverName}
+            stackRepoLabel
           />
         ))}
     </section>
