@@ -399,10 +399,11 @@ describe('TTS routes', () => {
       configureTts({ endpoint: 'https://first.example.com', apiKey: 'first-key' }, 'first')
       configureTts({ endpoint: 'https://second.example.com', apiKey: 'second-key' }, 'second')
 
-      const resolvers: Array<(value: Response) => void> = []
+      const resolvers = new Map<string, (value: Response) => void>()
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(
-        () => new Promise((resolve) => {
-          resolvers.push(resolve)
+        (_input, init) => new Promise((resolve) => {
+          const authorization = new Headers(init?.headers).get('authorization') ?? ''
+          resolvers.set(authorization, resolve)
         }),
       )
 
@@ -417,8 +418,8 @@ describe('TTS routes', () => {
 
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
-      resolvers[0]!(audioResponse('first-audio'))
-      resolvers[1]!(audioResponse('second-audio'))
+      resolvers.get('Bearer first-key')!(audioResponse('first-audio'))
+      resolvers.get('Bearer second-key')!(audioResponse('second-audio'))
 
       const [firstRes, secondRes] = await Promise.all([first, second])
 
