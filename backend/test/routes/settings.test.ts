@@ -172,6 +172,7 @@ describe('Settings routes', () => {
   }
 
   beforeEach(async () => {
+    forceProcessAttestation(true)
     workspace = createTempWorkspace('settings-routes-test-')
     home = await mkdtemp(join(tmpdir(), 'settings-home-'))
     restoreHome = applyTestEnv({ HOME: home, OPENCODE_SERVER_PASSWORD: undefined, OPENCODE_BIN: undefined })

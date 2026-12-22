@@ -453,6 +453,7 @@ describe('SandboxRuntimeService', () => {
   }
 
   beforeEach(() => {
+    forceProcessAttestation(true)
     Object.assign(sandboxCapabilityProbes, defaultProbes)
     resetSandboxCapabilityCache()
     resetSandboxRuntimeState()
@@ -470,6 +471,7 @@ describe('SandboxRuntimeService', () => {
   })
 
   afterEach(() => {
+    forceProcessAttestation(null)
     resetSandboxRuntimeState()
     db.close()
     rmSync(repoADir, { recursive: true, force: true })

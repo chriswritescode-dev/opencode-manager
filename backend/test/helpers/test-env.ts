@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -29,7 +29,7 @@ export function applyTestEnv(overrides: Record<string, string | undefined>): () 
 }
 
 export function createTempWorkspace(prefix = 'ocm-workspace-'): TempWorkspace {
-  const workspacePath = mkdtempSync(path.join(tmpdir(), prefix))
+  const workspacePath = mkdtempSync(path.join(realpathSync(tmpdir()), prefix))
   const restoreEnv = applyTestEnv({ WORKSPACE_PATH: workspacePath })
   return {
     path: workspacePath,
