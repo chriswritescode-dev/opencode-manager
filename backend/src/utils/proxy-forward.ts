@@ -38,11 +38,16 @@ export async function forwardProxyRequest({
         timeoutController.abort()
       }, timeoutMs)
 
+  const upstreamController = new AbortController()
+  const abortUpstream = (): void => {
+    upstreamController.abort(signal?.reason)
+  }
+  if (signal?.aborted) abortUpstream()
+  else signal?.addEventListener('abort', abortUpstream, { once: true })
+
   const requestSignal = timeoutController === null
-    ? signal
-    : signal
-      ? AbortSignal.any([signal, timeoutController.signal])
-      : timeoutController.signal
+    ? upstreamController.signal
+    : AbortSignal.any([upstreamController.signal, timeoutController.signal])
 
   let upstream: Response
   try {
@@ -55,6 +60,7 @@ export async function forwardProxyRequest({
       signal: requestSignal,
     })
   } catch (error) {
+    signal?.removeEventListener('abort', abortUpstream)
     if (headersTimedOut && timeoutMs !== undefined) {
       throw new ProxyHeadersTimeoutError(timeoutMs)
     }
@@ -63,9 +69,64 @@ export async function forwardProxyRequest({
     if (timeoutTimer !== null) clearTimeout(timeoutTimer)
   }
 
-  return new Response(NULL_BODY_STATUSES.has(upstream.status) ? null : upstream.body, {
+  signal?.removeEventListener('abort', abortUpstream)
+  const relayed = NULL_BODY_STATUSES.has(upstream.status) || upstream.body === null
+    ? null
+    : relayUpstreamBody(upstream.body, upstreamController, signal)
+
+  return new Response(relayed, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: buildResponseHeaders(upstream.headers),
+  })
+}
+
+function relayUpstreamBody(
+  body: ReadableStream<Uint8Array>,
+  upstreamController: AbortController,
+  clientSignal: AbortSignal | undefined,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  let settled = false
+
+  const detach = (): void => {
+    clientSignal?.removeEventListener('abort', release)
+  }
+
+  const finish = (): void => {
+    settled = true
+    detach()
+  }
+
+  function release(): void {
+    if (settled) return
+    finish()
+    void reader.cancel()
+      .catch(() => {})
+      .finally(() => upstreamController.abort())
+  }
+
+  if (clientSignal?.aborted) {
+    release()
+  } else {
+    clientSignal?.addEventListener('abort', release, { once: true })
+  }
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read()
+        if (next.done) {
+          finish()
+          controller.close()
+          return
+        }
+        controller.enqueue(next.value)
+      } catch (error) {
+        release()
+        controller.error(error)
+      }
+    },
+    cancel: release,
   })
 }
