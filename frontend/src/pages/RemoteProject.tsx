@@ -27,6 +27,7 @@ import { RemoteSourceControlPanel } from '@/components/source-control/RemoteSour
 import { TerminalPanel } from '@/components/terminal/TerminalPanel'
 import { ToolSidePanel } from '@/components/navigation/ToolSidePanel'
 import { DrawerTriggerButton } from '@/components/navigation/DrawerTriggerButton'
+import { FileBrowserSheet } from '@/components/file-browser/FileBrowserSheet'
 
 function RemoteProjectContent({ serverId, directory }: { serverId: string; directory?: string }) {
   const navigate = useNavigate()
@@ -37,6 +38,7 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
     refetch: refetchServers,
   } = useOpenCodeServers()
   const { openTab } = useSettingsDialog()
+  const [fileBrowserOpen, setFileBrowserOpen] = useDialogParam('files')
   const [mcpDialogOpen, setMcpDialogOpen] = useDialogParam('mcp')
   const [skillsDialogOpen, setSkillsDialogOpen] = useDialogParam('skills')
   const [sourceControlOpen, setSourceControlOpen] = useDialogParam('sourceControl')
@@ -187,6 +189,13 @@ function RemoteProjectContent({ serverId, directory }: { serverId: string; direc
 
       {directory ? (
         <>
+          <FileBrowserSheet
+            isOpen={!docked && fileBrowserOpen}
+            onClose={() => setFileBrowserOpen(false)}
+            basePath={directory}
+            repoName={title}
+            serverId={serverId}
+          />
           <RepoMcpDialog
             open={!docked && mcpDialogOpen}
             onOpenChange={setMcpDialogOpen}

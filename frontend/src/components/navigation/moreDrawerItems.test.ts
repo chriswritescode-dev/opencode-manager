@@ -32,6 +32,7 @@ describe('buildToolItems', () => {
   it('returns the linked-server session tools for the tool rail', () => {
     expect(buildToolItems('/servers/srv_kitchen/sessions/abc').map((item) => item.key)).toEqual([
       'sessions',
+      'files',
       'mcp',
       'skills',
       'source-control',
@@ -44,6 +45,7 @@ describe('buildToolItems', () => {
   it('returns the linked-server project tools for the tool rail', () => {
     expect(buildToolItems('/servers/srv_kitchen/projects').map((item) => item.key)).toEqual([
       'sessions',
+      'files',
       'mcp',
       'skills',
       'source-control',

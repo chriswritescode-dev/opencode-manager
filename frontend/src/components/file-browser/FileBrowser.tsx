@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { z } from 'zod'
 import { FileTree } from './FileTree'
 import { FileOperations } from './FileOperations'
@@ -13,6 +13,9 @@ import { FolderOpen, Upload, RefreshCw, X } from 'lucide-react'
 import type { FileInfo } from '@/types/files'
 import { useMobile } from '@/hooks/useMobile'
 import { getFileApiUrl, useFile } from '@/api/files'
+import { downloadRemoteFile, fetchRemoteDirectory, fetchRemoteFile, getRemoteFileRawUrl, useRemoteFile } from '@/api/remoteFiles'
+import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
+import { showToast } from '@/lib/toast'
 
 const fileSavedDetailSchema = z.object({ path: z.string(), content: z.string().optional() })
 
@@ -31,6 +34,7 @@ interface FileBrowserProps {
   onPreviewStateChange?: (isOpen: boolean) => void
   allowNavigateAboveBase?: boolean
   compact?: boolean
+  serverId?: string
 }
 
 interface UploadItem {
@@ -133,7 +137,7 @@ function getUploadItemsFromFileList(fileList: FileList): UploadItem[] {
   return items
 }
 
-export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(function FileBrowser({ basePath = '', onFileSelect, embedded = false, initialSelectedFile, onDirectoryLoad, onPreviewStateChange, allowNavigateAboveBase = false, compact = false }, ref) {
+export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(function FileBrowser({ basePath = '', onFileSelect, embedded = false, initialSelectedFile, onDirectoryLoad, onPreviewStateChange, allowNavigateAboveBase = false, compact = false, serverId }, ref) {
   const [currentPath, setCurrentPath] = useState(basePath)
   const [files, setFiles] = useState<FileInfo | null>(null)
   const [selectedFile, setSelectedFile] = useState<FileInfo | null>(null)
@@ -147,10 +151,16 @@ export const FileBrowser = forwardRef<FileBrowserHandle, FileBrowserProps>(funct
   const dropZoneRef = useRef<HTMLDivElement>(null)
   const uploadCancelledRef = useRef(false)
   const loadRequestRef = useRef(0)
+  const openRequestRef = useRef(0)
   const isMobile = useMobile()
   const stacked = isMobile || compact
+  const remoteServerId = serverId && !isLocalOpenCodeServer(serverId) ? serverId : undefined
+  const isRemote = remoteServerId !== undefined
 
-  const { data: initialFileData, error: initialFileError } = useFile(initialSelectedFile)
+  const { data: localInitialFileData, error: localInitialFileError } = useFile(isRemote ? undefined : initialSelectedFile)
+  const { data: remoteInitialFileData, error: remoteInitialFileError } = useRemoteFile(remoteServerId, basePath, initialSelectedFile)
+  const initialFileData = isRemote ? remoteInitialFileData : localInitialFileData
+  const initialFileError = isRemote ? remoteInitialFileError : localInitialFileError
 
 useEffect(() => {
   if (initialFileError) {
@@ -164,12 +174,16 @@ useEffect(() => {
     setError(null)
     
     try {
-      const response = await fetch(getFileApiUrl(path))
-      if (!response.ok) {
-        throw new Error(`Failed to load files: ${response.statusText}`)
+      let data: FileInfo
+      if (remoteServerId) {
+        data = await fetchRemoteDirectory(remoteServerId, basePath, path)
+      } else {
+        const response = await fetch(getFileApiUrl(path))
+        if (!response.ok) {
+          throw new Error(`Failed to load files: ${response.statusText}`)
+        }
+        data = await response.json()
       }
-      
-      const data = await response.json()
       if (request !== loadRequestRef.current) return
       setFiles(data)
       setCurrentPath(path)
@@ -180,7 +194,7 @@ useEffect(() => {
     } finally {
       if (request === loadRequestRef.current) setLoading(false)
     }
-  }, [onDirectoryLoad])
+  }, [onDirectoryLoad, remoteServerId, basePath])
 
   const normalizePath = useCallback((path: string) => {
     const normalized = path
@@ -203,6 +217,11 @@ useEffect(() => {
   const getPathParts = useCallback((path: string) => normalizePath(path).split('/').filter(Boolean), [normalizePath])
 
   const canNavigateUp = useCallback(() => {
+    if (isRemote && !allowNavigateAboveBase) {
+      const normalizedCurrent = normalizePath(currentPath)
+      return normalizedCurrent !== '/' && normalizedCurrent !== '' && normalizedCurrent !== normalizePath(basePath)
+    }
+
     if (allowNavigateAboveBase && normalizePath(currentPath) === '') {
       return true
     }
@@ -217,7 +236,7 @@ useEffect(() => {
     }
 
     return pathParts.length > 0 && normalizePath(currentPath) !== normalizePath(basePath)
-  }, [allowNavigateAboveBase, basePath, currentPath, getPathParts, normalizePath])
+  }, [allowNavigateAboveBase, basePath, currentPath, getPathParts, isRemote, normalizePath])
 
   const goToParentDirectory = useCallback(() => {
     if (allowNavigateAboveBase && normalizePath(currentPath) === '') {
@@ -225,10 +244,12 @@ useEffect(() => {
       return
     }
 
+    const normalizedCurrent = normalizePath(currentPath)
+    const leadingSlash = normalizedCurrent.startsWith('/') ? '/' : ''
     const pathParts = getPathParts(currentPath)
     if (pathParts.length > 0) {
       pathParts.pop()
-      const parentPath = pathParts.join('/')
+      const parentPath = pathParts.length > 0 ? `${leadingSlash}${pathParts.join('/')}` : leadingSlash
       loadFiles(allowNavigateAboveBase ? parentPath : parentPath || basePath)
     }
   }, [allowNavigateAboveBase, currentPath, basePath, loadFiles, getPathParts, normalizePath])
@@ -240,14 +261,20 @@ useEffect(() => {
   }), [currentPath, goToParentDirectory, canNavigateUp])
 
   const openFilePath = useCallback(async (path: string) => {
+    const request = ++openRequestRef.current
     setLoading(true)
     try {
-      const response = await fetch(getFileApiUrl(path))
-      if (!response.ok) {
-        throw new Error(`Failed to load file: ${response.statusText}`)
+      let fullFileData: FileInfo
+      if (remoteServerId) {
+        fullFileData = await fetchRemoteFile(remoteServerId, basePath, path)
+      } else {
+        const response = await fetch(getFileApiUrl(path))
+        if (!response.ok) {
+          throw new Error(`Failed to load file: ${response.statusText}`)
+        }
+        fullFileData = await response.json()
       }
-      
-      const fullFileData: FileInfo = await response.json()
+      if (request !== openRequestRef.current) return
       if (fullFileData.isDirectory) {
         setSelectedFile(null)
         setIsPreviewModalOpen(false)
@@ -264,12 +291,13 @@ useEffect(() => {
         onPreviewStateChange?.(true)
       }
     } catch (err) {
+      if (request !== openRequestRef.current) return
       setError(err instanceof Error ? err.message : 'Failed to load file')
       setSelectedFile(null)
     } finally {
-      setLoading(false)
+      if (request === openRequestRef.current) setLoading(false)
     }
-  }, [onFileSelect, stacked, onPreviewStateChange, loadFiles])
+  }, [onFileSelect, stacked, onPreviewStateChange, loadFiles, remoteServerId, basePath])
 
   const handleFileSelect = useCallback(async (file: FileInfo) => {
     if (file.isDirectory) {
@@ -421,13 +449,29 @@ useEffect(() => {
     }
   }, [currentPath, loadFiles])
 
+  const handleRemoteDownload = useCallback((file: FileInfo) => {
+    if (!remoteServerId) return
+    void downloadRemoteFile(remoteServerId, basePath, file.path, file.name).catch(() => {
+      showToast.error(`Failed to download ${file.name}`)
+    })
+  }, [remoteServerId, basePath])
+
+  const resolveRemoteImageUrl = useMemo(
+    () => remoteServerId
+      ? (path: string) => getRemoteFileRawUrl(remoteServerId, basePath, path) || null
+      : undefined,
+    [remoteServerId, basePath],
+  )
+
   const handleDragEnter = (e: React.DragEvent) => {
+    if (isRemote) return
     e.preventDefault()
     e.stopPropagation()
     setIsDragging(true)
   }
 
   const handleDragLeave = (e: React.DragEvent) => {
+    if (isRemote) return
     e.preventDefault()
     e.stopPropagation()
     if (e.currentTarget === dropZoneRef.current) {
@@ -436,11 +480,13 @@ useEffect(() => {
   }
 
   const handleDragOver = (e: React.DragEvent) => {
+    if (isRemote) return
     e.preventDefault()
     e.stopPropagation()
   }
 
   const handleDrop = async (e: React.DragEvent) => {
+    if (isRemote) return
     e.preventDefault()
     e.stopPropagation()
     setIsDragging(false)
@@ -473,6 +519,7 @@ useEffect(() => {
   }, [initialFileData, stacked, onPreviewStateChange])
 
   useEffect(() => {
+    if (isRemote) return
     const handleFileSaved = (event: Event) => {
       if (!(event instanceof CustomEvent)) return
       const parsedDetail = fileSavedDetailSchema.safeParse(event.detail)
@@ -496,7 +543,7 @@ useEffect(() => {
 
     window.addEventListener('fileSaved', handleFileSaved)
     return () => window.removeEventListener('fileSaved', handleFileSaved)
-  }, [selectedFile, handleFileSelect, onFileSelect])
+  }, [selectedFile, handleFileSelect, onFileSelect, isRemote])
 
   useEffect(() => {
     if (!isPreviewModalOpen) return
@@ -518,6 +565,12 @@ useEffect(() => {
   const filteredFiles = files?.children?.filter(file =>
     file.name.toLowerCase().includes(searchQuery.toLowerCase())
   )
+  const selectedRawFileUrl = remoteServerId && selectedFile && !selectedFile.isDirectory
+    ? getRemoteFileRawUrl(remoteServerId, basePath, selectedFile.path)
+    : undefined
+  const selectedFileDownload = isRemote && selectedFile
+    ? () => handleRemoteDownload(selectedFile)
+    : undefined
 
   const isUploadComplete = uploadProgress && uploadProgress.current >= uploadProgress.total
   const canDismissDialog = isUploadComplete || uploadProgress?.cancelled
@@ -592,7 +645,7 @@ useEffect(() => {
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
-        {isDragging && (
+        {!isRemote && isDragging && (
           <div className="absolute inset-0 z-50 bg-primary/10 border-2 border-dashed border-primary rounded-lg flex items-center justify-center">
             <div className="text-center">
               <Upload className="w-12 h-12 mx-auto mb-2 text-primary" />
@@ -601,12 +654,22 @@ useEffect(() => {
           </div>
         )}
         
-        {uploadDialog}
+        {!isRemote && uploadDialog}
         
         <div className="flex-1 flex overflow-hidden min-h-0 h-full">
           {compact && !isMobile && isPreviewModalOpen && selectedFile && !selectedFile.isDirectory ? (
             <div className="flex-1 min-h-0 overflow-hidden">
-              <FilePreview key={selectedFile.path} file={selectedFile} isMobileModal onCloseModal={handleCloseModal} onOpenFile={openFilePath} />
+              <FilePreview
+                key={selectedFile.path}
+                file={selectedFile}
+                isMobileModal
+                onCloseModal={handleCloseModal}
+                onOpenFile={openFilePath}
+                readOnly={isRemote}
+                rawFileUrl={selectedRawFileUrl}
+                resolveImageUrl={resolveRemoteImageUrl}
+                onDownload={selectedFileDownload}
+              />
             </div>
           ) : (
           <div className={`${stacked ? 'w-full' : 'w-[30%]'} border-r border-border px-1 md:px-4 flex flex-col min-h-0 h-full`}>
@@ -620,11 +683,13 @@ useEffect(() => {
               <Button variant="outline" size="sm" aria-label="Refresh files" onClick={handleRefresh}>
                 <RefreshCw className="w-4 h-4" />
               </Button>
-              <FileOperations
-                onUpload={handleUpload}
-                onCreate={handleCreateFile}
-                
-              />
+              {!isRemote && (
+                <FileOperations
+                  onUpload={handleUpload}
+                  onCreate={handleCreateFile}
+                  
+                />
+              )}
             </div>
             
             {error && (
@@ -650,6 +715,8 @@ useEffect(() => {
                   basePath={basePath}
                   onNavigateUp={goToParentDirectory}
                   canNavigateUp={showNavigateUp}
+                  readOnly={isRemote}
+                  onDownload={isRemote ? handleRemoteDownload : undefined}
                 />
               )}
             </div>
@@ -659,7 +726,15 @@ useEffect(() => {
           {!stacked && (
             <div className="flex-1 overflow-y-auto min-h-0 h-full">
               {selectedFile && !selectedFile.isDirectory ? (
-                <FilePreview key={selectedFile.path} file={selectedFile} onOpenFile={openFilePath} />
+                <FilePreview
+                  key={selectedFile.path}
+                  file={selectedFile}
+                  onOpenFile={openFilePath}
+                  readOnly={isRemote}
+                  rawFileUrl={selectedRawFileUrl}
+                  resolveImageUrl={resolveRemoteImageUrl}
+                  onDownload={selectedFileDownload}
+                />
               ) : (
                 <div className="flex items-center justify-center h-full text-muted-foreground">
                   Select a file to preview
@@ -675,6 +750,10 @@ useEffect(() => {
           file={selectedFile}
           showFilePreviewHeader={true}
           onOpenFile={openFilePath}
+          readOnly={isRemote}
+          rawFileUrl={selectedRawFileUrl}
+          resolveImageUrl={resolveRemoteImageUrl}
+          onDownload={selectedFileDownload}
         />
       </div>
     )
@@ -690,7 +769,7 @@ useEffect(() => {
       onDrop={handleDrop}
     >
       <Card className="flex-1 relative">
-        {isDragging && (
+        {!isRemote && isDragging && (
           <div className="absolute inset-0 z-50 bg-primary/10 border-2 border-dashed border-primary rounded-lg flex items-center justify-center">
             <div className="text-center">
               <Upload className="w-12 h-12 mx-auto mb-2 text-primary" />
@@ -726,11 +805,13 @@ useEffect(() => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="flex-1"
               />
-              <FileOperations
-                onUpload={handleUpload}
-                onCreate={handleCreateFile}
-                
-              />
+              {!isRemote && (
+                <FileOperations
+                  onUpload={handleUpload}
+                  onCreate={handleCreateFile}
+                  
+                />
+              )}
             </div>
             
             {loading ? (
@@ -750,6 +831,8 @@ useEffect(() => {
                   basePath={basePath}
                   onNavigateUp={goToParentDirectory}
                   canNavigateUp={showNavigateUp}
+                  readOnly={isRemote}
+                  onDownload={isRemote ? handleRemoteDownload : undefined}
                 />
               </div>
             )}
@@ -758,7 +841,15 @@ useEffect(() => {
           {!stacked && (
             <div className="flex-1 overflow-y-auto min-h-0 ">
               {selectedFile && !selectedFile.isDirectory ? (
-                <FilePreview key={selectedFile.path} file={selectedFile} onOpenFile={openFilePath} />
+                <FilePreview
+                  key={selectedFile.path}
+                  file={selectedFile}
+                  onOpenFile={openFilePath}
+                  readOnly={isRemote}
+                  rawFileUrl={selectedRawFileUrl}
+                  resolveImageUrl={resolveRemoteImageUrl}
+                  onDownload={selectedFileDownload}
+                />
               ) : (
                 <div className="flex items-center justify-center h-64 text-muted-foreground">
                   Select a file to preview
@@ -774,9 +865,13 @@ useEffect(() => {
         onClose={handleCloseModal}
         file={selectedFile}
         onOpenFile={openFilePath}
+        readOnly={isRemote}
+        rawFileUrl={selectedRawFileUrl}
+        resolveImageUrl={resolveRemoteImageUrl}
+        onDownload={selectedFileDownload}
       />
       
-      {uploadDialog}
+      {!isRemote && uploadDialog}
     </div>
   )
 })

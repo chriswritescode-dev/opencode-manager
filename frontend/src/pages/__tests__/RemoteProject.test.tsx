@@ -67,6 +67,11 @@ function buildRoutes(options: RemoteProjectRenderOptions): FetchRoute[] {
       path: '/api/opencode/servers/:serverId/api/session',
       respond: () => ({ json: { data: makeSession({ id: 'ses_new', title: 'New session', location: { directory: '/home/me/app' } }) } }),
     },
+    {
+      method: 'GET',
+      path: '/api/opencode/servers/:serverId/api/fs/list',
+      respond: () => ({ json: { location: { directory: '/home/me/app' }, data: [] } }),
+    },
     { method: 'GET', path: '/api/session-pins', respond: () => ({ json: { pins: [] } }) },
   ]
 }
@@ -299,5 +304,19 @@ describe('RemoteProject', () => {
     await user.click(await screen.findByRole('button', { name: 'Go back' }))
 
     expect(screen.getByTestId('home-route')).toBeInTheDocument()
+  })
+
+  it('opens the file browser sheet from the files dialog on a remote project', async () => {
+    const originalInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 480 })
+    try {
+      renderProject({
+        route: '/servers/srv_kitchen/projects?directory=%2Fhome%2Fme%2Fapp&dialog=files',
+      })
+
+      expect(await screen.findByTestId('file-browser-sheet')).toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
+    }
   })
 })

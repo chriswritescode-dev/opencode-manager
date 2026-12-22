@@ -14,6 +14,7 @@ interface MarkdownRendererProps {
   onContentChange?: (newContent: string) => void
   filePath?: string
   onOpenFile?: (path: string) => void
+  resolveImageUrl?: (path: string) => string | null
 }
 
 interface TaskItem {
@@ -33,7 +34,7 @@ function parseTaskItems(content: string): TaskItem[] {
   return items
 }
 
-export const MarkdownRenderer = memo(function MarkdownRenderer({ content, className = '', onContentChange, filePath, onOpenFile }: MarkdownRendererProps) {
+export const MarkdownRenderer = memo(function MarkdownRenderer({ content, className = '', onContentChange, filePath, onOpenFile, resolveImageUrl }: MarkdownRendererProps) {
   const taskItems = useMemo(() => parseTaskItems(content), [content])
 
   const handleToggle = useCallback((taskItem: TaskItem) => {
@@ -71,6 +72,15 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, classN
     [filePath],
   )
 
+  const resolveImageSrc = useMemo(() => {
+    if (!resolveImageUrl) return undefined
+    return (linkPath: string) => {
+      const resolvedPath = filePath ? resolvePathFromFile(filePath, linkPath) : linkPath
+      if (!resolvedPath) return null
+      return resolveImageUrl(resolvedPath)
+    }
+  }, [filePath, resolveImageUrl])
+
   const components: Components = {
     ...markdownComponents,
     input(props) {
@@ -79,6 +89,17 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, classN
       delete inputProps.node
 
       if (type === 'checkbox') {
+        if (!onContentChange) {
+          return (
+            <input
+              type="checkbox"
+              checked={Boolean(checked)}
+              disabled
+              className="accent-primary"
+              {...inputProps}
+            />
+          )
+        }
         return (
           <input
             type="checkbox"
@@ -96,7 +117,13 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, classN
       return <MarkdownLink {...props} onOpenLocalPath={handleOpenLocalPath} />
     },
     img(props) {
-      return <MarkdownImage {...props} resolveLocalPath={resolveLocalPath} />
+      return (
+        <MarkdownImage
+          {...props}
+          resolveLocalPath={resolveImageSrc ? undefined : resolveLocalPath}
+          resolveImageUrl={resolveImageSrc}
+        />
+      )
     },
   }
 

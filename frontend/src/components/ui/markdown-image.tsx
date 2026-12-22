@@ -7,9 +7,10 @@ import { getLocalLinkPath } from '@/lib/markdownLinks'
 
 type MarkdownImageProps = ComponentPropsWithoutRef<'img'> & ExtraProps & {
   resolveLocalPath?: (path: string) => string | null
+  resolveImageUrl?: (localPath: string) => string | null
 }
 
-export function MarkdownImage({ src, alt, resolveLocalPath }: MarkdownImageProps) {
+export function MarkdownImage({ src, alt, resolveLocalPath, resolveImageUrl }: MarkdownImageProps) {
   const insideLink = useIsInsideMarkdownLink()
 
   if (!src) {
@@ -20,11 +21,18 @@ export function MarkdownImage({ src, alt, resolveLocalPath }: MarkdownImageProps
   let imageSrc = src
 
   if (localPath) {
-    const resolvedPath = resolveLocalPath?.(localPath) ?? null
-    if (resolvedPath) {
-      imageSrc = getFileApiUrl(resolvedPath, { params: { raw: true } })
-    } else if (localPath.startsWith('/')) {
-      imageSrc = getFileApiUrl(localPath, { params: { raw: true } })
+    if (resolveImageUrl) {
+      const resolvedUrl = resolveImageUrl(localPath)
+      if (resolvedUrl) {
+        imageSrc = resolvedUrl
+      }
+    } else {
+      const resolvedPath = resolveLocalPath?.(localPath) ?? null
+      if (resolvedPath) {
+        imageSrc = getFileApiUrl(resolvedPath, { params: { raw: true } })
+      } else if (localPath.startsWith('/')) {
+        imageSrc = getFileApiUrl(localPath, { params: { raw: true } })
+      }
     }
   }
 

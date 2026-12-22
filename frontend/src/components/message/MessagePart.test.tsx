@@ -527,7 +527,7 @@ describe('MessagePart', () => {
   })
 
   describe('file tools', () => {
-    it('renders a linked-server file name as plain text', () => {
+    it('renders a linked-server file name as a clickable link when onFileClick is provided', () => {
       const onFileClick = vi.fn()
       renderPart(
         <MessagePart
@@ -543,12 +543,30 @@ describe('MessagePart', () => {
       )
 
       const fileName = screen.getByText('/srv/app/src/a.ts')
-      expect(fileName.className).not.toContain('cursor-pointer')
-      expect(fileName.className).not.toContain('text-primary')
+      expect(fileName.className).toContain('cursor-pointer')
+      expect(fileName.className).toContain('text-primary')
 
       fireEvent.click(fileName)
 
-      expect(onFileClick).not.toHaveBeenCalled()
+      expect(onFileClick).toHaveBeenCalledWith('/srv/app/src/a.ts')
+    })
+
+    it('renders a linked-server file name as plain text without onFileClick', () => {
+      renderPart(
+        <MessagePart
+          part={toolPart('read', {
+            status: 'completed',
+            input: { path: '/srv/app/src/a.ts' },
+            content: [{ type: 'text', text: 'file contents' }],
+            metadata: {},
+          })}
+        />,
+        { serverId: 'srv_kitchen' },
+      )
+
+      const fileName = screen.getByText('/srv/app/src/a.ts')
+      expect(fileName.className).not.toContain('cursor-pointer')
+      expect(fileName.className).not.toContain('text-primary')
     })
 
     it('renders an edit tool diff', () => {

@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type { SessionMessageAssistantTool } from '@opencode-manager/shared/opencode'
 import { useSettingPreference } from '@/hooks/useSettings'
 import { useMobile } from '@/hooks/useMobile'
-import { isLocalOpenCodeServer, useOpenCodeServerId } from '@/contexts/opencode-server-context'
 import { JsonObjectSchema, type JsonObject } from '@opencode-manager/shared/utils'
 import { readJsonArray, readJsonString } from '@/components/jsonValue'
 import { DiffStats } from './DiffStats'
@@ -63,11 +62,10 @@ function FileToolRender({ part, filediff, filePath, content, toolName, onFileCli
   const expandDiffs = useSettingPreference('expandDiffs', true)
   const expandToolCalls = useSettingPreference('expandToolCalls', false)
   const isMobile = useMobile()
-  const isRemoteServer = !isLocalOpenCodeServer(useOpenCodeServerId())
   const isReadTool = toolName === 'Read'
   const hasDiff = Boolean(filediff)
   const hasExpandableContent = !isReadTool && (filediff || content)
-  const isFileLink = Boolean(onFileClick) && !isRemoteServer
+  const isFileLink = Boolean(onFileClick)
 
   const defaultExpanded = hasDiff || toolName === 'Write'
     ? expandDiffs

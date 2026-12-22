@@ -1065,7 +1065,7 @@ export function SessionDetail() {
               messages={messages}
               pending={pendingPrompts}
               isSessionBusy={isSessionActive}
-              onFileClick={isRemoteServer ? undefined : handleFileClick}
+              onFileClick={isRemoteServer && !sessionDirectory ? undefined : handleFileClick}
               onChildSessionClick={handleChildSessionClick}
               onOpenWalkthrough={isRemoteServer ? undefined : handleShowWalkthrough}
               onUndoMessage={handleUndoMessage}
@@ -1218,7 +1218,7 @@ export function SessionDetail() {
           repoId={isRemoteServer ? undefined : repoId}
           sessionId={sessionId}
           directory={sessionDirectory}
-          filesBasePath={workspaceBasePath}
+          filesBasePath={isRemoteServer ? sessionDirectory : workspaceBasePath}
           currentBranch={repo?.currentBranch || repo?.branch || "main"}
           selectedFilePath={selectedFilePath}
           repoDirectory={isRemoteServer ? sessionDirectory : repoDirectory}
@@ -1273,7 +1273,7 @@ export function SessionDetail() {
           sessionId={sessionId}
           directory={sessionDirectory ?? ''}
           revertMessageID={revertMessageID}
-          onOpenPath={isRemoteServer ? undefined : handleFileClick}
+          onOpenPath={isRemoteServer && !sessionDirectory ? undefined : handleFileClick}
         />
       )}
 
@@ -1303,14 +1303,15 @@ export function SessionDetail() {
         />
       )}
 
-      {!isRemoteServer && (
+      {(!isRemoteServer || Boolean(sessionDirectory)) && (
         <FileBrowserSheet
           isOpen={!docked && fileBrowserOpen}
           onClose={handleFileBrowserClose}
-          basePath={workspaceBasePath}
+          basePath={isRemoteServer ? sessionDirectory : workspaceBasePath}
           repoName={projectDisplayName}
-          repoId={repoId}
+          repoId={isRemoteServer ? undefined : repoId}
           initialSelectedFile={selectedFilePath}
+          serverId={isRemoteServer ? serverId : undefined}
         />
       )}
 
