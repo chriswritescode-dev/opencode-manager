@@ -1,9 +1,12 @@
 import { serve } from '@hono/node-server'
 import { ENV } from '@opencode-manager/shared/config/env'
 import { createBackendApp, startPreviewGateway } from './backend-app'
+import { enforceSupportedBunRuntime } from './utils/bun-runtime'
 import { logger } from './utils/logger'
 
 const { PORT, HOST } = ENV.SERVER
+
+enforceSupportedBunRuntime()
 
 const backend = createBackendApp()
 await backend.initialize()

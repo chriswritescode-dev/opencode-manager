@@ -5,6 +5,7 @@ import { execFileSync, execSync, spawnSync } from 'child_process'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { repoRoot } from '../helpers/repo-root'
+import { BUN_MIN_VERSION, isSupportedBunVersion } from '../../src/utils/bun-runtime'
 
 const entrypointPath = join(repoRoot, 'scripts/docker-entrypoint.sh')
 const dockerfilePath = join(repoRoot, 'Dockerfile')
@@ -85,6 +86,41 @@ describe('entrypoint library wiring', () => {
     expect(dockerfile).toMatch(/^\s+tini \\$/m)
     expect(dockerfile).toContain('ENTRYPOINT ["/usr/bin/tini", "--", "/docker-entrypoint.sh"]')
     expect(read(composePath)).not.toContain('init: true')
+  })
+})
+
+describe('Bun minimum version wiring', () => {
+  const dockerfile = read(dockerfilePath)
+  const entrypoint = read(entrypointPath)
+  const setupDev = read(join(repoRoot, 'scripts/setup-dev.sh'))
+  const sandboxDockerfile = read(join(repoRoot, 'Dockerfile.sandbox'))
+
+  it('declares and exports BUN_MIN_VERSION in the Dockerfile and installs the helper only in the runner', () => {
+    expect(dockerfile).toMatch(new RegExp(`^ARG BUN_MIN_VERSION=${BUN_MIN_VERSION.replace(/\./g, '\\.')}$`, 'm'))
+    expect(dockerfile).toContain('ENV BUN_MIN_VERSION=${BUN_MIN_VERSION}')
+    expect(dockerfile).toMatch(/^COPY scripts\/lib\/bun-version\.sh \/usr\/local\/lib\/ocm\/bun-version\.sh$/m)
+    expect(dockerfile).not.toMatch(/chmod \+x \/usr\/local\/lib\/ocm\/bun-version\.sh/)
+    const baseStage = dockerfile.slice(0, dockerfile.indexOf('FROM base AS deps'))
+    expect(baseStage).not.toContain('bun-version.sh')
+  })
+
+  it('sources the Bun helper in the entrypoint after container-user and opencode-release', () => {
+    expect(entrypoint).toContain('source /usr/local/lib/ocm/bun-version.sh')
+    expect(entrypoint).toContain('BUN_SUPPORTED_FLOOR="${BUN_MIN_VERSION:-}"')
+    const sources = [...entrypoint.matchAll(/^source \/usr\/local\/lib\/ocm\/(\S+)$/gm)].map((match) => match[1])
+    expect(sources).toEqual(['container-user.sh', 'opencode-release.sh', 'bun-version.sh'])
+  })
+
+  it('sources the Bun helper in setup-dev and reads the floor from the Dockerfile', () => {
+    expect(setupDev).toContain('source "$REPO_ROOT/scripts/lib/bun-version.sh"')
+    expect(setupDev).toContain("sed -n 's/^ARG BUN_MIN_VERSION=//p' \"$REPO_ROOT/Dockerfile\"")
+    expect(setupDev).toContain('is_supported_bun_version')
+  })
+
+  it('keeps the sandbox Bun version at or above the floor', () => {
+    const match = sandboxDockerfile.match(/^ARG BUN_VERSION=(\S+)$/m)
+    expect(match).not.toBeNull()
+    expect(isSupportedBunVersion(match![1] ?? '')).toBe(true)
   })
 })
 

@@ -4,6 +4,9 @@
   "private": false,
   "type": "module",
   "packageManager": "pnpm@10.28.1",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
   "scripts": {
     "predev": "bash scripts/setup-dev.sh",
     "dev": "concurrently \"pnpm:dev:backend\" \"pnpm:dev:frontend\"",

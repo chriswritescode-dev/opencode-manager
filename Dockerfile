@@ -29,10 +29,18 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | d
 
 RUN corepack enable && corepack prepare pnpm@10.28.1 --activate
 
+ARG BUN_MIN_VERSION=1.4.0
+ENV BUN_MIN_VERSION=${BUN_MIN_VERSION}
+
 RUN curl -fsSL https://bun.sh/install | bash && \
     mv /root/.bun /opt/bun && \
     chmod -R 755 /opt/bun && \
-    ln -s /opt/bun/bin/bun /usr/local/bin/bun
+    ln -s /opt/bun/bin/bun /usr/local/bin/bun && \
+    BUN_INSTALLED="$(bun --version)" && \
+    BUN_NO_BUILD="${BUN_INSTALLED%%+*}" && \
+    BUN_CORE="${BUN_NO_BUILD%%-*}" && \
+    printf '%s\n%s\n' "${BUN_MIN_VERSION}" "${BUN_CORE}" | sort -V -C && \
+    { [ "${BUN_NO_BUILD}" = "${BUN_CORE}" ] || [ "${BUN_CORE}" != "${BUN_MIN_VERSION}" ]; }
 
 WORKDIR /app
 
@@ -72,6 +80,7 @@ ARG PLAYWRIGHT_VERSION=1.63.0
 ARG TOOLS_CACHEBUST=0
 
 COPY scripts/lib/opencode-release.sh /usr/local/lib/ocm/opencode-release.sh
+COPY scripts/lib/bun-version.sh /usr/local/lib/ocm/bun-version.sh
 
 RUN echo "Installing uv=${UV_VERSION} opencode=${OPENCODE_VERSION} (cachebust=${TOOLS_CACHEBUST})" && \
     curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | UV_NO_MODIFY_PATH=1 sh && \
