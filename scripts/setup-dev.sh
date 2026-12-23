@@ -2,6 +2,8 @@
 
 set -e
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 echo "🔍 Checking prerequisites..."
 
 # Check if pnpm is installed (required for workspaces)
@@ -19,7 +21,18 @@ if ! command -v bun &> /dev/null; then
   exit 1
 fi
 
-echo "✅ Bun is installed"
+source "$REPO_ROOT/scripts/lib/bun-version.sh"
+BUN_SUPPORTED_FLOOR="$(sed -n 's/^ARG BUN_MIN_VERSION=//p' "$REPO_ROOT/Dockerfile" | head -1)"
+BUN_VERSION_OUTPUT="$(bun --version 2>&1)" || BUN_VERSION_OUTPUT=""
+BUN_VERSION="$(parse_bun_version_output "$BUN_VERSION_OUTPUT")"
+
+if [ -z "$BUN_SUPPORTED_FLOOR" ] || ! is_supported_bun_version "$BUN_VERSION"; then
+  echo "❌ Bun ${BUN_VERSION:-unknown} is not supported; Bun >=${BUN_SUPPORTED_FLOOR:-unknown} is required. Please upgrade it with:"
+  echo "   bun upgrade"
+  exit 1
+fi
+
+echo "✅ Bun ${BUN_VERSION} is installed"
 
 # Check if Git is installed
 if ! git --version &> /dev/null; then
@@ -36,7 +49,6 @@ if ! opencode --version &> /dev/null; then
   exit 1
 fi
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_ROOT/scripts/lib/opencode-release.sh"
 OPENCODE_SUPPORTED_FLOOR="$(sed -n 's/^ARG OPENCODE_MIN_VERSION=//p' "$REPO_ROOT/Dockerfile" | head -1)"
 OPENCODE_VERSION_OUTPUT="$(opencode --version 2>&1)" || OPENCODE_VERSION_OUTPUT=""

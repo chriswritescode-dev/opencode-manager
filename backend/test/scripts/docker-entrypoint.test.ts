@@ -25,7 +25,22 @@ const extractSupportedFloor = () => {
   return match[0]
 }
 
+const extractBunSupportedFloor = () => {
+  const match = readFileSync(entrypointPath, 'utf-8').match(/^BUN_SUPPORTED_FLOOR="[^"]+"$/m)
+  if (!match) throw new Error('BUN_SUPPORTED_FLOOR not found in docker-entrypoint.sh')
+  return match[0]
+}
+
+const bunPrelude = () => [
+  extractBunSupportedFloor(),
+  readFileSync(bunHelperPath, 'utf-8'),
+  extractShellFunction('read_bun_version'),
+  extractShellFunction('install_bun'),
+  extractShellFunction('reconcile_persisted_bun'),
+].join('\n')
+
 const releaseHelperPath = join(repoRoot, 'scripts/lib/opencode-release.sh')
+const bunHelperPath = join(repoRoot, 'scripts/lib/bun-version.sh')
 
 const installPrelude = () => [
   extractSupportedFloor(),
@@ -557,5 +572,186 @@ describe('parse_opencode_version_output', () => {
   it('returns nothing for malformed output', () => {
     expect(runParser('garbage').stdout).toBe('')
     expect(runParser('').stdout).toBe('')
+  })
+})
+
+const extractBunInstallSection = () => {
+  const entrypoint = readFileSync(entrypointPath, 'utf-8')
+  const startMarker = 'echo "Checking Bun installation..."'
+  const endMarker = 'echo "Checking OpenCode installation..."'
+  const start = entrypoint.indexOf(startMarker)
+  const end = entrypoint.indexOf(endMarker)
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error('Bun install section not found in docker-entrypoint.sh')
+  }
+  return entrypoint.slice(start, end)
+}
+
+const runBunSection = (snippet: string, env: Record<string, string> = {}) => {
+  const scriptPath = join(stubDir, 'test.sh')
+  const homeDir = join(stubDir, 'home')
+  writeFileSync(scriptPath, `set -e\n${snippet}\n`)
+  return spawnSync('bash', [scriptPath], {
+    encoding: 'utf-8',
+    env: {
+      ...process.env,
+      PATH: `${homeDir}/.bun/bin:${join(stubDir, 'bundled')}:${stubDir}:/usr/bin:/bin`,
+      OCM_STUB_LOG: logPath,
+      HOME: homeDir,
+      BUN_INSTALL: `${homeDir}/.bun`,
+      BUN_MIN_VERSION: '1.4.0',
+      ...env,
+    },
+  })
+}
+
+const writeBunBinary = (dir: string, version: string) => {
+  const binPath = join(dir, 'bun')
+  writeFileSync(binPath, `#!/bin/bash\necho "${version}"\n`)
+  chmodSync(binPath, 0o755)
+  return binPath
+}
+
+const stubBunInstall = (version = '1.4.0') => {
+  writeStub('curl', `echo "curl $*" >> "$OCM_STUB_LOG"
+printf '%s\\n' '#!/bin/bash' 'mkdir -p "$BUN_INSTALL/bin"' 'printf "#!/bin/bash\\necho ${version}\\n" > "$BUN_INSTALL/bin/bun"' 'chmod +x "$BUN_INSTALL/bin/bun"'`)
+}
+
+describe('parse_bun_version_output', () => {
+  const runParser = (output: string) => {
+    const scriptPath = join(stubDir, 'test.sh')
+    writeFileSync(
+      scriptPath,
+      `set -e\n${readFileSync(bunHelperPath, 'utf-8')}\nprintf '%s' "$(parse_bun_version_output ${JSON.stringify(output)})"`,
+    )
+    return spawnSync('bash', [scriptPath], { encoding: 'utf-8' })
+  }
+
+  it('extracts a version from plain and prefixed --version output', () => {
+    expect(runParser('1.4.0').stdout).toBe('1.4.0')
+    expect(runParser('bun version 1.5.2').stdout).toBe('1.5.2')
+  })
+
+  it('preserves prerelease and build suffixes', () => {
+    expect(runParser('1.4.1-canary.1').stdout).toBe('1.4.1-canary.1')
+    expect(runParser('1.4.0+build-1').stdout).toBe('1.4.0+build-1')
+  })
+
+  it('returns nothing for malformed output', () => {
+    expect(runParser('garbage').stdout).toBe('')
+    expect(runParser('').stdout).toBe('')
+  })
+})
+
+describe('is_supported_bun_version', () => {
+  const runCheck = (version: string, floor: string | null = '1.4.0') => {
+    const scriptPath = join(stubDir, 'test.sh')
+    const floorLine = floor === null ? '' : `BUN_SUPPORTED_FLOOR=${JSON.stringify(floor)}\n`
+    writeFileSync(
+      scriptPath,
+      `set -e\n${readFileSync(bunHelperPath, 'utf-8')}\n${floorLine}is_supported_bun_version ${JSON.stringify(version)}`,
+    )
+    return spawnSync('bash', [scriptPath], { encoding: 'utf-8' })
+  }
+
+  it('accepts versions at or above the floor', () => {
+    expect(runCheck('1.4.0').status).toBe(0)
+    expect(runCheck('1.4.0+build-1').status).toBe(0)
+    expect(runCheck('1.4.1-canary.1').status).toBe(0)
+    expect(runCheck('1.5.0').status).toBe(0)
+    expect(runCheck('2.0.0').status).toBe(0)
+  })
+
+  it('rejects versions below the floor', () => {
+    expect(runCheck('1.3.14').status).not.toBe(0)
+    expect(runCheck('1.3.99').status).not.toBe(0)
+  })
+
+  it('rejects prereleases of the floor version', () => {
+    expect(runCheck('1.4.0-canary.1').status).not.toBe(0)
+  })
+
+  it('rejects malformed versions and missing or malformed floors', () => {
+    for (const version of ['1.4.0_1', '1.4.0-', 'garbage', '']) {
+      expect(runCheck(version).status).not.toBe(0)
+    }
+    expect(runCheck('1.4.0', null).status).not.toBe(0)
+    expect(runCheck('1.4.0', '').status).not.toBe(0)
+    expect(runCheck('1.4.0', 'v1.4.0').status).not.toBe(0)
+  })
+})
+
+describe('Bun installation checks', () => {
+  const persistedBunPath = () => join(stubDir, 'home/.bun/bin/bun')
+
+  it('removes a persisted Bun below the floor and falls back to a bundled Bun without curl', () => {
+    stubBunInstall()
+    mkdirSync(join(stubDir, 'home/.bun/bin'), { recursive: true })
+    writeBunBinary(join(stubDir, 'home/.bun/bin'), '1.3.14')
+    mkdirSync(join(stubDir, 'bundled'), { recursive: true })
+    writeBunBinary(join(stubDir, 'bundled'), '1.4.0')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`)
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('Persisted Bun 1.3.14 is below the minimum supported version 1.4.0')
+    expect(existsSync(persistedBunPath())).toBe(false)
+    expect(res.stdout).toContain('Bun is installed (version: 1.4.0)')
+    expect(curlLog()).toHaveLength(0)
+  })
+
+  it('retains a persisted Bun at or above the floor', () => {
+    stubBunInstall()
+    mkdirSync(join(stubDir, 'home/.bun/bin'), { recursive: true })
+    writeBunBinary(join(stubDir, 'home/.bun/bin'), '1.5.0')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`)
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('Persisted Bun 1.5.0 is usable; retaining it')
+    expect(existsSync(persistedBunPath())).toBe(true)
+    expect(res.stdout).toContain('Bun is installed (version: 1.5.0)')
+    expect(curlLog()).toHaveLength(0)
+  })
+
+  it('removes a malformed persisted Bun and falls back to a bundled Bun', () => {
+    stubBunInstall()
+    mkdirSync(join(stubDir, 'home/.bun/bin'), { recursive: true })
+    writeBunBinary(join(stubDir, 'home/.bun/bin'), 'garbage')
+    mkdirSync(join(stubDir, 'bundled'), { recursive: true })
+    writeBunBinary(join(stubDir, 'bundled'), '1.4.0')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`)
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('malformed or unversioned')
+    expect(existsSync(persistedBunPath())).toBe(false)
+    expect(res.stdout).toContain('Bun is installed (version: 1.4.0)')
+    expect(curlLog()).toHaveLength(0)
+  })
+
+  it('upgrades an active Bun below the floor via curl', () => {
+    stubBunInstall('1.4.1')
+    mkdirSync(join(stubDir, 'bundled'), { recursive: true })
+    writeBunBinary(join(stubDir, 'bundled'), '1.3.14')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`)
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('Bun version 1.3.14 is below the minimum supported version 1.4.0. Upgrading...')
+    expect(res.stdout).toContain('Bun upgraded to version: 1.4.1')
+    expect(curlLog()).toHaveLength(1)
+  })
+
+  it('retains a persisted Bun when BUN_MIN_VERSION is empty', () => {
+    stubBunInstall()
+    mkdirSync(join(stubDir, 'home/.bun/bin'), { recursive: true })
+    writeBunBinary(join(stubDir, 'home/.bun/bin'), '1.3.14')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`, { BUN_MIN_VERSION: '' })
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('Persisted Bun 1.3.14 is usable; retaining it')
+    expect(existsSync(persistedBunPath())).toBe(true)
+    expect(curlLog()).toHaveLength(0)
+  })
+
+  it('exits non-zero with an error when the upgrade still leaves Bun below the floor', () => {
+    stubBunInstall('1.3.20')
+    mkdirSync(join(stubDir, 'bundled'), { recursive: true })
+    writeBunBinary(join(stubDir, 'bundled'), '1.3.14')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`)
+    expect(res.status).not.toBe(0)
+    expect(res.stderr).toContain('ERROR: Bun 1.3.20 is not supported; OpenCode Manager requires Bun >=1.4.0')
   })
 })

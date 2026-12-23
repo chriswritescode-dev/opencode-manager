@@ -7,6 +7,7 @@ export PATH="$BUN_INSTALL/bin:$HOME/.opencode/bin:/usr/local/bin:$PATH"
 
 source /usr/local/lib/ocm/container-user.sh
 source /usr/local/lib/ocm/opencode-release.sh
+source /usr/local/lib/ocm/bun-version.sh
 
 grant_kvm_access() {
   local dev="${1:-/dev/kvm}"
@@ -61,6 +62,42 @@ ensure_auth_secret() {
 }
 
 OPENCODE_SUPPORTED_FLOOR="${OPENCODE_MIN_VERSION:-${OPENCODE_BUNDLED_VERSION:-}}"
+BUN_SUPPORTED_FLOOR="${BUN_MIN_VERSION:-}"
+
+read_bun_version() {
+  local binary output
+  binary="$(command -v "${1:-bun}" 2>/dev/null || true)"
+  if [ -z "$binary" ] || [ ! -x "$binary" ]; then
+    return 0
+  fi
+  output="$("$binary" --version 2>&1)" || return 0
+  parse_bun_version_output "$output"
+}
+
+install_bun() {
+  curl -fsSL https://bun.sh/install | bash
+  hash -r
+}
+
+reconcile_persisted_bun() {
+  local persisted_path="$BUN_INSTALL/bin/bun"
+  [ -e "$persisted_path" ] || return 0
+  local persisted_version
+  persisted_version="$(read_bun_version "$persisted_path")"
+  if [ -z "$persisted_version" ]; then
+    echo "Persisted Bun at $persisted_path is malformed or unversioned; removing it to fall back to the bundled binary"
+    rm -f "$persisted_path"
+    hash -r
+    return 0
+  fi
+  if [ -n "$BUN_SUPPORTED_FLOOR" ] && ! is_supported_bun_version "$persisted_version"; then
+    echo "Persisted Bun $persisted_version is below the minimum supported version ${BUN_SUPPORTED_FLOOR}; removing it so the bundled Bun binary is used"
+    rm -f "$persisted_path"
+    hash -r
+    return 0
+  fi
+  echo "Persisted Bun $persisted_version is usable; retaining it"
+}
 
 read_opencode_version() {
   local binary output
@@ -102,9 +139,11 @@ reconcile_persisted_opencode() {
 
 echo "Checking Bun installation..."
 
+reconcile_persisted_bun
+
 if ! command -v bun >/dev/null 2>&1; then
   echo "Bun not found. Installing..."
-  curl -fsSL https://bun.sh/install | bash
+  install_bun
 
   if ! command -v bun >/dev/null 2>&1; then
     echo "Failed to install Bun. Exiting."
@@ -112,9 +151,24 @@ if ! command -v bun >/dev/null 2>&1; then
   fi
 
   echo "Bun installed successfully"
-else
-  BUN_VERSION=$(bun --version 2>&1 || echo "unknown")
-  echo "Bun is installed (version: $BUN_VERSION)"
+fi
+
+BUN_VERSION="$(read_bun_version)"
+[ -n "$BUN_VERSION" ] || BUN_VERSION="unknown"
+echo "Bun is installed (version: $BUN_VERSION)"
+
+if [ -n "$BUN_SUPPORTED_FLOOR" ] && ! is_supported_bun_version "$BUN_VERSION"; then
+  echo "Bun version $BUN_VERSION is below the minimum supported version ${BUN_SUPPORTED_FLOOR}. Upgrading..."
+  install_bun
+
+  BUN_VERSION="$(read_bun_version)"
+  [ -n "$BUN_VERSION" ] || BUN_VERSION="unknown"
+  echo "Bun upgraded to version: $BUN_VERSION"
+
+  if ! is_supported_bun_version "$BUN_VERSION"; then
+    echo "ERROR: Bun $BUN_VERSION is not supported; OpenCode Manager requires Bun >=${BUN_SUPPORTED_FLOOR}" >&2
+    exit 1
+  fi
 fi
 
 echo "Checking OpenCode installation..."
