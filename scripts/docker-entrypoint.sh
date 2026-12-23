@@ -90,7 +90,7 @@ reconcile_persisted_bun() {
     hash -r
     return 0
   fi
-  if ! is_supported_bun_version "$persisted_version"; then
+  if [ -n "$BUN_SUPPORTED_FLOOR" ] && ! is_supported_bun_version "$persisted_version"; then
     echo "Persisted Bun $persisted_version is below the minimum supported version ${BUN_SUPPORTED_FLOOR}; removing it so the bundled Bun binary is used"
     rm -f "$persisted_path"
     hash -r

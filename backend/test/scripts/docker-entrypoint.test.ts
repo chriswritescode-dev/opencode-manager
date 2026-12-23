@@ -735,6 +735,17 @@ describe('Bun installation checks', () => {
     expect(curlLog()).toHaveLength(1)
   })
 
+  it('retains a persisted Bun when BUN_MIN_VERSION is empty', () => {
+    stubBunInstall()
+    mkdirSync(join(stubDir, 'home/.bun/bin'), { recursive: true })
+    writeBunBinary(join(stubDir, 'home/.bun/bin'), '1.3.14')
+    const res = runBunSection(`${bunPrelude()}\n${extractBunInstallSection()}`, { BUN_MIN_VERSION: '' })
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('Persisted Bun 1.3.14 is usable; retaining it')
+    expect(existsSync(persistedBunPath())).toBe(true)
+    expect(curlLog()).toHaveLength(0)
+  })
+
   it('exits non-zero with an error when the upgrade still leaves Bun below the floor', () => {
     stubBunInstall('1.3.20')
     mkdirSync(join(stubDir, 'bundled'), { recursive: true })
