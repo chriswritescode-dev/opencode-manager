@@ -48,10 +48,8 @@ function invalidateScheduleQueries(queryClient: ReturnType<typeof useQueryClient
   queryClient.invalidateQueries({ queryKey: ['repo-schedules'] })
   queryClient.invalidateQueries({ queryKey: ['repo-schedule'] })
   queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs'] })
-  queryClient.invalidateQueries({ queryKey: ['repo-schedule-run'] })
   queryClient.invalidateQueries({ queryKey: ['server-schedule'] })
   queryClient.invalidateQueries({ queryKey: ['server-schedule-runs'] })
-  queryClient.invalidateQueries({ queryKey: ['server-schedule-run'] })
   queryClient.invalidateQueries({ queryKey: ['schedule-run-detail'] })
 }
 
@@ -207,7 +205,6 @@ export function useRunRepoSchedule() {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule', variables.repoId, run.jobId] })
-      queryClient.invalidateQueries({ queryKey: ['repo-schedule-run', variables.repoId, run.jobId, run.id] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success(run.status === 'running' ? 'Schedule started' : 'Schedule run completed')
     },
@@ -229,7 +226,6 @@ export function useCancelRepoScheduleRun() {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule', variables.repoId, run.jobId] })
-      queryClient.invalidateQueries({ queryKey: ['repo-schedule-run', variables.repoId, run.jobId, run.id] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule run cancelled')
     },
@@ -420,7 +416,6 @@ export function useCancelServerScheduleRun(serverId: string) {
       (await cancelServerScheduleRun(serverId, jobId, runId)).run,
     onSuccess: (run) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule-runs', serverId, run.jobId] })
-      queryClient.invalidateQueries({ queryKey: ['server-schedule-run', serverId, run.jobId, run.id] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule run cancelled')
     },

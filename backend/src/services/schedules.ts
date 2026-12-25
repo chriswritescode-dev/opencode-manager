@@ -119,6 +119,17 @@ interface ActiveRun {
   sessionMonitor?: SessionMonitor
 }
 
+interface RunExecutionState {
+  repoId: number | null
+  repo: Repo | null
+  job: ScheduleJob
+  runId: number
+  sessionId: string
+  sessionTitle: string
+  triggerSource: ScheduleRunTriggerSource
+  sessionMonitor: SessionMonitor
+}
+
 type CancelDecision = 'cancelled' | 'settled' | 'resume'
 
 interface PendingCancel {
@@ -1292,19 +1303,51 @@ export class ScheduleService {
     return cancelledRun
   }
 
-  private async submitPromptAndMonitor(input: {
-    repoId: number | null
-    repo: Repo | null
-    client: OpenCodeClient
-    serverId: string
-    job: ScheduleJob
-    runId: number
-    sessionId: string
-    sessionTitle: string
-    triggerSource: ScheduleRunTriggerSource
-    sessionMonitor: SessionMonitor
-    directory: string
-  }): Promise<void> {
+  private async failRun(input: RunExecutionState, cause: unknown, logMessage: string): Promise<void> {
+    if ((await this.runs.awaitCancelDecision(input.job.id, input.runId)) !== 'resume') {
+      return
+    }
+
+    const finishedAt = Date.now()
+    const errorText = getErrorMessage(cause)
+    logger.error(`${logMessage} ${input.job.id}:`, cause)
+
+    const currentRun = getScheduleRunById(this.db, input.repoId, input.job.id, input.runId)
+    if (!currentRun || currentRun.status !== 'running') {
+      return
+    }
+
+    updateScheduleRun(this.db, input.repoId, input.job.id, input.runId, {
+      status: 'failed',
+      finishedAt,
+      sessionId: input.sessionId,
+      sessionTitle: input.sessionTitle,
+      errorText,
+      logText: buildRunLog({
+        job: input.job,
+        triggerSource: input.triggerSource,
+        sessionId: input.sessionId,
+        sessionTitle: input.sessionTitle,
+        errorText,
+        finishedAt,
+      }),
+    })
+
+    updateScheduleJobRunState(this.db, input.repoId, input.job.id, {
+      lastRunAt: finishedAt,
+      nextRunAt: input.triggerSource === 'manual' ? input.job.nextRunAt : computeNextRunAtForJob(input.job, finishedAt),
+    })
+  }
+
+  private async cleanupRun(input: RunExecutionState): Promise<void> {
+    await this.runs.awaitCancelDecision(input.job.id, input.runId)
+    input.sessionMonitor.dispose()
+    await this.teardownRunResources(input.repoId, input.job.id, input.runId, input.job, input.repo, input.sessionId)
+    this.runs.release(input.job.id, input.runId)
+    this.runs.clearCancel(input.job.id, input.runId)
+  }
+
+  private async submitPromptAndMonitor(input: RunExecutionState & { client: OpenCodeClient; serverId: string; directory: string }): Promise<void> {
     try {
       if ((await this.runs.awaitCancelDecision(input.job.id, input.runId)) !== 'resume') {
         return
@@ -1343,60 +1386,13 @@ export class ScheduleService {
       })
       return
     } catch (error) {
-      if ((await this.runs.awaitCancelDecision(input.job.id, input.runId)) !== 'resume') {
-        return
-      }
-
-      const finishedAt = Date.now()
-      const errorText = getErrorMessage(error)
-      logger.error(`Failed to submit prompt for schedule ${input.job.id}:`, error)
-
-      const currentRun = getScheduleRunById(this.db, input.repoId, input.job.id, input.runId)
-      if (!currentRun || currentRun.status !== 'running') {
-        return
-      }
-
-      updateScheduleRun(this.db, input.repoId, input.job.id, input.runId, {
-        status: 'failed',
-        finishedAt,
-        sessionId: input.sessionId,
-        sessionTitle: input.sessionTitle,
-        errorText,
-        logText: buildRunLog({
-          job: input.job,
-          triggerSource: input.triggerSource,
-          sessionId: input.sessionId,
-          sessionTitle: input.sessionTitle,
-          errorText,
-          finishedAt,
-        }),
-      })
-
-      updateScheduleJobRunState(this.db, input.repoId, input.job.id, {
-        lastRunAt: finishedAt,
-        nextRunAt: input.triggerSource === 'manual' ? input.job.nextRunAt : computeNextRunAtForJob(input.job, finishedAt),
-      })
+      await this.failRun(input, error, 'Failed to submit prompt for schedule')
     } finally {
-      await this.runs.awaitCancelDecision(input.job.id, input.runId)
-      input.sessionMonitor.dispose()
-      await this.teardownRunResources(input.repoId, input.job.id, input.runId, input.job, input.repo, input.sessionId)
-      this.runs.release(input.job.id, input.runId)
-      this.runs.clearCancel(input.job.id, input.runId)
+      await this.cleanupRun(input)
     }
   }
 
-  private async monitorRunCompletion(input: {
-    sessionMonitor: SessionMonitor
-    repoId: number | null
-    repo: Repo | null
-    client: OpenCodeClient
-    serverId: string
-    job: ScheduleJob
-    runId: number
-    sessionId: string
-    sessionTitle: string
-    triggerSource: ScheduleRunTriggerSource
-  }): Promise<void> {
+  private async monitorRunCompletion(input: RunExecutionState & { client: OpenCodeClient; serverId: string }): Promise<void> {
     try {
       const currentAssistantState = await this.readSettledAssistantState(input.client, input.sessionId)
       if (currentAssistantState) {
@@ -1473,45 +1469,9 @@ export class ScheduleService {
         nextRunAt: input.triggerSource === 'manual' ? input.job.nextRunAt : computeNextRunAtForJob(input.job, finishedAt),
       })
     } catch (error) {
-      if ((await this.runs.awaitCancelDecision(input.job.id, input.runId)) !== 'resume') {
-        return
-      }
-
-      const finishedAt = Date.now()
-      const errorText = getErrorMessage(error)
-      logger.error(`Failed to monitor schedule ${input.job.id}:`, error)
-
-      const currentRun = getScheduleRunById(this.db, input.repoId, input.job.id, input.runId)
-      if (!currentRun || currentRun.status !== 'running') {
-        return
-      }
-
-      updateScheduleRun(this.db, input.repoId, input.job.id, input.runId, {
-        status: 'failed',
-        finishedAt,
-        sessionId: input.sessionId,
-        sessionTitle: input.sessionTitle,
-        errorText,
-        logText: buildRunLog({
-          job: input.job,
-          triggerSource: input.triggerSource,
-          sessionId: input.sessionId,
-          sessionTitle: input.sessionTitle,
-          errorText,
-          finishedAt,
-        }),
-      })
-
-      updateScheduleJobRunState(this.db, input.repoId, input.job.id, {
-        lastRunAt: finishedAt,
-        nextRunAt: input.triggerSource === 'manual' ? input.job.nextRunAt : computeNextRunAtForJob(input.job, finishedAt),
-      })
+      await this.failRun(input, error, 'Failed to monitor schedule')
     } finally {
-      await this.runs.awaitCancelDecision(input.job.id, input.runId)
-      input.sessionMonitor.dispose()
-      await this.teardownRunResources(input.repoId, input.job.id, input.runId, input.job, input.repo, input.sessionId)
-      this.runs.release(input.job.id, input.runId)
-      this.runs.clearCancel(input.job.id, input.runId)
+      await this.cleanupRun(input)
     }
   }
 
