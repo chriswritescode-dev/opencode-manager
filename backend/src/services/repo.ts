@@ -719,63 +719,12 @@ export async function cloneRepo(
       
       logger.info(`Worktree verified at: ${worktreePath}`)
       
-    } else if (branch && baseRepoExists && useWorktree) {
-      logger.info(`Base repo exists but worktree creation failed, cloning branch separately`)
-      
-      const worktreeExists = existsSync(path.join(path.resolve(getReposPath()), worktreeDirName))
-      if (worktreeExists) {
-        logger.info(`Workspace directory exists, removing it: ${worktreeDirName}`)
-        try {
-          rmSync(path.join(path.resolve(getReposPath()), worktreeDirName), { recursive: true, force: true })
-          const verifyRemoved = !existsSync(path.join(path.resolve(getReposPath()), worktreeDirName))
-          if (!verifyRemoved) {
-            throw new Error(`Failed to remove existing directory: ${worktreeDirName}`)
-          }
-        } catch (cleanupError: unknown) {
-          logger.error(`Failed to clean up existing directory: ${worktreeDirName}`, cleanupError)
-          throw new Error(`Cannot clone: directory ${worktreeDirName} exists and could not be removed`)
-        }
-      }
-      
-      try {
-        await executeCommand(['git', 'clone', '-b', branch, normalizedRepoUrl, worktreeDirName], { cwd: getReposPath(), env, timeout: GIT_CLONE_TIMEOUT })
-      } catch (error: unknown) {
-        if (getErrorMessage(error).includes('destination path') && getErrorMessage(error).includes('already exists')) {
-          logger.error(`Clone failed: directory still exists after cleanup attempt`)
-          throw new Error(`Workspace directory ${worktreeDirName} already exists. Please delete it manually or contact support.`)
-        }
-        
-        if (branch && (getErrorMessage(error).includes('Remote branch') || getErrorMessage(error).includes('not found'))) {
-          logger.info(`Branch '${branch}' not found, cloning default branch and creating branch locally`)
-          try {
-            await executeCommand(['git', 'clone', normalizedRepoUrl, worktreeDirName], { cwd: getReposPath(), env, timeout: GIT_CLONE_TIMEOUT })
-          } catch (cloneError: unknown) {
-            throw enhanceCloneError(normalizedRepoUrl, getErrorMessage(cloneError))
-          }
-          
-          let localBranchExists = 'missing'
-          try {
-            await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'rev-parse', '--verify', `refs/heads/${branch}`])
-            localBranchExists = 'exists'
-          } catch {
-            localBranchExists = 'missing'
-          }
-          
-          if (localBranchExists.trim() === 'missing') {
-            await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'checkout', '-b', branch])
-          } else {
-            await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'checkout', branch])
-          }
-        } else {
-          throw enhanceCloneError(normalizedRepoUrl, getErrorMessage(error))
-        }
-      }
     } else {
       if (baseRepoExists) {
         logger.info(`Repository directory already exists, verifying it's a valid git repo: ${baseRepoDirName}`)
-        const isValidRepo = await executeCommand(['git', '-C', path.resolve(getReposPath(), baseRepoDirName), 'rev-parse', '--git-dir'], path.resolve(getReposPath())).then(() => 'valid').catch(() => 'invalid')
+        const isValidRepo = await executeCommand(['git', '-C', path.resolve(getReposPath(), baseRepoDirName), 'rev-parse', '--git-dir'], path.resolve(getReposPath())).then(() => true).catch(() => false)
         
-        if (isValidRepo.trim() === 'valid') {
+        if (isValidRepo) {
           const existingOriginUrl = await executeCommand(
             ['git', '-C', path.resolve(getReposPath(), baseRepoDirName), 'remote', 'get-url', 'origin'],
             { cwd: path.resolve(getReposPath()), silent: true }
@@ -865,15 +814,15 @@ export async function cloneRepo(
             throw enhanceCloneError(normalizedRepoUrl, getErrorMessage(cloneError))
           }
           
-          let localBranchExists = 'missing'
+          let localBranchExists = false
           try {
             await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'rev-parse', '--verify', `refs/heads/${branch}`])
-            localBranchExists = 'exists'
+            localBranchExists = true
           } catch {
-            localBranchExists = 'missing'
+            localBranchExists = false
           }
           
-          if (localBranchExists.trim() === 'missing') {
+          if (!localBranchExists) {
             await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'checkout', '-b', branch])
           } else {
             await executeCommand(['git', '-C', path.resolve(getReposPath(), worktreeDirName), 'checkout', branch])
