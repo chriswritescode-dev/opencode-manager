@@ -747,6 +747,7 @@ function CustomOption({
           <div className="flex items-start gap-2">
             <Textarea
               ref={textareaRef}
+              data-form-custom-input=""
               aria-label={`Other answer for ${fieldLabel}`}
               value={value}
               onChange={(e) => onChange(e.target.value)}
@@ -758,6 +759,8 @@ function CustomOption({
                   onCollapse()
                 }
                 if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
                   onCollapse()
                 }
               }}

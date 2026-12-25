@@ -58,8 +58,8 @@ interface SessionPopupDialogProps {
 export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
   const isMobile = useMobile()
   const { isAuthenticated } = useAuth()
-  const { preferences } = useSettings('default', { enabled: isAuthenticated })
-  const popupsEnabled = preferences?.backgroundSessionPopups ?? true
+  const { preferences, isLoading: isSettingsLoading } = useSettings('default', { enabled: isAuthenticated })
+  const popupsEnabled = isAuthenticated && !isSettingsLoading && (preferences?.backgroundSessionPopups ?? true)
   const voiceActive = useVoiceConversationStore((state) => state.activeVoiceCount > 0)
   const sessionParents = useSessionStatus((state) => state.parents)
   const queryClient = useQueryClient()
@@ -164,10 +164,9 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
     let disposed = false
     const finishTokens = new Map<string, number>()
     const bumpToken = (sessionID: string) => {
-      const rootID = resolveRootSessionIdFromParents(sessionID, useSessionStatus.getState().parents)
-      const token = (finishTokens.get(rootID) ?? 0) + 1
-      finishTokens.set(rootID, token)
-      return { rootID, token }
+      const token = (finishTokens.get(sessionID) ?? 0) + 1
+      finishTokens.set(sessionID, token)
+      return token
     }
     const unsubscribe = subscribeExecutionEvents((event) => {
       const queue = getQueue()
@@ -175,7 +174,9 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
         bumpToken(event.sessionID)
         queue.onExecutionStarted(event.sessionID)
       } else if (event.type === 'succeeded' || event.type === 'failed') {
-        const { rootID, token } = bumpToken(event.sessionID)
+        const rootID = resolveRootSessionIdFromParents(event.sessionID, useSessionStatus.getState().parents)
+        if (event.sessionID !== rootID) return
+        const token = bumpToken(event.sessionID)
         const cachedHelpers = queryClient.getQueryData<string[]>(['change-walkthrough-helper-sessions'])
         if (cachedHelpers?.includes(rootID)) return
         const directory =
@@ -185,7 +186,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
           const session = await queryClient
             .fetchQuery(sessionQueryOptions(rootID, directory ?? undefined, event.serverId))
             .catch(() => null)
-          if (disposed || finishTokens.get(rootID) !== token) return
+          if (disposed || finishTokens.get(event.sessionID) !== token) return
           if (session !== null) {
             if (isAutomatedBackgroundSession(session)) return
             if (session.agent !== undefined && session.agent !== '') {
@@ -197,7 +198,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
                   staleTime: 5 * 60_000,
                 })
                 .catch(() => undefined)
-              if (disposed || finishTokens.get(rootID) !== token) return
+              if (disposed || finishTokens.get(event.sessionID) !== token) return
               if (isAutomatedBackgroundSession(session, collectExcludedAutomatedAgentIds(agents))) return
             }
           }
@@ -207,7 +208,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
         bumpToken(event.sessionID)
         queue.onExecutionInterrupted(event.sessionID)
       } else if (event.type === 'deleted') {
-        bumpToken(event.sessionID)
+        finishTokens.delete(event.sessionID)
         queue.onSessionDeleted(event.sessionID)
       }
     })
@@ -379,6 +380,11 @@ function SessionPopupSurface({
       <DialogContent
         data-session-popup
         keyboardAware
+        onEscapeKeyDown={(event) => {
+          if (event.target instanceof Element && event.target.hasAttribute('data-form-custom-input')) {
+            event.preventDefault()
+          }
+        }}
         onOpenAutoFocus={onOpenAutoFocus}
         className="max-w-[calc(100vw-2rem)] sm:max-w-xl max-h-[85dvh] flex flex-col gap-0 p-0 overflow-hidden rounded-xl border border-border/70"
       >

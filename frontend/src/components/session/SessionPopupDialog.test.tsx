@@ -30,6 +30,7 @@ import {
   formReplied,
   permissionAsked,
   permissionReplied,
+  sessionCreated,
   sessionExecutionFailed,
   sessionExecutionStarted,
   sessionExecutionSucceeded,
@@ -708,6 +709,112 @@ describe('SessionPopupDialog', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+  })
+
+  it('does not drop a root finished popup when a child session event arrives during the finish check', async () => {
+    const rootID = BACKGROUND_SESSION_ID
+    const childID = 'ses_child_race'
+    const sessions = makeSessions()
+    const rootSession = sessions[rootID]
+    const sessionGate = createDeferred<FetchRouteResult>()
+    const routes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: new RegExp(`^/api/opencode/api/session/${rootID}$`),
+        respond: () => sessionGate.promise,
+      },
+      ...buildRoutes({
+        sessions: {
+          ...sessions,
+          [childID]: makeSession({
+            id: childID,
+            title: 'Child race',
+            parentID: rootID,
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    ]
+    const { eventStream, fetchFake } = renderPopup({ routes })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(rootID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${rootID}`).length).toBeGreaterThanOrEqual(1)
+    })
+
+    await pushEvents(
+      eventStream,
+      sessionCreated(childID, { directory: repo.fullPath }, { parentID: rootID }),
+      sessionExecutionStarted(childID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(childID, { directory: repo.fullPath }),
+    )
+    sessionGate.resolve({ json: { data: rootSession } })
+
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('does not show a popup or toast while settings load when background session popups are disabled', async () => {
+    const settings = makeSettingsResponse({
+      preferences: makeUserPreferences({ backgroundSessionPopups: false }),
+    })
+    const settingsGate = createDeferred<FetchRouteResult>()
+    const routes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: '/api/settings',
+        respond: () => settingsGate.promise,
+      },
+      ...buildRoutes({ settings }),
+    ]
+    const { eventStream, fetchFake } = renderPopup({ routes })
+    await connectTestEventStream(eventStream)
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', '/api/settings').length).toBeGreaterThanOrEqual(1)
+    })
+
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+    await waitForQuiet(200)
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Permission needed')).not.toBeInTheDocument()
+
+    settingsGate.resolve({ json: settings })
+    await waitForQuiet(300)
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Permission needed')).not.toBeInTheDocument()
+  })
+
+  it('collapses a custom answer on Escape before dismissing the question popup', async () => {
+    const form = makeForm({
+      id: 'form-custom-popup',
+      sessionID: BACKGROUND_SESSION_ID,
+      title: 'Pick an environment',
+      fields: [
+        {
+          key: 'q0',
+          title: 'Environment',
+          type: 'string',
+          custom: true,
+          options: [{ value: 'staging', label: 'Staging' }],
+        },
+      ],
+    })
+    const { eventStream } = renderPopup()
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, formCreated(form, { directory: repo.fullPath }))
+    expect(await screen.findByText('Pick an environment')).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Other...' }))
+    expect(screen.getByLabelText('Other answer for Environment')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByLabelText('Other answer for Environment')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('closes background permission and form popups when resolved remotely', async () => {
