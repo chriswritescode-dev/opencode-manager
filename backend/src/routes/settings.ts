@@ -260,6 +260,35 @@ function handleOpenCodeDirectoryFileError(c: Context, cause: unknown, operation:
   return c.json({ error: `Failed to ${operation} OpenCode directory file` }, 500)
 }
 
+const SKILL_OPERATION_ERROR_STATUS: ReadonlyArray<readonly [string, 400 | 404]> = [
+  ['Invalid repoId', 400],
+  ['not found', 404],
+  ['Invalid skill name', 400],
+]
+
+function handleSkillError(
+  c: Context,
+  cause: unknown,
+  operation: 'get' | 'update' | 'delete',
+  zodMessage: string,
+  includeZodDetails: boolean,
+) {
+  logger.error(`Failed to ${operation} skill:`, cause)
+
+  if (cause instanceof z.ZodError) {
+    return c.json(includeZodDetails ? { error: zodMessage, details: cause.issues } : { error: zodMessage }, 400)
+  }
+
+  if (cause instanceof Error) {
+    const status = matchErrorStatus(SKILL_OPERATION_ERROR_STATUS, cause)
+    if (status) {
+      return c.json({ error: cause.message }, status)
+    }
+  }
+
+  return c.json({ error: `Failed to ${operation} skill` }, 500)
+}
+
 const SKILL_INSTALL_ERROR_STATUS: ReadonlyArray<readonly [string, 400 | 404 | 409]> = [
   ['already exists', 409],
   ['404', 404],
@@ -1133,20 +1162,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
       const skill = await getSkill(db, openCodeClient, name, scope, repoId)
       return c.json(skill)
     } catch (error) {
-      logger.error('Failed to get skill:', error)
-      if (error instanceof z.ZodError) {
-        return c.json({ error: 'Invalid scope parameter. Must be "global" or "project"' }, 400)
-      }
-      if (error instanceof Error && error.message.includes('Invalid repoId')) {
-        return c.json({ error: error.message }, 400)
-      }
-      if (error instanceof Error && error.message.includes('not found')) {
-        return c.json({ error: error.message }, 404)
-      }
-      if (error instanceof Error && error.message.includes('Invalid skill name')) {
-        return c.json({ error: error.message }, 400)
-      }
-      return c.json({ error: 'Failed to get skill' }, 500)
+      return handleSkillError(c, error, 'get', 'Invalid scope parameter. Must be "global" or "project"', false)
     }
   })
 
@@ -1186,20 +1202,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
 
       return c.json({ ...skill, ...await reloadOpenCodeForChange(openCodeClient, deps) })
     } catch (error) {
-      logger.error('Failed to update skill:', error)
-      if (error instanceof z.ZodError) {
-        return c.json({ error: 'Invalid request data', details: error.issues }, 400)
-      }
-      if (error instanceof Error && error.message.includes('Invalid repoId')) {
-        return c.json({ error: error.message }, 400)
-      }
-      if (error instanceof Error && error.message.includes('not found')) {
-        return c.json({ error: error.message }, 404)
-      }
-      if (error instanceof Error && error.message.includes('Invalid skill name')) {
-        return c.json({ error: error.message }, 400)
-      }
-      return c.json({ error: 'Failed to update skill' }, 500)
+      return handleSkillError(c, error, 'update', 'Invalid request data', true)
     }
   })
 
@@ -1217,20 +1220,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
 
       return c.json({ success: true, ...await reloadOpenCodeForChange(openCodeClient, deps) })
     } catch (error) {
-      logger.error('Failed to delete skill:', error)
-      if (error instanceof z.ZodError) {
-        return c.json({ error: 'Invalid scope parameter. Must be "global" or "project"' }, 400)
-      }
-      if (error instanceof Error && error.message.includes('Invalid repoId')) {
-        return c.json({ error: error.message }, 400)
-      }
-      if (error instanceof Error && error.message.includes('not found')) {
-        return c.json({ error: error.message }, 404)
-      }
-      if (error instanceof Error && error.message.includes('Invalid skill name')) {
-        return c.json({ error: error.message }, 400)
-      }
-      return c.json({ error: 'Failed to delete skill' }, 500)
+      return handleSkillError(c, error, 'delete', 'Invalid scope parameter. Must be "global" or "project"', false)
     }
   })
 
