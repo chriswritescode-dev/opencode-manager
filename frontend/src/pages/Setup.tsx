@@ -1,11 +1,8 @@
-import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useAuth } from '@/hooks/useAuth'
-import { Button } from '@/components/ui/button'
-import { AuthField, AuthPageShell } from '@/components/auth/AuthForm'
-import { Loader2, UserPlus } from 'lucide-react'
+import { AuthField, AuthPageShell, AuthSubmitButton } from '@/components/auth/AuthForm'
+import { useSignUpSubmit } from '@/hooks/useSignUpSubmit'
 
 const setupSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -16,9 +13,7 @@ const setupSchema = z.object({
 type SetupFormData = z.infer<typeof setupSchema>
 
 export function Setup() {
-  const { signUpWithEmail } = useAuth()
-  const [error, setError] = useState<string | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { error, isSubmitting, submitSignUp } = useSignUpSubmit()
 
   const {
     register,
@@ -28,22 +23,9 @@ export function Setup() {
     resolver: zodResolver(setupSchema),
   })
 
-  const onSubmit = async (data: SetupFormData) => {
-    setError(null)
-    setIsSubmitting(true)
-    try {
-      const result = await signUpWithEmail(data.email, data.password, data.name)
-      if (result.error) {
-        setError(result.error)
-      }
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   return (
     <AuthPageShell subtitle="Create Admin Account" error={error}>
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <form onSubmit={handleSubmit(submitSignUp)} className="space-y-4">
         <AuthField
           id="name"
           label="Name"
@@ -68,14 +50,7 @@ export function Setup() {
           registration={register('password')}
           error={errors.password}
         />
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <UserPlus className="mr-2 h-4 w-4" />
-          )}
-          Create Admin Account
-        </Button>
+        <AuthSubmitButton label="Create Admin Account" isSubmitting={isSubmitting} />
       </form>
     </AuthPageShell>
   )

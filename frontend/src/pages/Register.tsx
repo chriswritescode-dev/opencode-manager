@@ -1,12 +1,9 @@
-import { useState } from 'react'
 import { Link, useLoaderData } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useAuth } from '@/hooks/useAuth'
-import { Button } from '@/components/ui/button'
-import { AuthField, AuthPageShell } from '@/components/auth/AuthForm'
-import { Loader2, UserPlus } from 'lucide-react'
+import { AuthField, AuthPageShell, AuthSubmitButton } from '@/components/auth/AuthForm'
+import { useSignUpSubmit } from '@/hooks/useSignUpSubmit'
 import type { AuthConfig } from '@/lib/auth-loaders'
 
 const registerSchema = z.object({
@@ -22,10 +19,8 @@ const registerSchema = z.object({
 type RegisterFormData = z.infer<typeof registerSchema>
 
 export function Register() {
-  const { signUpWithEmail } = useAuth()
   const { config } = useLoaderData<{ config: AuthConfig }>()
-  const [error, setError] = useState<string | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { error, isSubmitting, submitSignUp } = useSignUpSubmit()
 
   const {
     register,
@@ -34,19 +29,6 @@ export function Register() {
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
   })
-
-  const onSubmit = async (data: RegisterFormData) => {
-    setError(null)
-    setIsSubmitting(true)
-    try {
-      const result = await signUpWithEmail(data.email, data.password, data.name)
-      if (result.error) {
-        setError(result.error)
-      }
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
 
   return (
     <AuthPageShell
@@ -61,7 +43,7 @@ export function Register() {
         </p>
       }
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <form onSubmit={handleSubmit(submitSignUp)} className="space-y-4">
         <AuthField
           id="name"
           label="Name"
@@ -94,14 +76,10 @@ export function Register() {
           registration={register('confirmPassword')}
           error={errors.confirmPassword}
         />
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <UserPlus className="mr-2 h-4 w-4" />
-          )}
-          {config.isFirstUser ? 'Create Admin Account' : 'Create Account'}
-        </Button>
+        <AuthSubmitButton
+          label={config.isFirstUser ? 'Create Admin Account' : 'Create Account'}
+          isSubmitting={isSubmitting}
+        />
       </form>
     </AuthPageShell>
   )

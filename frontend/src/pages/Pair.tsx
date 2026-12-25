@@ -10,8 +10,8 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { readFailureMessage } from '@/components/jsonValue'
 import { Button } from '@/components/ui/button'
+import { AuthPageShell } from '@/components/auth/AuthForm'
 import { useAuth } from '@/hooks/useAuth'
-import { useTheme } from '@/hooks/useTheme'
 import { getSession } from '@/lib/auth-client'
 
 type PairState = 'redeeming' | 'missing' | 'error'
@@ -36,7 +36,6 @@ function readPairingCode(pathname: string, hash: string): string | null {
 
 export function Pair() {
   const navigate = useNavigate()
-  const theme = useTheme()
   const { signInWithPairingCode } = useAuth()
   const [code] = useState(() => readPairingCode(window.location.pathname, window.location.hash))
   const [initialErrorMessage] = useState(() => {
@@ -96,49 +95,37 @@ export function Pair() {
   }, [code, initialErrorMessage, navigate, signInWithPairingCode])
 
   return (
-    <div className="h-full overflow-y-auto bg-gradient-to-br from-background via-background to-background p-4">
-      <div className="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center space-y-6">
-        <div className="flex flex-col items-center space-y-2">
-          <img
-            src={theme === 'light' ? '/opencode-wordmark-light.svg' : '/opencode-wordmark-dark.svg'}
-            alt="OpenCode Manager"
-            className="h-8 w-auto"
-          />
+    <AuthPageShell error={null}>
+      {state === 'redeeming' && (
+        <div className="flex items-center justify-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <p className="text-sm text-muted-foreground">Signing you in…</p>
         </div>
+      )}
 
-        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
-          {state === 'redeeming' && (
-            <div className="flex items-center justify-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <p className="text-sm text-muted-foreground">Signing you in…</p>
-            </div>
-          )}
+      {state === 'missing' && (
+        <>
+          <Alert>
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>No pairing code was found</AlertDescription>
+          </Alert>
+          <Button asChild variant="outline" className="w-full">
+            <Link to="/login">Sign in</Link>
+          </Button>
+        </>
+      )}
 
-          {state === 'missing' && (
-            <>
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription>No pairing code was found</AlertDescription>
-              </Alert>
-              <Button asChild variant="outline" className="w-full">
-                <Link to="/login">Sign in</Link>
-              </Button>
-            </>
-          )}
-
-          {state === 'error' && (
-            <>
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription>{errorMessage}</AlertDescription>
-              </Alert>
-              <Button asChild variant="outline" className="w-full">
-                <Link to="/login">Sign in</Link>
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+      {state === 'error' && (
+        <>
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
+          <Button asChild variant="outline" className="w-full">
+            <Link to="/login">Sign in</Link>
+          </Button>
+        </>
+      )}
+    </AuthPageShell>
   )
 }
