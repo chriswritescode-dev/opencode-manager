@@ -184,7 +184,7 @@ describe('useVoiceConversation', () => {
       isPaused: false,
       error: null,
     })
-    useVoiceConversationStore.setState({ readRepliesAloud: true })
+    useVoiceConversationStore.setState({ readRepliesAloud: true, activeVoiceCount: 0 })
     sttListeners.clear()
     harness.putSessionInstruction.mockResolvedValue(undefined)
     harness.removeSessionInstruction.mockResolvedValue(undefined)
@@ -860,6 +860,30 @@ describe('useVoiceConversation', () => {
     rerender(createProps({ status: 'idle', messages: [assistantMessage('msg_1', 'Working on it'), assistantMessage('msg_2', 'Done')] }))
     await waitFor(() => expect(result.current.phase).toBe('listening'))
     expect(harness.speakMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('tracks active voice conversation count while running and releases it on stop or unmount', async () => {
+    const { result, unmount } = renderHook(
+      (props: UseVoiceConversationInput) => useVoiceConversation(props, collaborators),
+      { initialProps: createProps() },
+    )
+
+    expect(useVoiceConversationStore.getState().activeVoiceCount).toBe(0)
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    expect(useVoiceConversationStore.getState().activeVoiceCount).toBe(1)
+
+    act(() => result.current.exit())
+    expect(result.current.phase).toBe('off')
+    expect(useVoiceConversationStore.getState().activeVoiceCount).toBe(0)
+
+    act(() => result.current.start())
+    await waitFor(() => expect(result.current.phase).toBe('listening'))
+    expect(useVoiceConversationStore.getState().activeVoiceCount).toBe(1)
+
+    unmount()
+    expect(useVoiceConversationStore.getState().activeVoiceCount).toBe(0)
   })
 
   it('marks a reply with nothing to read as heard and listens again', async () => {

@@ -206,6 +206,51 @@ describe('WebSpeechRecognizer', () => {
     vi.useRealTimers()
   })
 
+  it('unsubscribing one callback leaves other subscribers notified', async () => {
+    const rec = createRecognizer()
+    const firstResult = vi.fn()
+    const secondResult = vi.fn()
+    const firstEnd = vi.fn()
+    const secondEnd = vi.fn()
+    const unsubscribeFirstResult = rec.onResult(firstResult)
+    rec.onResult(secondResult)
+    const unsubscribeFirstEnd = rec.onEnd(firstEnd)
+    rec.onEnd(secondEnd)
+    await rec.start()
+
+    unsubscribeFirstResult()
+    unsubscribeFirstEnd()
+    fakeRec.onresult!(makeResultEvent(0, [
+      { isFinal: true, transcript: 'hello', confidence: 0.9 },
+    ]))
+    fakeRec.onend!(new Event('end'))
+
+    expect(firstResult).not.toHaveBeenCalled()
+    expect(secondResult).toHaveBeenCalledTimes(1)
+    expect(firstEnd).not.toHaveBeenCalled()
+    expect(secondEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears pending inactivity timeout when the last end subscriber unsubscribes', async () => {
+    const rec = createRecognizer()
+    const unsubscribeFirst = rec.onEnd(vi.fn())
+    const unsubscribeSecond = rec.onEnd(vi.fn())
+    await rec.start()
+
+    vi.useFakeTimers()
+
+    fakeRec.onresult!(makeResultEvent(0, [
+      { isFinal: true, transcript: 'test', confidence: 1.0 },
+    ]))
+
+    unsubscribeFirst()
+    unsubscribeSecond()
+
+    vi.advanceTimersByTime(2000)
+    expect(fakeRec.stop).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
   it('uses the provided inactivity timeout instead of the default', async () => {
     const rec = createRecognizer()
     await rec.start({ inactivityTimeoutMs: 500 })

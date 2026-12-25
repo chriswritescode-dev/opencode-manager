@@ -1,6 +1,6 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 import type { FormInfo, GoalState, PermissionRequest } from '@opencode-manager/shared/opencode'
@@ -56,6 +56,7 @@ import {
   useForms,
   usePermissions,
   useSSEHealth,
+  type SessionExecutionEvent,
 } from './event-context'
 
 const pendingForm: FormInfo = {
@@ -208,6 +209,33 @@ function CacheResolutionHarness({ sessionID }: { sessionID: string }) {
   return (
     <div>
       <div data-testid="repo-id">{repoId ?? 'none'}</div>
+    </div>
+  )
+}
+
+function ExecutionProbe({ onEvent }: { onEvent: (event: SessionExecutionEvent) => void }) {
+  const { permissions, forms, subscribeExecutionEvents } = useEventContext()
+  useEffect(() => subscribeExecutionEvents(onEvent), [subscribeExecutionEvents, onEvent])
+
+  return (
+    <div>
+      <div data-testid="permission-items">{permissions.items.map((item) => item.id).join(',')}</div>
+      <div data-testid="form-items">{forms.items.map((item) => item.id).join(',')}</div>
+      <button onClick={() => void permissions.syncForSession('/repo', 'session-1')}>Sync Permissions Items</button>
+      <button onClick={() => void forms.syncForSession('/repo', 'session-1')}>Sync Forms Items</button>
+    </div>
+  )
+}
+
+function PermissionToastProbe() {
+  const { permissions, getRepoIdForSession } = useEventContext()
+  const location = useLocation()
+  return (
+    <div>
+      <div data-testid="toast-repo">{getRepoIdForSession('session-other') ?? 'none'}</div>
+      <div data-testid="toast-dialog">{String(permissions.showDialog)}</div>
+      <div data-testid="toast-path">{location.pathname}</div>
+      <button onClick={() => permissions.setShowDialog(false)}>Hide permission dialog</button>
     </div>
   )
 }
@@ -2770,5 +2798,170 @@ describe('EventProvider permissions and forms', () => {
     await waitFor(() =>
       expect(pendingForms(harness.fetchFake)).toContainEqual({ serverId: 'srv_remote', directory: '/remote/repo' }),
     )
+  })
+
+  it('exposes all pending permissions and forms through items', async () => {
+    const harness = await renderProvider({
+      api: {
+        permissions: [pendingPermission, secondPendingPermission],
+        forms: [pendingForm, secondPendingForm],
+      },
+      ui: <ExecutionProbe onEvent={() => undefined} />,
+    })
+
+    await harness.user.click(screen.getByRole('button', { name: 'Sync Permissions Items' }))
+    await harness.user.click(screen.getByRole('button', { name: 'Sync Forms Items' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('permission-items')).toHaveTextContent('permission-1,permission-2')
+      expect(screen.getByTestId('form-items')).toHaveTextContent('form-1,form-2')
+    })
+  })
+
+  it('delivers execution lifecycle events to subscribers', async () => {
+    const events: SessionExecutionEvent[] = []
+    const onEvent = (event: SessionExecutionEvent) => {
+      events.push(event)
+    }
+    const harness = await renderProvider({ ui: <ExecutionProbe onEvent={onEvent} /> })
+    act(() => {
+      useSessionStatus.getState().setSessionParent('session-1', null)
+    })
+
+    harness.push(
+      sessionExecutionStarted('session-1', { directory: '/repo' }),
+      sessionExecutionSucceeded('session-1', { directory: '/repo' }),
+      sessionExecutionFailed('session-1', 'boom', { directory: '/repo' }),
+      sessionExecutionInterrupted('session-1', 'user', { directory: '/repo' }),
+      sessionDeleted('session-1', { directory: '/repo' }),
+    )
+
+    await waitFor(() => {
+      expect(events).toEqual([
+        { type: 'started', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'succeeded', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'failed', sessionID: 'session-1', serverId: 'local', directory: '/repo', error: 'boom' },
+        { type: 'interrupted', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'deleted', sessionID: 'session-1', serverId: 'local' },
+      ])
+    })
+  })
+
+  it('resolves uncached session ancestry before delivering a succeeded event', async () => {
+    const deferred = createDeferred<FetchRouteResult>()
+    const events: SessionExecutionEvent[] = []
+    let requested = false
+    let requestedAtCall = false
+    const onEvent = (event: SessionExecutionEvent) => {
+      requestedAtCall = requested
+      events.push(event)
+    }
+    const harness = await renderProvider({
+      ui: <ExecutionProbe onEvent={onEvent} />,
+      api: {
+        sessionResponder: () => {
+          requested = true
+          return deferred.promise
+        },
+      },
+    })
+    act(() => {
+      useSessionStatus.getState().setSessionParent('parent-1', null)
+    })
+
+    harness.push(sessionExecutionSucceeded('child-1', { directory: '/repo' }))
+
+    expect(events).toHaveLength(0)
+    expect(harness.fetchFake.findRequests('GET', `${localApi}/session/child-1`)).toHaveLength(1)
+
+    await act(async () => {
+      deferred.resolve({
+        json: {
+          data: makeSession({ id: 'child-1', parentID: 'parent-1', location: { directory: '/repo' } }),
+        },
+      })
+      await deferred.promise
+    })
+
+    await waitFor(() => {
+      expect(events).toEqual([
+        { type: 'succeeded', sessionID: 'child-1', serverId: 'local', directory: '/repo' },
+      ])
+    })
+    expect(requestedAtCall).toBe(true)
+  })
+
+  it('waits for an in-flight ancestry lookup before delivering a succeeded event', async () => {
+    const deferred = createDeferred<FetchRouteResult>()
+    const events: SessionExecutionEvent[] = []
+    const onEvent = (event: SessionExecutionEvent) => {
+      events.push(event)
+    }
+    const childSession = makeSession({
+      id: 'child-1',
+      parentID: 'parent-1',
+      location: { directory: '/repo' },
+    })
+    const parentSession = makeSession({
+      id: 'parent-1',
+      location: { directory: '/repo' },
+    })
+    const harness = await renderProvider({
+      ui: <ExecutionProbe onEvent={onEvent} />,
+      api: {
+        sessionResponder: (_request, params) => {
+          if (params.sessionID === 'child-1') return deferred.promise
+          if (params.sessionID === 'parent-1') return { json: { data: parentSession } }
+          return { status: 404, json: { error: 'Session not found' } }
+        },
+      },
+    })
+
+    harness.push(permissionAsked(childSessionPermission, { directory: '/repo' }))
+    await waitFor(() =>
+      expect(harness.fetchFake.findRequests('GET', `${localApi}/session/child-1`)).toHaveLength(1),
+    )
+
+    harness.push(sessionExecutionSucceeded('child-1', { directory: '/repo' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(events).toHaveLength(0)
+
+    await act(async () => {
+      deferred.resolve({ json: { data: childSession } })
+      await deferred.promise
+    })
+
+    await waitFor(() => {
+      expect(events).toEqual([
+        { type: 'succeeded', sessionID: 'child-1', serverId: 'local', directory: '/repo' },
+      ])
+    })
+    expect(useSessionStatus.getState().parents.get('child-1')).toBe('parent-1')
+    expect(useSessionStatus.getState().parents.get('parent-1')).toBeNull()
+    expect(harness.fetchFake.findRequests('GET', `${localApi}/session/child-1`)).toHaveLength(1)
+  })
+
+  it('navigates to another session when clicking View on the pending permissions toast', async () => {
+    act(() => {
+      useSessionStatus.getState().setSessionDirectory('session-other', '/repo')
+    })
+    const harness = await renderProvider({
+      route: '/repos/123/sessions/session-view',
+      ui: <PermissionToastProbe />,
+      api: { repos: [makeRepo({ id: 123, fullPath: '/repo' })] },
+    })
+    await waitFor(() => expect(screen.getByTestId('toast-repo')).toHaveTextContent('123'))
+    await harness.user.click(screen.getByRole('button', { name: 'Hide permission dialog' }))
+    harness.push(permissionAsked(otherSessionPermission, { directory: '/repo' }))
+
+    expect(await screen.findByText('1 pending permission')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('toast-path')).toHaveTextContent('/repos/123/sessions/session-other')
+      expect(screen.getByTestId('toast-dialog')).toHaveTextContent('true')
+    })
   })
 })

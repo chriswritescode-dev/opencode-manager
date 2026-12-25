@@ -108,12 +108,12 @@ export function useSTT(userId = 'default') {
 
     const rec = recognizer.current
 
-    rec.onResult((result: SpeechRecognitionResult) => {
+    const unsubscribeResult = rec.onResult((result: SpeechRecognitionResult) => {
       setIsProcessing(false)
       setTranscript((prev) => appendTranscriptSegment(prev, result.transcript))
     })
 
-    rec.onInterimResult((interim: string) => {
+    const unsubscribeInterimResult = rec.onInterimResult((interim: string) => {
       pendingInterimRef.current = interim.trim()
       if (interimRafRef.current != null) return
       interimRafRef.current = requestAnimationFrame(() => {
@@ -122,17 +122,17 @@ export function useSTT(userId = 'default') {
       })
     })
 
-    rec.onError((errorMessage: string) => {
+    const unsubscribeError = rec.onError((errorMessage: string) => {
       setIsProcessing(false)
       setIsRecording(false)
       flashError(errorMessage)
     })
 
-    rec.onEnd(() => {
+    const unsubscribeEnd = rec.onEnd(() => {
       resetToIdle()
     })
 
-    rec.onStart(() => {
+    const unsubscribeStart = rec.onStart(() => {
       setIsStarting(false)
       isStartingRef.current = false
       setIsRecording(true)
@@ -142,7 +142,11 @@ export function useSTT(userId = 'default') {
     })
 
     return () => {
-      rec.clearCallbacks()
+      unsubscribeResult()
+      unsubscribeInterimResult()
+      unsubscribeError()
+      unsubscribeStart()
+      unsubscribeEnd()
       if (interimRafRef.current != null) {
         cancelAnimationFrame(interimRafRef.current)
         interimRafRef.current = null

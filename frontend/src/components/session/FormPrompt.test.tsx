@@ -875,4 +875,42 @@ describe('FormPrompt', () => {
       expect(onAskSideQuestion).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe('dialog variant', () => {
+    it('renders fields without sheet controls, submits answers, and cancels from the footer', async () => {
+      const onReply = vi.fn().mockResolvedValue(undefined)
+      const onCancel = vi.fn().mockResolvedValue(undefined)
+      render(<FormPrompt variant="dialog" form={selectForm} onReply={onReply} onCancel={onCancel} />)
+
+      expect(screen.queryByRole('button', { name: 'Drag to minimize' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Minimize form' })).not.toBeInTheDocument()
+      expect(screen.getByText('Environment')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Production' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
+      await waitFor(() => expect(onReply).toHaveBeenCalledWith('form-1', { q0: 'production' }))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel question' }))
+      await waitFor(() => expect(onCancel).toHaveBeenCalledWith('form-1'))
+    })
+
+    it('does not minimize or cancel on Escape', async () => {
+      const onMinimize = vi.fn()
+      const onCancel = vi.fn().mockResolvedValue(undefined)
+      render(
+        <FormPrompt
+          variant="dialog"
+          form={selectForm}
+          onReply={vi.fn()}
+          onCancel={onCancel}
+          onMinimize={onMinimize}
+        />
+      )
+
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+
+      expect(onMinimize).not.toHaveBeenCalled()
+      expect(onCancel).not.toHaveBeenCalled()
+    })
+  })
 })

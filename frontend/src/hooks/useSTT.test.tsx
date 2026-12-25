@@ -803,4 +803,22 @@ describe('useSTT builtin provider lifecycle', () => {
     expect(onEndOfSpeech).not.toHaveBeenCalled()
     expect(result.current.isEndpointing).toBe(false)
   })
+
+  it('keeps another mounted hook subscribed when one unmounts', async () => {
+    const first = renderStt('builtin')
+    const second = renderStt('builtin')
+
+    await act(async () => {
+      await second.result.current.startRecording()
+    })
+    expect(second.result.current.isRecording).toBe(true)
+
+    first.unmount()
+    act(() => {
+      recognition.instances[0].onend?.(new Event('end'))
+    })
+
+    expect(second.result.current.isRecording).toBe(false)
+    expect(second.result.current.state).toBe('idle')
+  })
 })

@@ -28,6 +28,9 @@ export function useDictation(userId = 'default') {
   const pendingRef = useRef<((text: string) => void) | null>(null)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastErrorRef = useRef<string | null>(null)
+  const startedHereRef = useRef(false)
+  const abortRecordingRef = useRef(abortRecording)
+  abortRecordingRef.current = abortRecording
 
   const settle = useCallback((text: string) => {
     if (timeoutRef.current) {
@@ -65,13 +68,22 @@ export function useDictation(userId = 'default') {
   useEffect(() => {
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
+      if (startedHereRef.current) abortRecordingRef.current()
     }
   }, [])
+
+  useEffect(() => {
+    if (!isRecording) return
+    return () => {
+      startedHereRef.current = false
+    }
+  }, [isRecording])
 
   const start = useCallback(async () => {
     stopTts?.()
     clear()
     textRef.current = ''
+    startedHereRef.current = true
     await startRecording()
   }, [clear, startRecording, stopTts])
 
