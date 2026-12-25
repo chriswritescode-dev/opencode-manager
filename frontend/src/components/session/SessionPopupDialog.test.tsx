@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type {
   PermissionRequest,
   SessionMessageAssistant,
@@ -30,7 +31,7 @@ import {
   sessionExecutionFailed,
   sessionExecutionSucceeded,
 } from '@/test/fixtures/events'
-import type { FetchRoute } from '@/test/fetchFake'
+import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 
 const repo = makeRepo({ id: 1, name: 'demo', fullPath: '/workspace/demo' })
 const VIEWED_SESSION_ID = 'ses_viewed'
@@ -185,6 +186,19 @@ function renderPopup(options: RenderPopupOptions = {}) {
 function SettingsProbe() {
   const { preferences } = useSettings()
   return <span data-testid="popup-setting">{String(preferences?.backgroundSessionPopups ?? 'default')}</span>
+}
+
+function NavigateToSessionButton({ to }: { to: string }) {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(to)}>Leave session</button>
+}
+
+function createDeferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((next) => {
+    resolve = next
+  })
+  return { promise, resolve }
 }
 
 async function pushEvents(
@@ -434,5 +448,146 @@ describe('SessionPopupDialog', () => {
       formReplied(form.id, BACKGROUND_SESSION_ID, { q0: 'Yes' }, { directory: repo.fullPath }),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('does not show a blocked toast when advancing to the next pending permission', async () => {
+    const firstPermission: PermissionRequest = {
+      ...backgroundPermission,
+      id: 'perm-first',
+      resources: ['echo first'],
+    }
+    const secondPermission: PermissionRequest = {
+      ...backgroundPermission,
+      id: 'perm-second',
+      resources: ['echo second'],
+    }
+    const { eventStream } = renderPopup()
+    await connectTestEventStream(eventStream)
+    await pushEvents(
+      eventStream,
+      permissionAsked(firstPermission, { directory: repo.fullPath }),
+      permissionAsked(secondPermission, { directory: repo.fullPath }),
+    )
+
+    expect(await screen.findByText('echo first')).toBeInTheDocument()
+    expect(screen.queryByText('Permission needed')).not.toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+
+    expect(await screen.findByText('echo second')).toBeInTheDocument()
+    expect(screen.queryByText('Permission needed')).not.toBeInTheDocument()
+  })
+
+  it('re-presents pending popups when the setting is switched off and on', async () => {
+    const { eventStream, queryClient } = renderPopup({ ui: <SettingsProbe /> })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+    expect(await screen.findByText('Permission Request')).toBeInTheDocument()
+
+    act(() => {
+      queryClient.setQueryData(['settings', 'default'], makeSettingsResponse({
+        preferences: makeUserPreferences({ backgroundSessionPopups: false }),
+      }))
+    })
+    await waitFor(() => expect(screen.queryByText('Permission Request')).not.toBeInTheDocument())
+
+    act(() => {
+      queryClient.setQueryData(['settings', 'default'], makeSettingsResponse({
+        preferences: makeUserPreferences({ backgroundSessionPopups: true }),
+      }))
+    })
+    expect(await screen.findByText('Permission Request')).toBeInTheDocument()
+  })
+
+  it('presents pending popups after leaving the session that owns them', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    const viewedPermission: PermissionRequest = {
+      id: 'perm-viewed-popup',
+      sessionID: VIEWED_SESSION_ID,
+      action: 'bash',
+      resources: ['echo viewed'],
+      metadata: {},
+    }
+    const { eventStream } = renderPopup({
+      ui: <NavigateToSessionButton to={`/repos/1/sessions/${BACKGROUND_SESSION_ID}`} />,
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(viewedPermission, { directory: repo.fullPath }))
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    expect(screen.queryByText('Permission Request')).not.toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Leave session' }))
+
+    expect(await screen.findByText('Allow bash?')).toBeInTheDocument()
+  })
+
+  it('updates a popup to the parent title and subagent chip when ancestry resolves later', async () => {
+    const childSessionID = 'ses_child'
+    const parentSessionID = 'ses_parent'
+    const childSession = makeSession({
+      id: childSessionID,
+      title: 'Child task',
+      parentID: parentSessionID,
+      location: { directory: repo.fullPath },
+    })
+    const parentSession = makeSession({
+      id: parentSessionID,
+      title: 'Parent task',
+      location: { directory: repo.fullPath },
+    })
+    const childPermission: PermissionRequest = {
+      id: 'perm-child',
+      sessionID: childSessionID,
+      action: 'bash',
+      resources: ['echo child'],
+      metadata: {},
+    }
+    const deferred = createDeferred<FetchRouteResult>()
+    const routes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: `/api/opencode/api/session/${childSessionID}`,
+        respond: () => deferred.promise,
+      },
+      ...buildRoutes({
+        sessions: {
+          ...makeSessions(),
+          [childSessionID]: childSession,
+          [parentSessionID]: parentSession,
+        },
+      }),
+    ]
+    const { eventStream } = renderPopup({ routes })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(childPermission, { directory: repo.fullPath }))
+    expect(await screen.findByText('Permission Request')).toBeInTheDocument()
+
+    await act(async () => {
+      deferred.resolve({ json: { data: childSession } })
+      await deferred.promise
+    })
+
+    expect(await screen.findByText('demo · Parent task')).toBeInTheDocument()
+    expect(await screen.findByText('Child task')).toBeInTheDocument()
+  })
+
+  it('keeps an open mobile popup when dictation starts', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    const { eventStream } = renderPopup()
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+    expect(await screen.findByText('Allow bash?')).toBeInTheDocument()
+
+    act(() => useVoiceConversationStore.setState({ activeVoiceCount: 1 }))
+
+    expect(screen.getByText('Allow bash?')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

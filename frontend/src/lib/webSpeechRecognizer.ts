@@ -490,24 +490,46 @@ export class WebSpeechRecognizer {
     return this.state;
   }
 
-  onResult(callback: (result: SpeechRecognitionResult) => void): void {
+  onResult(callback: (result: SpeechRecognitionResult) => void): () => void {
     this.onResultCallbacks.push(callback);
+    return () => {
+      this.onResultCallbacks = this.onResultCallbacks.filter((cb) => cb !== callback);
+    };
   }
 
-  onInterimResult(callback: (transcript: string) => void): void {
+  onInterimResult(callback: (transcript: string) => void): () => void {
     this.onInterimResultCallbacks.push(callback);
+    return () => {
+      this.onInterimResultCallbacks = this.onInterimResultCallbacks.filter((cb) => cb !== callback);
+    };
   }
 
-  onError(callback: (error: string) => void): void {
+  onError(callback: (error: string) => void): () => void {
     this.onErrorCallbacks.push(callback);
+    return () => {
+      this.onErrorCallbacks = this.onErrorCallbacks.filter((cb) => cb !== callback);
+    };
   }
 
-  onEnd(callback: () => void): void {
+  onEnd(callback: () => void): () => void {
     this.onEndCallbacks.push(callback);
+    return () => {
+      this.onEndCallbacks = this.onEndCallbacks.filter((cb) => cb !== callback);
+      this.releaseWhenUnused();
+    };
   }
 
-  onStart(callback: () => void): void {
+  onStart(callback: () => void): () => void {
     this.onStartCallbacks.push(callback);
+    return () => {
+      this.onStartCallbacks = this.onStartCallbacks.filter((cb) => cb !== callback);
+    };
+  }
+
+  private releaseWhenUnused(): void {
+    if (this.onEndCallbacks.length === 0) {
+      this.clearCallbacks();
+    }
   }
 
   clearCallbacks(): void {

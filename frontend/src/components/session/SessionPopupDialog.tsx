@@ -41,6 +41,7 @@ import { useVoiceConversationStore } from '@/stores/voiceConversationStore'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
+import { ErrorBanner } from '@/components/ui/error-banner'
 import { Textarea } from '@/components/ui/textarea'
 import { PermissionRequestDialog } from '@/components/session/PermissionRequestDialog'
 import { PermissionRequestDetails } from '@/components/session/PermissionRequestDetails'
@@ -57,6 +58,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
   const { preferences } = useSettings('default', { enabled: isAuthenticated })
   const popupsEnabled = preferences?.backgroundSessionPopups ?? true
   const voiceActive = useVoiceConversationStore((state) => state.activeVoiceCount > 0)
+  const sessionParents = useSessionStatus((state) => state.parents)
   const { permissions, forms, subscribeExecutionEvents } = useEventContext()
   const [activeItem, setActiveItem] = useState<BackgroundPopupItem | null>(null)
 
@@ -123,6 +125,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
             isMobile: isMobileRef.current,
             voiceActive: voiceActiveRef.current,
           }),
+        canNotifyBlocked: () => document.querySelector('[data-session-popup]') === null,
         onChange: (active) => setActiveItem(active),
         onNotifyBlocked: (item) => {
           showToast.info(blockedNotificationTitle(item), {
@@ -151,7 +154,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
 
   useEffect(() => {
     getQueue().syncPending(permissions.items, forms.items)
-  }, [getQueue, permissions.items, forms.items])
+  }, [getQueue, permissions.items, forms.items, popupsEnabled, permissions.viewedSessionId])
 
   useEffect(() => subscribeExecutionEvents((event) => {
     const queue = getQueue()
@@ -177,6 +180,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
     isMobile,
     voiceActive,
     hasViewedDesktopPermission,
+    sessionParents,
   ])
 
   useEffect(() => {
@@ -202,7 +206,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
     return <DesktopPermissionDialog />
   }
 
-  if (voiceActive || activeItem === null) {
+  if (activeItem === null) {
     return null
   }
 
@@ -212,7 +216,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
       item={activeItem}
       isMobile={isMobile}
       onDismiss={() => queueRef.current?.dismissActive()}
-      onComplete={() => queueRef.current?.completeActive()}
+      onComplete={() => queueRef.current?.completeActive(activeItem.key)}
     />
   )
 }
@@ -297,6 +301,7 @@ function SessionPopupSurface({
         ariaLabel={ariaLabel}
       >
         <div
+          data-session-popup
           className="flex min-h-0 flex-1 flex-col"
           style={keyboardHeight > 0 ? { paddingBottom: `${keyboardHeight}px` } : undefined}
         >
@@ -325,11 +330,12 @@ function SessionPopupSurface({
       }}
     >
       <DialogContent
+        data-session-popup
         keyboardAware
         onOpenAutoFocus={onOpenAutoFocus}
-        className="max-w-[calc(100vw-2rem)] sm:max-w-xl max-h-[85dvh] flex flex-col gap-0 p-0 overflow-hidden rounded-xl border border-border/80 shadow-2xl"
+        className="max-w-[calc(100vw-2rem)] sm:max-w-xl max-h-[85dvh] flex flex-col gap-0 p-0 overflow-hidden rounded-xl border border-border/70"
       >
-        <div className="shrink-0 border-b border-border/70 bg-muted/20 px-5 pt-4 pb-3.5 pr-12">
+        <div className="shrink-0 border-b border-border/70 bg-muted/40 px-5 pt-4 pb-3.5 pr-10">
           <DialogTitle className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight">
             {title}
           </DialogTitle>
@@ -337,7 +343,7 @@ function SessionPopupSurface({
         </div>
         <div className="flex min-h-0 flex-1 flex-col">{body}</div>
         {footer && (
-          <div className="shrink-0 border-t border-border/70 bg-muted/10 px-5 py-3.5">
+          <div className="shrink-0 border-t border-border/70 bg-muted/40 px-5 py-3.5">
             {footer}
           </div>
         )}
@@ -560,12 +566,8 @@ function ActiveSessionPopup({
     const lastMessageText = lastAssistantMessageText(previewData?.messages ?? [])
     body = (
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
-        {item.error && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs sm:text-sm text-destructive">
-            {item.error}
-          </div>
-        )}
-        <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-3">
+        {item.error && <ErrorBanner summary={item.error} />}
+        <div className="rounded-xl border border-border/70 bg-muted/40 px-3.5 py-3">
           {previewLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -678,27 +680,27 @@ function ActiveSessionPopup({
 function PopupKindIcon({ item }: { item: BackgroundPopupItem }) {
   if (item.kind === 'permission') {
     return (
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-warning">
         <ShieldAlert className="h-4 w-4" />
       </span>
     )
   }
   if (item.kind === 'form') {
     return (
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
         <MessageCircleQuestion className="h-4 w-4" />
       </span>
     )
   }
   if (item.error) {
     return (
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-destructive">
         <AlertCircle className="h-4 w-4" />
       </span>
     )
   }
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-success">
       <CheckCircle2 className="h-4 w-4" />
     </span>
   )

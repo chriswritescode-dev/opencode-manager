@@ -42,6 +42,7 @@ export interface BackgroundPopupQueueDeps {
   resolveRootSessionId: (sessionID: string) => string
   getActiveRootSessionIds: () => ReadonlySet<string>
   isSurfaceReady: () => boolean
+  canNotifyBlocked: () => boolean
   onChange: (activeItem: BackgroundPopupItem | null, queuedReadyCount: number) => void
   onNotifyBlocked: (item: BackgroundPopupItem) => void
   quietMs?: number
@@ -57,7 +58,7 @@ export interface BackgroundPopupQueue {
   onSessionDeleted: (sessionID: string) => void
   refresh: () => void
   dismissActive: () => void
-  completeActive: () => void
+  completeActive: (key: string) => void
   openNow: (key: string) => void
   getActive: () => BackgroundPopupItem | null
   dispose: () => void
@@ -236,6 +237,7 @@ export function createBackgroundSessionPopupQueue(
   let lastActive: BackgroundPopupItem | null = null
   let lastReadyCount = 0
   const dismissed = new Set<string>()
+  const deletedSessions = new Set<string>()
   const latestPermissions = new Map<string, PendingPermission>()
   const latestForms = new Map<string, PendingForm>()
 
@@ -458,6 +460,7 @@ export function createBackgroundSessionPopupQueue(
 
   function onExecutionFinished(sessionID: string, serverId: string, error?: string): void {
     if (disposed) return
+    if (deletedSessions.has(sessionID)) return
     const rootID = deps.resolveRootSessionId(sessionID)
     if (sessionID !== rootID) return
     if (!deps.isEnabled()) return
@@ -514,6 +517,7 @@ export function createBackgroundSessionPopupQueue(
 
   function onSessionDeleted(sessionID: string): void {
     if (disposed) return
+    deletedSessions.add(sessionID)
     for (const [key, entry] of [...queue.entries()]) {
       if (entry.item.sessionID !== sessionID && entry.item.rootID !== sessionID) continue
       deleteEntry(key)
@@ -594,7 +598,7 @@ export function createBackgroundSessionPopupQueue(
             moreCount: countReadyInQueue(),
           }
           if (queue.size === 0) stopTimer()
-        } else {
+        } else if (deps.canNotifyBlocked()) {
           for (const entry of queue.values()) {
             if (!isReady(entry) || entry.toasted) continue
             entry.toasted = true
@@ -624,8 +628,8 @@ export function createBackgroundSessionPopupQueue(
     refresh()
   }
 
-  function completeActive(): void {
-    if (disposed || !activeItem) return
+  function completeActive(key: string): void {
+    if (disposed || !activeItem || activeItem.key !== key) return
     activeItem = null
     emitCurrent()
     refresh()
@@ -654,6 +658,7 @@ export function createBackgroundSessionPopupQueue(
     disposed = true
     stopTimer()
     clearQueue()
+    deletedSessions.clear()
     activeItem = null
   }
 

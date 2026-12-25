@@ -47,6 +47,7 @@ function createHarness(overrides: Partial<BackgroundPopupQueueDeps> = {}) {
   const state = {
     enabled: true,
     surfaceReady: true,
+    canNotifyBlocked: true,
     viewed: new Set<string>(),
     muted: new Set<string>(),
     activeRoots: new Set<string>(),
@@ -66,6 +67,7 @@ function createHarness(overrides: Partial<BackgroundPopupQueueDeps> = {}) {
       return state.activeRoots
     },
     isSurfaceReady: () => state.surfaceReady,
+    canNotifyBlocked: () => state.canNotifyBlocked,
     onChange: (active, count) => {
       changes.push({ active, count })
     },
@@ -548,11 +550,27 @@ describe('createBackgroundSessionPopupQueue', () => {
     h.queue.syncPending([permission('p1', 's1')], [])
     expect(h.queue.getActive()).toMatchObject({ kind: 'permission', id: 'p1' })
 
-    h.queue.completeActive()
+    h.queue.completeActive('permission:p1')
     expect(h.queue.getActive()).toBeNull()
 
     h.queue.syncPending([permission('p1', 's1')], [])
     expect(h.queue.getActive()).toMatchObject({ kind: 'permission', id: 'p1' })
+  })
+
+  it('ignores completeActive for a popup that is no longer active', () => {
+    const h = createHarness()
+
+    h.queue.syncPending([permission('p1', 's1'), permission('p2', 's1')], [])
+    expect(h.queue.getActive()).toMatchObject({ key: 'permission:p1' })
+
+    h.queue.dismissActive()
+    expect(h.queue.getActive()).toMatchObject({ key: 'permission:p2' })
+
+    h.queue.completeActive('permission:p1')
+    expect(h.queue.getActive()).toMatchObject({ key: 'permission:p2' })
+
+    h.queue.completeActive('permission:p2')
+    expect(h.queue.getActive()).toBeNull()
   })
 
   it('auto-closes active permission and form popups removed from syncPending', () => {
@@ -674,6 +692,24 @@ describe('createBackgroundSessionPopupQueue', () => {
     expect(h.blocked).toHaveLength(1)
   })
 
+  it('defers blocked notifications until canNotifyBlocked allows it', () => {
+    const h = createHarness()
+    h.state.surfaceReady = false
+    h.state.canNotifyBlocked = false
+
+    h.queue.syncPending([permission('p1', 's1')], [])
+    h.queue.refresh()
+    h.advance(1000)
+    expect(h.blocked).toHaveLength(0)
+
+    h.state.canNotifyBlocked = true
+    h.queue.refresh()
+    expect(h.blocked).toHaveLength(1)
+
+    h.queue.refresh()
+    expect(h.blocked).toHaveLength(1)
+  })
+
   it('notifies blocked finished sessions once, after the quiet period', () => {
     const h = createHarness()
     h.state.surfaceReady = false
@@ -756,6 +792,17 @@ describe('createBackgroundSessionPopupQueue', () => {
     h.queue.syncPending([permission('p1', 's1')], [])
     h.queue.onSessionDeleted('other')
     expect(h.queue.getActive()).toMatchObject({ kind: 'permission', id: 'p1' })
+  })
+
+  it('ignores completion events for deleted sessions', () => {
+    const h = createHarness()
+
+    h.queue.onSessionDeleted('root-1')
+    h.queue.onExecutionFinished('root-1', 'server-1')
+    h.advance(5000)
+
+    expect(h.queue.getActive()).toBeNull()
+    expect(h.blocked).toHaveLength(0)
   })
 
   it('dispose stops timers and clears state', () => {

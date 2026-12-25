@@ -284,7 +284,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
   const statusPollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const subscriptionRef = useRef<ReturnType<typeof openCodeEventStream.subscribeGlobalMonitor> | null>(null)
   const reposRef = useRef<typeof repos>(null)
-  const ancestryInFlightRef = useRef<Set<string>>(new Set())
+  const ancestryInFlightRef = useRef<Map<string, Promise<void>>>(new Map())
   const executionListenersRef = useRef(new Set<(event: SessionExecutionEvent) => void>())
   const mountedRef = useRef(true)
   const forgottenSessionIDsRef = useRef(new Set<string>())
@@ -528,20 +528,6 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     )
   }, [rememberSessionDirectory, isRemoteServerDisabled])
 
-  useEffect(() => {
-    const permissionCount = allPermissions.length
-    if (permissionCount > prevPermissionCountRef.current && permissionCount > 0 && !showPermissionDialog) {
-      showToast.info(`${permissionCount} pending permission${permissionCount > 1 ? 's' : ''}`, {
-        duration: 5000,
-        action: {
-          label: 'View',
-          onClick: () => setShowPermissionDialog(true),
-        },
-      })
-    }
-    prevPermissionCountRef.current = permissionCount
-  }, [allPermissions.length, showPermissionDialog])
-
   const replyToPermission = useCallback(async (
     permissionID: string,
     sessionID: string,
@@ -627,6 +613,32 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     if (!currentPermission) return
     navigateToSession(currentPermission.sessionID, currentPermission.serverId)
   }, [currentPermission, navigateToSession])
+
+  const navigateToCurrentPermissionRef = useRef(navigateToCurrentPermission)
+  const currentIsFromDifferentSessionRef = useRef(currentIsFromDifferentSession)
+  const viewedSessionIdRef = useRef(viewedSessionId)
+  navigateToCurrentPermissionRef.current = navigateToCurrentPermission
+  currentIsFromDifferentSessionRef.current = currentIsFromDifferentSession
+  viewedSessionIdRef.current = viewedSessionId
+
+  useEffect(() => {
+    const permissionCount = allPermissions.length
+    if (permissionCount > prevPermissionCountRef.current && permissionCount > 0 && !showPermissionDialog) {
+      showToast.info(`${permissionCount} pending permission${permissionCount > 1 ? 's' : ''}`, {
+        duration: 5000,
+        action: {
+          label: 'View',
+          onClick: () => {
+            setShowPermissionDialog(true)
+            if (currentIsFromDifferentSessionRef.current || viewedSessionIdRef.current === null) {
+              navigateToCurrentPermissionRef.current()
+            }
+          },
+        },
+      })
+    }
+    prevPermissionCountRef.current = permissionCount
+  }, [allPermissions.length, showPermissionDialog])
 
   const resolveViewedRemoteDirectoryKey = useCallback((): string | null => {
     const { pathname, search } = viewedRouteRef.current
@@ -756,28 +768,41 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           currentID = parents.get(currentID) ?? null
           continue
         }
-        if (ancestryInFlightRef.current.has(currentID)) return
+
+        const inFlight = ancestryInFlightRef.current.get(currentID)
+        if (inFlight) {
+          await inFlight
+          const resolvedParents = useSessionStatus.getState().parents
+          if (!resolvedParents.has(currentID)) return
+          currentID = resolvedParents.get(currentID) ?? null
+          continue
+        }
 
         const lookupID = currentID
-        ancestryInFlightRef.current.add(lookupID)
-        try {
-          const session = await getSession(lookupID, serverId)
-          useSessionStatus.getState().setSessionParent(lookupID, session.parentID ?? null)
-          useSessionStatus.getState().setSessionServer(lookupID, serverId)
-          useSessionStatus.getState().setSessionProject(lookupID, session.projectID)
-          useSessionStatus.getState().setSessionDirectory(
-            lookupID,
-            buildServerDirectoryKey(serverId, session.location.directory),
-          )
-          currentID = session.parentID ?? null
-        } catch (error) {
-          if (import.meta.env.DEV) {
-            console.warn(`Failed to resolve session ancestry for ${lookupID}:`, error)
-          }
-          return
-        } finally {
-          ancestryInFlightRef.current.delete(lookupID)
-        }
+        const lookup = getSession(lookupID, serverId)
+          .then((session) => {
+            useSessionStatus.getState().setSessionParent(lookupID, session.parentID ?? null)
+            useSessionStatus.getState().setSessionServer(lookupID, serverId)
+            useSessionStatus.getState().setSessionProject(lookupID, session.projectID)
+            useSessionStatus.getState().setSessionDirectory(
+              lookupID,
+              buildServerDirectoryKey(serverId, session.location.directory),
+            )
+          })
+          .catch((error) => {
+            if (import.meta.env.DEV) {
+              console.warn(`Failed to resolve session ancestry for ${lookupID}:`, error)
+            }
+          })
+          .finally(() => {
+            ancestryInFlightRef.current.delete(lookupID)
+          })
+        ancestryInFlightRef.current.set(lookupID, lookup)
+        await lookup
+
+        const resolvedParents = useSessionStatus.getState().parents
+        if (!resolvedParents.has(lookupID)) return
+        currentID = resolvedParents.get(lookupID) ?? null
       }
     }
 
