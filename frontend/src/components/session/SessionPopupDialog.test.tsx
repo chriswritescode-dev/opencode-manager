@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
@@ -372,10 +372,80 @@ describe('SessionPopupDialog', () => {
     await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
 
     expect(await screen.findByText('Mobile done', {}, { timeout: 3000 })).toBeInTheDocument()
-    const user = userEvent.setup()
-    await dictate(user, screen.getByRole('button', { name: 'Dictate into field' }))
+    const mic = await screen.findByRole('button', { name: 'Start dictation' })
+    act(() => {
+      fireEvent.pointerDown(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(mic).toBeEnabled()
+    expect(mic).toHaveAttribute('aria-pressed', 'true')
+    act(() => {
+      fireEvent.pointerUp(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop dictation and insert text' }))
 
     await waitFor(() => expect(screen.getByLabelText('Reply to session')).toHaveValue('mobile dictated reply'))
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  })
+
+  it('sends dictated text directly via Send dictation on mobile', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    installAudioRecorder()
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(true),
+        transcribedText: 'direct dictated reply',
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Mobile done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Mobile done', {}, { timeout: 3000 })).toBeInTheDocument()
+    const mic = await screen.findByRole('button', { name: 'Start dictation' })
+    act(() => {
+      fireEvent.pointerDown(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+      fireEvent.pointerUp(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send dictation' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('POST', `/api/opencode/api/session/${BACKGROUND_SESSION_ID}/prompt`)?.body,
+      ).toMatchObject({ text: 'direct dictated reply' })
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('uses a taller mobile sheet with non-wrapping header and permission actions', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    const { eventStream } = renderPopup()
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Allow bash?')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[calc(100dvh-env(safe-area-inset-top)-0.5rem)]')
+    const deny = screen.getByRole('button', { name: 'Deny' })
+    const allowOnce = screen.getByRole('button', { name: 'Allow Once' })
+    expect(deny.parentElement).toHaveClass('flex-nowrap')
+    expect(deny).toHaveClass('whitespace-nowrap')
+    expect(allowOnce).toHaveClass('whitespace-nowrap')
+    const openSession = screen.getByRole('button', { name: 'Open session' })
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' })
+    expect(openSession).toHaveClass('whitespace-nowrap')
+    const actionsRow = openSession.parentElement
+    expect(actionsRow).toHaveClass('flex-nowrap')
+    expect(actionsRow).toContainElement(dismiss)
+    expect(actionsRow?.parentElement).toHaveClass('flex-nowrap')
   })
 
   it('dictates into the permission denial reason and sends it with the deny reply', async () => {
@@ -417,6 +487,24 @@ describe('SessionPopupDialog', () => {
 
     expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dictate into field' })).not.toBeInTheDocument()
+  })
+
+  it('hides mobile dictation when speech-to-text is disabled', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    installAudioRecorder()
+    const { eventStream } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(false),
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Done', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start dictation' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
   it('shows the error banner for a failed session', async () => {

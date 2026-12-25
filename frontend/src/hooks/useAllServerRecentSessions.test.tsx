@@ -12,7 +12,7 @@ import type { FetchRoute } from '@/test/fetchFake'
 import { renderHookWithProviders } from '@/test/render'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { makeOpenCodeServer, makeRepo, makeSession } from '@/test/fixtures/api'
-import { useSessionAttentionStore } from '@/stores/sessionAttentionStore'
+import { attentionKey, useSessionAttentionStore } from '@/stores/sessionAttentionStore'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { SESSION_PINS_QUERY_KEY } from '@/hooks/useSessionPins'
 import { useAllServerRecentSessions } from './useAllServerRecentSessions'
@@ -57,6 +57,7 @@ interface RenderRecentOptions {
   enabled?: boolean
   limit?: number
   includeIndicators?: boolean
+  excludeKeys?: ReadonlySet<string>
   onRender?: () => void
 }
 
@@ -76,6 +77,7 @@ function renderRecent(options: RenderRecentOptions) {
         enabled: options.enabled,
         limit: options.limit,
         includeIndicators: options.includeIndicators,
+        excludeKeys: options.excludeKeys,
       })
     },
     {
@@ -353,6 +355,46 @@ describe('useAllServerRecentSessions', () => {
         'local-new',
         'remote-mid',
         'local-tie',
+      ])
+    })
+  })
+
+  it('excludes matching sessions before applying the limit and backfills with the next most recent', async () => {
+    const connected = makeOpenCodeServer({ id: 'srv_alpha', name: 'Alpha Remote' })
+    const { result } = renderRecent({
+      limit: 3,
+      servers: [connected],
+      statuses: [makeStatus('srv_alpha', true)],
+      excludeKeys: new Set([
+        attentionKey(LOCAL_OPENCODE_SERVER_ID, 'local-new'),
+        attentionKey('srv_alpha', 'remote-new'),
+      ]),
+      sessions: [
+        createSession('local-new', 'Local new', '/repos/a', 5000),
+        createSession('local-mid', 'Local mid', '/repos/b', 3000),
+        createSession('local-old', 'Local old', '/repos/a', 1000),
+      ],
+      remoteSessions: {
+        srv_alpha: [
+          createSession('remote-new', 'Remote new', remoteProject.canonical, 10000, {
+            projectID: remoteProject.id,
+          }),
+          createSession('remote-mid', 'Remote mid', remoteProject.canonical, 4000, {
+            projectID: remoteProject.id,
+          }),
+          createSession('remote-old', 'Remote old', remoteProject.canonical, 2000, {
+            projectID: remoteProject.id,
+          }),
+        ],
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.entries.map((entry) => entry.session.id)).toEqual([
+        'remote-mid',
+        'local-mid',
+        'remote-old',
       ])
     })
   })

@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Archive, Bot, X } from 'lucide-react'
+import { useAllServerRecentSessions } from '@/hooks/useAllServerRecentSessions'
 import { useMobileDrawer } from '@/hooks/useMobileDrawer'
+import { useOpenCodeServers } from '@/hooks/useOpenCodeServers'
 import { useSessionPickerNavigation } from '@/hooks/useSessionPickerNavigation'
 import { parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
+import { buildScopedSessionKey } from '@/lib/sessionKey'
 import { cn } from '@/lib/utils'
-import { CrossServerRecentSection } from './CrossServerRecentSection'
+import { attentionKey } from '@/stores/sessionAttentionStore'
 import { DrawerArchivedList } from './DrawerArchivedList'
 import { DrawerSessionRow } from './DrawerSessionRow'
 import { InboxCatchUpRow } from './InboxCatchUpRow'
+import { LOCAL_SERVER_LABEL } from './LinkedServersNav'
 import { useDrawerSessions, type DrawerSessionEntry } from './useDrawerSessions'
 import { useInfiniteScrollSentinel } from './useInfiniteScrollSentinel'
 import { initialServerSwitchState, type ServerSwitchState } from './serverSwitch'
@@ -116,6 +120,7 @@ export function DrawerSessionList({
   const repoRoute = useMemo(() => parseRepoRoute(pathname), [pathname])
   const serverRoute = useMemo(() => parseServerSessionRoute(pathname), [pathname])
   const {
+    serverId,
     isLocal,
     rows,
     pinned,
@@ -133,10 +138,61 @@ export function DrawerSessionList({
   const gesture = useRef<PeekGesture | null>(null)
   const isSwitching = switchState.status === 'switching'
   const sentinelRef = useInfiniteScrollSentinel({ enabled: canFetchNextPage, onLoadMore: fetchNextPage })
+  const { servers } = useOpenCodeServers()
+  const selectedServerName = isLocal
+    ? LOCAL_SERVER_LABEL
+    : (servers.find((server) => server.id === serverId)?.name ?? LOCAL_SERVER_LABEL)
+  const pinnedAttentionKeys = useMemo(
+    () =>
+      pinned.length === 0
+        ? undefined
+        : new Set(pinned.map((entry) => attentionKey(entry.serverId, entry.session.id))),
+    [pinned],
+  )
+  const { hasMultipleServers, entries: crossServerRecents } = useAllServerRecentSessions({
+    enabled: !isSearching && !isSwitching,
+    excludeKeys: pinnedAttentionKeys,
+  })
+  const displayedRecents = useMemo(() => {
+    if (!hasMultipleServers) {
+      return recents.map((entry) => ({ rowKey: entry.key, entry, serverLabel: undefined }))
+    }
+    const seen = new Set<string>()
+    const combined: Array<{
+      rowKey: string
+      entry: DrawerSessionEntry
+      serverLabel: string | undefined
+    }> = []
+    for (const entry of crossServerRecents) {
+      const key = attentionKey(entry.serverId, entry.session.id)
+      if (seen.has(key)) continue
+      seen.add(key)
+      combined.push({ rowKey: entry.key, entry, serverLabel: entry.serverName })
+    }
+    for (const entry of recents) {
+      const key = attentionKey(entry.serverId, entry.session.id)
+      if (seen.has(key)) continue
+      seen.add(key)
+      combined.push({
+        rowKey: buildScopedSessionKey(entry.serverId, entry.session.location.directory, entry.session.id),
+        entry,
+        serverLabel: selectedServerName,
+      })
+    }
+    return combined.sort((a, b) => b.entry.activityAt - a.entry.activityAt)
+  }, [crossServerRecents, hasMultipleServers, recents, selectedServerName])
 
   const projectNames = useMemo(
-    () => Array.from(new Set([...pinned, ...recents].map((entry) => entry.projectName))),
-    [pinned, recents],
+    () =>
+      Array.from(
+        new Set([
+          ...pinned.map((entry) => entry.projectName),
+          ...(isSearching
+            ? rows.map((entry) => entry.projectName)
+            : displayedRecents.map((item) => item.entry.projectName)),
+        ]),
+      ),
+    [displayedRecents, isSearching, pinned, rows],
   )
 
   useEffect(() => {
@@ -199,12 +255,6 @@ export function DrawerSessionList({
     >
       {!isSearching && notice !== null && <SwitchNotice notice={notice} onDismiss={onDismissNotice} />}
       <InboxCatchUpRow isSearching={isSearching} />
-      <CrossServerRecentSection
-        variant="drawer"
-        enabled={!isSearching && !isSwitching}
-        isCurrent={isCurrent}
-        peekOffset={peekOffset}
-      />
       {isSwitching ? (
         <GhostRows />
       ) : isLoading ? (
@@ -266,16 +316,17 @@ export function DrawerSessionList({
           )}
           <section aria-label="Recents">
             <SectionHeading>Recents</SectionHeading>
-            {recents.length === 0 ? (
+            {displayedRecents.length === 0 ? (
               <p className="px-3 py-2 text-xs text-muted-foreground">No sessions</p>
             ) : (
-              recents.map((entry) => (
+              displayedRecents.map((item) => (
                 <DrawerSessionRow
-                  key={entry.key}
-                  entry={entry}
+                  key={item.rowKey}
+                  entry={item.entry}
                   projectNames={projectNames}
-                  isCurrent={isCurrent(entry)}
+                  isCurrent={isCurrent(item.entry)}
                   peekOffset={peekOffset}
+                  serverLabel={item.serverLabel}
                 />
               ))
             )}
