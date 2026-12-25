@@ -50,7 +50,7 @@ import { useSidebarServerRouteSync } from '@/hooks/useSidebarServerSelection'
 import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessionSync'
 import { useMobile } from '@/hooks/useMobile'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
-import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
+import { SessionPopupDialog } from '@/components/session/SessionPopupDialog'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -195,7 +195,7 @@ export function AppShell() {
           </div>
           <MobileTabBar />
           <PhoneCatchUpOverlay />
-          <PermissionDialogWrapper />
+          <SessionPopupDialog />
           <SSHHostKeyDialogWrapper />
           <SettingsDialog />
           <HealthMonitor />

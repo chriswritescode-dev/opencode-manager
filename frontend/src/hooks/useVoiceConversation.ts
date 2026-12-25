@@ -298,6 +298,15 @@ export function useVoiceConversation(
   const pendingPromptCount = pending.length
   const canStart = stt.isEnabled && stt.isSupported
   const isActive = state.phase !== 'off'
+  const isVoiceBusy = state.phase !== 'off' || stt.isRecording || stt.isProcessing
+
+  useEffect(() => {
+    if (!isVoiceBusy) return
+    useVoiceConversationStore.getState().incrementActiveVoice()
+    return () => {
+      useVoiceConversationStore.getState().decrementActiveVoice()
+    }
+  }, [isVoiceBusy])
 
   const invalidateTurn = useCallback(() => {
     turnGenerationRef.current += 1

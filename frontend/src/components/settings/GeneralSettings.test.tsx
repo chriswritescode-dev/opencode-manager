@@ -86,6 +86,7 @@ describe('GeneralSettings', () => {
     expect(screen.getByLabelText('Appearance')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Simple chat mode' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Auto-scroll' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Background session popups' })).toBeChecked()
     expect(screen.getByRole('combobox', { name: 'Transcript verbosity' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Show reasoning' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Group tool calls' })).toBeChecked()
@@ -109,6 +110,15 @@ describe('GeneralSettings', () => {
       { preferences: { theme: 'light' } },
       { preferences: { autoScroll: false } },
     ])
+  })
+
+  it('persists the background session popups preference', async () => {
+    const user = userEvent.setup()
+    const { fetchFake } = await renderGeneral()
+
+    await user.click(screen.getByRole('switch', { name: 'Background session popups' }))
+
+    expect(patchBodies(fetchFake)).toEqual([{ preferences: { backgroundSessionPopups: false } }])
   })
 
   it('defaults the color theme to Manager and persists a chosen OpenCode theme', async () => {

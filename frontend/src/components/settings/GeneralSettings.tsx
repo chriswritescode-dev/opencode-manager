@@ -207,6 +207,20 @@ export function GeneralSettings() {
           />
         </div>
 
+        <div className="flex items-start justify-between gap-4 py-3">
+          <div className="min-w-0 space-y-0.5">
+            <Label htmlFor="backgroundSessionPopups">Background session popups</Label>
+            <p className="text-sm text-muted-foreground">
+              Pop up a dialog when another session needs permission, asks a question, or finishes
+            </p>
+          </div>
+          <Switch
+            id="backgroundSessionPopups"
+            checked={preferences?.backgroundSessionPopups ?? true}
+            onCheckedChange={(checked) => updateSettings({ backgroundSessionPopups: checked })}
+          />
+        </div>
+
         {!preferences?.simpleChatMode && (
           <>
             <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">

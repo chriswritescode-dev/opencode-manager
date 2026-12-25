@@ -9,6 +9,12 @@ type ServerScoped<T> = T & { serverId: string }
 export type PendingPermission = ServerScoped<PermissionRequest>
 export type PendingForm = ServerScoped<FormInfo>
 export type SSEHealthState = Pick<EventStreamHealthState, 'isConnected' | 'isHealthy' | 'isStalled'>
+export type SessionExecutionEvent =
+  | { type: 'started'; sessionID: string; serverId: string; directory?: string }
+  | { type: 'succeeded'; sessionID: string; serverId: string; directory?: string }
+  | { type: 'failed'; sessionID: string; serverId: string; directory?: string; error: string }
+  | { type: 'interrupted'; sessionID: string; serverId: string; directory?: string }
+  | { type: 'deleted'; sessionID: string; serverId: string }
 
 interface SSHHostKeyState {
   request: SSHHostKeyRequest | null
@@ -18,6 +24,7 @@ interface SSHHostKeyState {
 export interface EventContextValue {
   sshHostKey: SSHHostKeyState
   permissions: {
+    items: PendingPermission[]
     current: PendingPermission | null
     pendingCount: number
     pendingSessionIDs: string[]
@@ -39,6 +46,7 @@ export interface EventContextValue {
     syncForSession: (directory: string, sessionID: string, serverId?: string) => Promise<void>
   }
   forms: {
+    items: PendingForm[]
     current: PendingForm | null
     pendingCount: number
     pendingSessionIDs: string[]
@@ -53,6 +61,9 @@ export interface EventContextValue {
   }
   sseHealth: SSEHealthState
   getRepoIdForSession: (sessionID: string) => number | null
+  navigateToSession: (sessionID: string, serverId: string) => void
+  getSessionDirectory: (sessionID: string) => string | null
+  subscribeExecutionEvents: (listener: (event: SessionExecutionEvent) => void) => () => void
 }
 
 export const EventContext = createContext<EventContextValue | null>(null)

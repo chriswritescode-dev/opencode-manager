@@ -30,6 +30,7 @@ import {
   type EventContextValue,
   type PendingForm,
   type PendingPermission,
+  type SessionExecutionEvent,
   type SSEHealthState,
 } from '@/contexts/event-context'
 import type { FormAnswer, FormInfo, PermissionReply, PermissionRequest } from '@opencode-manager/shared/opencode'
@@ -284,9 +285,18 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
   const subscriptionRef = useRef<ReturnType<typeof openCodeEventStream.subscribeGlobalMonitor> | null>(null)
   const reposRef = useRef<typeof repos>(null)
   const ancestryInFlightRef = useRef<Set<string>>(new Set())
+  const executionListenersRef = useRef(new Set<(event: SessionExecutionEvent) => void>())
+  const mountedRef = useRef(true)
   const forgottenSessionIDsRef = useRef(new Set<string>())
   const reconciledActiveDirectoriesRef = useRef(new Set<string>())
   const viewedRouteRef = useRef({ pathname: location.pathname, search: location.search })
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const { isAuthenticated } = useAuth()
   const { data: repos } = useQuery({
@@ -774,6 +784,33 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     await Promise.allSettled(sessionIDs.map((sessionID) => resolveUp(sessionID)))
   }, [])
 
+  const subscribeExecutionEvents = useCallback((listener: (event: SessionExecutionEvent) => void) => {
+    executionListenersRef.current.add(listener)
+    return () => {
+      executionListenersRef.current.delete(listener)
+    }
+  }, [])
+
+  const emitExecutionEvent = useCallback((event: SessionExecutionEvent) => {
+    for (const listener of [...executionListenersRef.current]) {
+      listener(event)
+    }
+  }, [])
+
+  const emitAfterAncestry = useCallback((
+    sessionID: string,
+    serverId: string,
+    event: SessionExecutionEvent,
+  ) => {
+    if (useSessionStatus.getState().parents.has(sessionID)) {
+      emitExecutionEvent(event)
+      return
+    }
+    void resolveSessionAncestry([sessionID], serverId).finally(() => {
+      if (mountedRef.current) emitExecutionEvent(event)
+    })
+  }, [emitExecutionEvent, resolveSessionAncestry])
+
   const syncRunningShells = useCallback(async (trackedDirectories: string[]) => {
     await Promise.all(filterTrackedDirectories(trackedDirectories).map(async (key) => {
       const { serverId, directory } = parseServerDirectoryKey(key)
@@ -1017,24 +1054,45 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           rememberSessionDirectory(event.data.sessionID, event.directory, serverId)
           useSessionStatus.getState().clearOutcome(event.data.sessionID)
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'busy' })
+          emitExecutionEvent({
+            type: 'started',
+            sessionID: event.data.sessionID,
+            serverId,
+            directory: event.directory,
+          })
           break
         }
         case 'session.execution.succeeded': {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
           useSessionStatus.getState().setOutcome(event.data.sessionID, 'succeeded')
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'idle' })
+          rememberSessionDirectory(event.data.sessionID, event.directory, serverId)
           const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
           invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
+          emitAfterAncestry(event.data.sessionID, serverId, {
+            type: 'succeeded',
+            sessionID: event.data.sessionID,
+            serverId,
+            directory: event.directory,
+          })
           break
         }
         case 'session.execution.failed': {
           useSessionStatus.getState().setSessionServer(event.data.sessionID, serverId)
           useSessionStatus.getState().setOutcome(event.data.sessionID, 'failed')
           useSessionStatus.getState().setStatus(event.data.sessionID, { type: 'idle' })
+          rememberSessionDirectory(event.data.sessionID, event.directory, serverId)
           const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
           invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
+          emitAfterAncestry(event.data.sessionID, serverId, {
+            type: 'failed',
+            sessionID: event.data.sessionID,
+            serverId,
+            directory: event.directory,
+            error: event.data.error?.message || 'Session failed',
+          })
           break
         }
         case 'session.execution.interrupted': {
@@ -1044,6 +1102,12 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           const projectID = useSessionStatus.getState().sessionProjects.get(event.data.sessionID)
           invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
           queryClient.invalidateQueries({ queryKey: changeWalkthroughQueryKey(event.data.sessionID) })
+          emitExecutionEvent({
+            type: 'interrupted',
+            sessionID: event.data.sessionID,
+            serverId,
+            directory: event.directory,
+          })
           break
         }
         case 'session.deleted': {
@@ -1051,6 +1115,11 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           useSessionStatus.getState().forgetSession(event.data.sessionID)
           forgetPendingActionsForSession(event.data.sessionID)
           invalidateSessionListCachesDebounced(queryClient, event.directory, serverId, undefined, projectID)
+          emitExecutionEvent({
+            type: 'deleted',
+            sessionID: event.data.sessionID,
+            serverId,
+          })
           break
         }
         case 'session.created': {
@@ -1245,7 +1314,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       subscription.dispose()
       subscriptionRef.current = null
     }
-  }, [isAuthenticated, addPermission, removePermission, addForm, removeForm, forgetPendingActionsForSession, rememberSessionDirectory, fetchInitialSessionStatuses, startStatusPoll, stopStatusPoll, queryClient, handleHealthChange, reconcilePendingActionsForDirectories, reconcilePendingActionsForServer, collectTrackedDirectories, syncRunningShells, resolveSessionAncestry, reconcileRemoteServersOnce, reconcileRemoteDirectoryActivity, invalidateRemoteStatusSyncs])
+  }, [isAuthenticated, addPermission, removePermission, addForm, removeForm, forgetPendingActionsForSession, rememberSessionDirectory, emitExecutionEvent, emitAfterAncestry, fetchInitialSessionStatuses, startStatusPoll, stopStatusPoll, queryClient, handleHealthChange, reconcilePendingActionsForDirectories, reconcilePendingActionsForServer, collectTrackedDirectories, syncRunningShells, resolveSessionAncestry, reconcileRemoteServersOnce, reconcileRemoteDirectoryActivity, invalidateRemoteStatusSyncs])
 
   useEffect(() => {
     reposRef.current = repos
@@ -1273,6 +1342,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       respond: respondToSSHHostKey,
     },
     permissions: {
+      items: allPermissions,
       current: currentPermission,
       pendingCount: allPermissions.length,
       pendingSessionIDs: pendingPermissionSessionIDs,
@@ -1289,6 +1359,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       syncForSession: syncPermissionsForSession,
     },
     forms: {
+      items: allForms,
       current: currentForm,
       pendingCount: allForms.length,
       pendingSessionIDs: pendingFormSessionIDs,
@@ -1303,11 +1374,14 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     },
     sseHealth,
     getRepoIdForSession,
+    navigateToSession,
+    getSessionDirectory: findSessionDirectory,
+    subscribeExecutionEvents,
   }), [
     sshHostKeyRequest,
     respondToSSHHostKey,
     currentPermission,
-    allPermissions.length,
+    allPermissions,
     pendingPermissionSessionIDs,
     viewedSessionId,
     currentPermissionDirectory,
@@ -1320,7 +1394,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     navigateToCurrentPermission,
     syncPermissionsForSession,
     currentForm,
-    allForms.length,
+    allForms,
     pendingFormSessionIDs,
     replyToForm,
     cancelPendingForm,
@@ -1332,6 +1406,9 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
     forgetPendingActionsForSession,
     sseHealth,
     getRepoIdForSession,
+    navigateToSession,
+    findSessionDirectory,
+    subscribeExecutionEvents,
   ])
 
   return <EventContext.Provider value={value}>{children}</EventContext.Provider>

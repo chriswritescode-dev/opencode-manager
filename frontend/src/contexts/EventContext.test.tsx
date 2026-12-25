@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 import type { FormInfo, GoalState, PermissionRequest } from '@opencode-manager/shared/opencode'
@@ -56,6 +56,7 @@ import {
   useForms,
   usePermissions,
   useSSEHealth,
+  type SessionExecutionEvent,
 } from './event-context'
 
 const pendingForm: FormInfo = {
@@ -208,6 +209,20 @@ function CacheResolutionHarness({ sessionID }: { sessionID: string }) {
   return (
     <div>
       <div data-testid="repo-id">{repoId ?? 'none'}</div>
+    </div>
+  )
+}
+
+function ExecutionProbe({ onEvent }: { onEvent: (event: SessionExecutionEvent) => void }) {
+  const { permissions, forms, subscribeExecutionEvents } = useEventContext()
+  useEffect(() => subscribeExecutionEvents(onEvent), [subscribeExecutionEvents, onEvent])
+
+  return (
+    <div>
+      <div data-testid="permission-items">{permissions.items.map((item) => item.id).join(',')}</div>
+      <div data-testid="form-items">{forms.items.map((item) => item.id).join(',')}</div>
+      <button onClick={() => void permissions.syncForSession('/repo', 'session-1')}>Sync Permissions Items</button>
+      <button onClick={() => void forms.syncForSession('/repo', 'session-1')}>Sync Forms Items</button>
     </div>
   )
 }
@@ -2770,5 +2785,96 @@ describe('EventProvider permissions and forms', () => {
     await waitFor(() =>
       expect(pendingForms(harness.fetchFake)).toContainEqual({ serverId: 'srv_remote', directory: '/remote/repo' }),
     )
+  })
+
+  it('exposes all pending permissions and forms through items', async () => {
+    const harness = await renderProvider({
+      api: {
+        permissions: [pendingPermission, secondPendingPermission],
+        forms: [pendingForm, secondPendingForm],
+      },
+      ui: <ExecutionProbe onEvent={() => undefined} />,
+    })
+
+    await harness.user.click(screen.getByRole('button', { name: 'Sync Permissions Items' }))
+    await harness.user.click(screen.getByRole('button', { name: 'Sync Forms Items' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('permission-items')).toHaveTextContent('permission-1,permission-2')
+      expect(screen.getByTestId('form-items')).toHaveTextContent('form-1,form-2')
+    })
+  })
+
+  it('delivers execution lifecycle events to subscribers', async () => {
+    const events: SessionExecutionEvent[] = []
+    const onEvent = (event: SessionExecutionEvent) => {
+      events.push(event)
+    }
+    const harness = await renderProvider({ ui: <ExecutionProbe onEvent={onEvent} /> })
+    act(() => {
+      useSessionStatus.getState().setSessionParent('session-1', null)
+    })
+
+    harness.push(
+      sessionExecutionStarted('session-1', { directory: '/repo' }),
+      sessionExecutionSucceeded('session-1', { directory: '/repo' }),
+      sessionExecutionFailed('session-1', 'boom', { directory: '/repo' }),
+      sessionExecutionInterrupted('session-1', 'user', { directory: '/repo' }),
+      sessionDeleted('session-1', { directory: '/repo' }),
+    )
+
+    await waitFor(() => {
+      expect(events).toEqual([
+        { type: 'started', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'succeeded', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'failed', sessionID: 'session-1', serverId: 'local', directory: '/repo', error: 'boom' },
+        { type: 'interrupted', sessionID: 'session-1', serverId: 'local', directory: '/repo' },
+        { type: 'deleted', sessionID: 'session-1', serverId: 'local' },
+      ])
+    })
+  })
+
+  it('resolves uncached session ancestry before delivering a succeeded event', async () => {
+    const deferred = createDeferred<FetchRouteResult>()
+    const events: SessionExecutionEvent[] = []
+    let requested = false
+    let requestedAtCall = false
+    const onEvent = (event: SessionExecutionEvent) => {
+      requestedAtCall = requested
+      events.push(event)
+    }
+    const harness = await renderProvider({
+      ui: <ExecutionProbe onEvent={onEvent} />,
+      api: {
+        sessionResponder: () => {
+          requested = true
+          return deferred.promise
+        },
+      },
+    })
+    act(() => {
+      useSessionStatus.getState().setSessionParent('parent-1', null)
+    })
+
+    harness.push(sessionExecutionSucceeded('child-1', { directory: '/repo' }))
+
+    expect(events).toHaveLength(0)
+    expect(harness.fetchFake.findRequests('GET', `${localApi}/session/child-1`)).toHaveLength(1)
+
+    await act(async () => {
+      deferred.resolve({
+        json: {
+          data: makeSession({ id: 'child-1', parentID: 'parent-1', location: { directory: '/repo' } }),
+        },
+      })
+      await deferred.promise
+    })
+
+    await waitFor(() => {
+      expect(events).toEqual([
+        { type: 'succeeded', sessionID: 'child-1', serverId: 'local', directory: '/repo' },
+      ])
+    })
+    expect(requestedAtCall).toBe(true)
   })
 })

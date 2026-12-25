@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { Routes, Route } from 'react-router-dom'
 import type { PermissionRequest } from '@opencode-manager/shared/opencode'
 import type { JsonObject } from '@opencode-manager/shared/utils'
-import { PermissionDialogWrapper } from '@/components/session/PermissionDialogWrapper'
+import { SessionPopupDialog } from '@/components/session/SessionPopupDialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
 import { installMatchMedia, installNavigationRequest, installWindowSize } from '@/test/browserFakes'
@@ -89,7 +89,7 @@ async function pushPermission(
   act(() => eventStream?.message(message))
 }
 
-describe('PermissionDialogWrapper', () => {
+describe('SessionPopupDialog', () => {
   it('opens the requested session for a linked-server permission', async () => {
     const capturedPathname = { current: '' }
     const capturedSearch = { current: '' }
@@ -97,7 +97,7 @@ describe('PermissionDialogWrapper', () => {
       <>
         <LocationCatcher capturedPathname={capturedPathname} capturedSearch={capturedSearch} />
         <Routes>
-          <Route path="/servers/:serverId/sessions/:sessionId" element={<PermissionDialogWrapper />} />
+          <Route path="/servers/:serverId/sessions/:sessionId" element={<SessionPopupDialog />} />
         </Routes>
       </>,
       {
@@ -123,7 +123,7 @@ describe('PermissionDialogWrapper', () => {
   it('offers the session for a local permission resolved through its Manager repository', async () => {
     const { eventStream, queryClient } = renderWithProviders(
       <Routes>
-        <Route path="/repos/:id/sessions/:sessionId" element={<PermissionDialogWrapper />} />
+        <Route path="/repos/:id/sessions/:sessionId" element={<SessionPopupDialog />} />
       </Routes>,
       {
         route: '/repos/1/sessions/ses_viewer',
@@ -141,7 +141,7 @@ describe('PermissionDialogWrapper', () => {
   it('hides the session action for a local permission without a Manager repository', async () => {
     const { eventStream } = renderWithProviders(
       <Routes>
-        <Route path="/repos/:id/sessions/:sessionId" element={<PermissionDialogWrapper />} />
+        <Route path="/repos/:id/sessions/:sessionId" element={<SessionPopupDialog />} />
       </Routes>,
       {
         route: '/repos/1/sessions/ses_viewer',
@@ -157,7 +157,7 @@ describe('PermissionDialogWrapper', () => {
   })
 
   it('replies with an allow-once decision and dismisses the request', async () => {
-    const { eventStream, fetchFake } = renderWithProviders(<PermissionDialogWrapper />, {
+    const { eventStream, fetchFake } = renderWithProviders(<SessionPopupDialog />, {
       route: '/servers/srv_kitchen/sessions/ses_viewer',
       events: true,
       fetchRoutes: buildRoutes(),
@@ -178,7 +178,7 @@ describe('PermissionDialogWrapper', () => {
   })
 
   it('sends the denial reason with a reject decision', async () => {
-    const { eventStream, fetchFake } = renderWithProviders(<PermissionDialogWrapper />, {
+    const { eventStream, fetchFake } = renderWithProviders(<SessionPopupDialog />, {
       route: '/servers/srv_kitchen/sessions/ses_viewer',
       events: true,
       fetchRoutes: buildRoutes(),
