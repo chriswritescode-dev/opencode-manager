@@ -17,6 +17,12 @@ import type { OpenCodeAgentPatch } from '@/api/types/settings'
 
 const MANAGED_PERMISSION_ACTIONS = ['edit', 'shell', 'webfetch'] as const
 
+const PERMISSION_FIELDS = [
+  { name: 'editPermission', label: 'Edit' },
+  { name: 'shellPermission', label: 'Shell' },
+  { name: 'webfetchPermission', label: 'Web Fetch' },
+] as const
+
 type ManagedPermissionAction = typeof MANAGED_PERMISSION_ACTIONS[number]
 
 type PermissionEffect = OpenCodePermissionRule['effect'] | 'inherit'
@@ -347,77 +353,32 @@ export function AgentDialog({ open, onOpenChange, onSubmit, editingAgent }: Agen
               <div className="space-y-2">
                 <div className="text-sm font-medium">Permissions</div>
                 <div className="grid grid-cols-3 gap-2 text-sm">
-                  <FormField
-                    control={form.control}
-                    name="editPermission"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs">Edit</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="inherit">Default</SelectItem>
-                            <SelectItem value="ask">Ask</SelectItem>
-                            <SelectItem value="allow">Allow</SelectItem>
-                            <SelectItem value="deny">Deny</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="shellPermission"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs">Shell</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="inherit">Default</SelectItem>
-                            <SelectItem value="ask">Ask</SelectItem>
-                            <SelectItem value="allow">Allow</SelectItem>
-                            <SelectItem value="deny">Deny</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="webfetchPermission"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs">Web Fetch</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="inherit">Default</SelectItem>
-                            <SelectItem value="ask">Ask</SelectItem>
-                            <SelectItem value="allow">Allow</SelectItem>
-                            <SelectItem value="deny">Deny</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  {PERMISSION_FIELDS.map(({ name, label }) => (
+                    <FormField
+                      key={name}
+                      control={form.control}
+                      name={name}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs">{label}</FormLabel>
+                          <Select onValueChange={field.onChange} defaultValue={field.value}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="inherit">Default</SelectItem>
+                              <SelectItem value="ask">Ask</SelectItem>
+                              <SelectItem value="allow">Allow</SelectItem>
+                              <SelectItem value="deny">Deny</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ))}
                 </div>
               </div>
 
