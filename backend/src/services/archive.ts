@@ -206,15 +206,14 @@ async function filterIgnoredPaths(targetPath: string, allPaths: string[], option
   return filteredPaths
 }
 
-export async function createRepoArchive(repoPath: string, options?: ArchiveOptions): Promise<string> {
-  repoPath = await resolvePath(repoPath)
-  const repoName = path.basename(repoPath)
-  const tempFile = path.join(os.tmpdir(), `${repoName}-${Date.now()}.zip`)
-
-  logger.info(`Creating archive for ${repoPath} at ${tempFile}`)
-
-  const allPaths = await collectFiles(repoPath, '', options)
-  const filteredPaths = await filterIgnoredPaths(repoPath, allPaths, options)
+async function createZipArchive(
+  sourcePath: string,
+  archiveRootName: string,
+  tempFile: string,
+  options?: ArchiveOptions
+): Promise<string> {
+  const allPaths = await collectFiles(sourcePath, '', options)
+  const filteredPaths = await filterIgnoredPaths(sourcePath, allPaths, options)
 
   const output = createWriteStream(tempFile)
   const archive = archiver('zip', { zlib: { level: 5 } })
@@ -235,13 +234,23 @@ export async function createRepoArchive(repoPath: string, options?: ArchiveOptio
     for (const relativePath of filteredPaths) {
       if (relativePath.endsWith('/')) continue
 
-      const fullPath = path.join(repoPath, relativePath)
-      const archivePath = path.join(repoName, relativePath)
+      const fullPath = path.join(sourcePath, relativePath)
+      const archivePath = path.join(archiveRootName, relativePath)
       archive.file(fullPath, { name: archivePath })
     }
 
     archive.finalize()
   })
+}
+
+export async function createRepoArchive(repoPath: string, options?: ArchiveOptions): Promise<string> {
+  repoPath = await resolvePath(repoPath)
+  const repoName = path.basename(repoPath)
+  const tempFile = path.join(os.tmpdir(), `${repoName}-${Date.now()}.zip`)
+
+  logger.info(`Creating archive for ${repoPath} at ${tempFile}`)
+
+  return createZipArchive(repoPath, repoName, tempFile, options)
 }
 
 export async function createDirectoryArchive(directoryPath: string, archiveName?: string, options?: ArchiveOptions): Promise<string> {
@@ -251,36 +260,7 @@ export async function createDirectoryArchive(directoryPath: string, archiveName?
 
   logger.info(`Creating archive for directory ${directoryPath} at ${tempFile}`)
 
-  const allPaths = await collectFiles(directoryPath, '', options)
-
-  const filteredPaths = await filterIgnoredPaths(directoryPath, allPaths, options)
-
-  const output = createWriteStream(tempFile)
-  const archive = archiver('zip', { zlib: { level: 5 } })
-
-  return new Promise((resolve, reject) => {
-    output.on('close', () => {
-      logger.info(`Archive created: ${tempFile} (${archive.pointer()} bytes)`)
-      resolve(tempFile)
-    })
-
-    archive.on('error', (err) => {
-      logger.error('Archive error:', err)
-      reject(err)
-    })
-
-    archive.pipe(output)
-
-    for (const relativePath of filteredPaths) {
-      if (relativePath.endsWith('/')) continue
-
-      const fullPath = path.join(directoryPath, relativePath)
-      const archivePath = path.join(dirName, relativePath)
-      archive.file(fullPath, { name: archivePath })
-    }
-
-    archive.finalize()
-  })
+  return createZipArchive(directoryPath, dirName, tempFile, options)
 }
 
 export async function deleteArchive(filePath: string): Promise<void> {
