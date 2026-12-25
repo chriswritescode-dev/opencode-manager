@@ -4,12 +4,9 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useAuth } from '@/hooks/useAuth'
-import { useTheme } from '@/hooks/useTheme'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, UserPlus, AlertCircle } from 'lucide-react'
+import { AuthField, AuthPageShell } from '@/components/auth/AuthForm'
+import { Loader2, UserPlus } from 'lucide-react'
 import type { AuthConfig } from '@/lib/auth-loaders'
 
 const registerSchema = z.object({
@@ -27,7 +24,6 @@ type RegisterFormData = z.infer<typeof registerSchema>
 export function Register() {
   const { signUpWithEmail } = useAuth()
   const { config } = useLoaderData<{ config: AuthConfig }>()
-  const theme = useTheme()
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -53,104 +49,60 @@ export function Register() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-gradient-to-br from-background via-background to-background p-4">
-      <div className="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center space-y-6">
-        <div className="flex flex-col items-center space-y-2">
-          <img 
-            src={theme === 'light' ? "/opencode-wordmark-light.svg" : "/opencode-wordmark-dark.svg"} 
-            alt="OpenCode Manager"
-            className="h-8 w-auto"
-          />
-          <p className="text-sm text-muted-foreground">
-            {config.isFirstUser
-              ? 'Create the first admin account'
-              : 'Create your account'}
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name" className="text-sm text-muted-foreground">Name</Label>
-              <Input
-                id="name"
-                type="text"
-                placeholder="Your name"
-                className="bg-input border-border focus:border-primary"
-                {...register('name')}
-                aria-invalid={!!errors.name}
-              />
-              {errors.name && (
-                <p className="text-sm text-destructive">{errors.name.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email" className="text-sm text-muted-foreground">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="you@example.com"
-                className="bg-input border-border focus:border-primary"
-                {...register('email')}
-                aria-invalid={!!errors.email}
-              />
-              {errors.email && (
-                <p className="text-sm text-destructive">{errors.email.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-sm text-muted-foreground">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="At least 8 characters"
-                className="bg-input border-border focus:border-primary"
-                {...register('password')}
-                aria-invalid={!!errors.password}
-              />
-              {errors.password && (
-                <p className="text-sm text-destructive">{errors.password.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="confirmPassword" className="text-sm text-muted-foreground">Confirm Password</Label>
-              <Input
-                id="confirmPassword"
-                type="password"
-                placeholder="Confirm your password"
-                className="bg-input border-border focus:border-primary"
-                {...register('confirmPassword')}
-                aria-invalid={!!errors.confirmPassword}
-              />
-              {errors.confirmPassword && (
-                <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
-              )}
-            </div>
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <UserPlus className="mr-2 h-4 w-4" />
-              )}
-              {config.isFirstUser ? 'Create Admin Account' : 'Create Account'}
-            </Button>
-          </form>
-        </div>
-
+    <AuthPageShell
+      subtitle={config.isFirstUser ? 'Create the first admin account' : 'Create your account'}
+      error={error}
+      footer={
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{' '}
           <Link to="/login" className="text-primary hover:underline transition-colors">
             Sign in
           </Link>
         </p>
-      </div>
-    </div>
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <AuthField
+          id="name"
+          label="Name"
+          type="text"
+          placeholder="Your name"
+          registration={register('name')}
+          error={errors.name}
+        />
+        <AuthField
+          id="email"
+          label="Email"
+          type="email"
+          placeholder="you@example.com"
+          registration={register('email')}
+          error={errors.email}
+        />
+        <AuthField
+          id="password"
+          label="Password"
+          type="password"
+          placeholder="At least 8 characters"
+          registration={register('password')}
+          error={errors.password}
+        />
+        <AuthField
+          id="confirmPassword"
+          label="Confirm Password"
+          type="password"
+          placeholder="Confirm your password"
+          registration={register('confirmPassword')}
+          error={errors.confirmPassword}
+        />
+        <Button type="submit" className="w-full" disabled={isSubmitting}>
+          {isSubmitting ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <UserPlus className="mr-2 h-4 w-4" />
+          )}
+          {config.isFirstUser ? 'Create Admin Account' : 'Create Account'}
+        </Button>
+      </form>
+    </AuthPageShell>
   )
 }
