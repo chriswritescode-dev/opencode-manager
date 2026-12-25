@@ -66,10 +66,7 @@ async function getIgnoredPaths(gitRoot: string, targetPath: string, paths: strin
     const targetRelativeToRoot = path.relative(gitRoot, targetPath)
     logger.debug('[getIgnoredPaths] gitRoot:', gitRoot, 'targetPath:', targetPath, 'targetRelativeToRoot:', targetRelativeToRoot)
     
-    const relativePaths = paths.map(p => {
-      const relativeToTarget = p
-      return targetRelativeToRoot ? path.join(targetRelativeToRoot, relativeToTarget) : relativeToTarget
-    })
+    const relativePaths = paths.map(p => (targetRelativeToRoot ? path.join(targetRelativeToRoot, p) : p))
     
     logger.debug('[getIgnoredPaths] First 5 relativePaths:', relativePaths.slice(0, 5))
     
@@ -93,7 +90,6 @@ async function getIgnoredPaths(gitRoot: string, targetPath: string, paths: strin
         logger.debug('[getIgnoredPaths] git check-ignore exited with code:', code)
         const ignoredFullPaths = stdout.split('\n').filter(p => p.trim())
         logger.debug('[getIgnoredPaths] Raw ignored count:', ignoredFullPaths.length, 'first 5:', ignoredFullPaths.slice(0, 5))
-        const targetRelativeToRoot = path.relative(gitRoot, targetPath)
         
         for (const fullPath of ignoredFullPaths) {
           let relativePath = fullPath
@@ -119,6 +115,37 @@ async function getIgnoredPaths(gitRoot: string, targetPath: string, paths: strin
     logger.debug(`getIgnoredPaths error: ${err}`)
     return new Set()
   }
+}
+
+async function collectIgnoredPaths(
+  gitRoot: string,
+  targetPath: string,
+  allPaths: string[],
+  debugLabel?: string
+): Promise<Set<string>> {
+  const batchSize = 1000
+  const ignoredSet = new Set<string>()
+
+  for (let i = 0; i < allPaths.length; i += batchSize) {
+    const batch = allPaths.slice(i, i + batchSize)
+    if (debugLabel) {
+      logger.debug(`[${debugLabel}] Checking batch`, i, 'to', i + batch.length)
+    }
+    const ignored = await getIgnoredPaths(gitRoot, targetPath, batch)
+    if (debugLabel) {
+      logger.debug(`[${debugLabel}] Batch ignored count:`, ignored.size)
+    }
+    for (const p of ignored) {
+      ignoredSet.add(p)
+      if (p.endsWith('/')) {
+        ignoredSet.add(p.slice(0, -1))
+      } else {
+        ignoredSet.add(p + '/')
+      }
+    }
+  }
+
+  return ignoredSet
 }
 
 async function collectFiles(
@@ -154,21 +181,7 @@ async function filterIgnoredPaths(targetPath: string, allPaths: string[], option
     return allPaths
   }
   
-  const batchSize = 1000
-  const ignoredSet = new Set<string>()
-
-  for (let i = 0; i < allPaths.length; i += batchSize) {
-    const batch = allPaths.slice(i, i + batchSize)
-    const ignored = await getIgnoredPaths(gitRoot, targetPath, batch)
-    for (const p of ignored) {
-      ignoredSet.add(p)
-      if (p.endsWith('/')) {
-        ignoredSet.add(p.slice(0, -1))
-      } else {
-        ignoredSet.add(p + '/')
-      }
-    }
-  }
+  const ignoredSet = await collectIgnoredPaths(gitRoot, targetPath, allPaths)
 
   const filteredPaths: string[] = []
   const ignoredDirs = new Set<string>()
@@ -303,23 +316,7 @@ export async function getIgnoredPathsList(directoryPath: string): Promise<string
   
   const allPaths = await collectFiles(directoryPath)
   logger.debug('[getIgnoredPathsList] Collected', allPaths.length, 'paths')
-  const ignoredSet = new Set<string>()
-  const batchSize = 1000
-
-  for (let i = 0; i < allPaths.length; i += batchSize) {
-    const batch = allPaths.slice(i, i + batchSize)
-    logger.debug('[getIgnoredPathsList] Checking batch', i, 'to', i + batch.length)
-    const ignored = await getIgnoredPaths(gitRoot, directoryPath, batch)
-    logger.debug('[getIgnoredPathsList] Batch ignored count:', ignored.size)
-    for (const p of ignored) {
-      ignoredSet.add(p)
-      if (p.endsWith('/')) {
-        ignoredSet.add(p.slice(0, -1))
-      } else {
-        ignoredSet.add(p + '/')
-      }
-    }
-  }
+  const ignoredSet = await collectIgnoredPaths(gitRoot, directoryPath, allPaths, 'getIgnoredPathsList')
   
   logger.debug('[getIgnoredPathsList] Total ignored set size:', ignoredSet.size)
 
