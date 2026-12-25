@@ -2,7 +2,7 @@
 
 ## Technology Stack
 
-- **Monorepo**: pnpm workspace with backend, frontend, and shared packages
+- **Monorepo**: pnpm workspace with backend, frontend, shared, and ocm-cli packages
 - **Backend**: Bun runtime + Hono framework + Bun SQLite (bun:sqlite)
 - **Frontend**: React 19 + Vite 7 + Radix UI + Tailwind CSS 4
 - **Validation**: Zod schemas throughout
@@ -13,10 +13,10 @@
 
 ### Must Flag as Issues
 
-- Inline, explanatory, or section comments (code must be self-documenting); JSDoc/TSDoc attached to the declaration it documents is allowed
+- Comments of any kind, including JSDoc/TSDoc and lint-disable directives (code must be self-documenting)
 - Console.log statements (use structured logging)
 - Use of `any` type without justification
-- Default exports (named exports only)
+- Default exports, except required entrypoints (database migrations, OpenCode plugins, frontend app/config, and the ocm-cli TUI plugin)
 - .then() chains (use async/await)
 - Unused variables, imports, or dead code
 - Direct state mutations in React components
