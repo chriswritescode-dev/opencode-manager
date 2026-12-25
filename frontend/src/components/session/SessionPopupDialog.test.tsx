@@ -4,17 +4,19 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type {
+  AgentInfo,
   PermissionRequest,
   SessionMessageAssistant,
   SessionMessageInfo,
 } from '@opencode-manager/shared/opencode'
 import type { JsonObject } from '@opencode-manager/shared/utils'
+import { DEFAULT_STT_CONFIG } from '@/api/types/settings'
 import { SessionPopupDialog } from '@/components/session/SessionPopupDialog'
 import { KeyboardShortcutsProvider } from '@/contexts/KeyboardShortcutsContext'
 import { useSettings } from '@/hooks/useSettings'
 import { useVoiceConversationStore } from '@/stores/voiceConversationStore'
 import { connectTestEventStream, renderWithProviders } from '@/test/render'
-import { installMatchMedia, installWindowSize } from '@/test/browserFakes'
+import { installAudioRecorder, installMatchMedia, installWindowSize } from '@/test/browserFakes'
 import {
   makeForm,
   makeRepo,
@@ -29,6 +31,7 @@ import {
   permissionAsked,
   permissionReplied,
   sessionExecutionFailed,
+  sessionExecutionStarted,
   sessionExecutionSucceeded,
 } from '@/test/fixtures/events'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
@@ -45,6 +48,21 @@ const backgroundPermission: PermissionRequest = {
   action: 'bash',
   resources: ['echo hello'],
   metadata: {},
+}
+
+const externalStt = {
+  ...DEFAULT_STT_CONFIG,
+  enabled: true,
+  provider: 'external' as const,
+  endpoint: 'https://api.openai.com',
+  apiKey: 'test-key',
+  model: 'whisper-1',
+}
+
+function sttSettings(enabled: boolean) {
+  return makeSettingsResponse({
+    preferences: makeUserPreferences({ stt: { ...externalStt, enabled } }),
+  })
 }
 
 function makeSessions() {
@@ -87,8 +105,21 @@ interface RouteOptions {
   settings?: ReturnType<typeof makeSettingsResponse>
   sessions?: Record<string, ReturnType<typeof makeSession>>
   messages?: Record<string, SessionMessageInfo[]>
+  agents?: AgentInfo[]
   permissionReplyStatus?: number
   promptStatus?: number
+  transcribedText?: string
+}
+
+function agent(overrides: Partial<AgentInfo> & { id: string }): AgentInfo {
+  return {
+    name: overrides.id,
+    mode: 'subagent',
+    hidden: false,
+    request: { settings: {}, headers: {}, body: {} },
+    permissions: [],
+    ...overrides,
+  }
 }
 
 function buildRoutes(options: RouteOptions = {}): FetchRoute[] {
@@ -106,6 +137,11 @@ function buildRoutes(options: RouteOptions = {}): FetchRoute[] {
     { method: 'GET', path: '/api/opencode/api/permission/request', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/form', respond: () => ({ json: { data: [] } }) },
     { method: 'GET', path: '/api/opencode/api/shell', respond: () => ({ json: { data: [] } }) },
+    {
+      method: 'GET',
+      path: '/api/opencode/api/agent',
+      respond: () => ({ json: { data: options.agents ?? [] } }),
+    },
     {
       method: 'GET',
       path: '/api/opencode/api/session/:sessionId',
@@ -137,6 +173,11 @@ function buildRoutes(options: RouteOptions = {}): FetchRoute[] {
       method: 'DELETE',
       path: '/api/opencode/api/session/:sessionId/form/:formId',
       respond: () => ({ status: 204 }),
+    },
+    {
+      method: 'POST',
+      path: '/api/stt/transcribe',
+      respond: () => ({ json: { text: options.transcribedText ?? 'dictated words' } }),
     },
     {
       method: 'POST',
@@ -210,6 +251,21 @@ async function pushEvents(
   })
 }
 
+async function waitForQuiet(ms = 400) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+  })
+}
+
+async function dictate(user: ReturnType<typeof userEvent.setup>, button: HTMLElement) {
+  await user.click(button)
+  await waitFor(() => {
+    expect(button).toBeEnabled()
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+  })
+  await user.click(button)
+}
+
 afterEach(() => {
   useVoiceConversationStore.setState({ activeVoiceCount: 0 })
 })
@@ -264,6 +320,96 @@ describe('SessionPopupDialog', () => {
       ).toMatchObject({ text: 'Please continue' })
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('dictates into the finished-session reply draft on desktop and sends it', async () => {
+    installAudioRecorder()
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(true),
+        transcribedText: 'dictated reply',
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Reply to session'), 'Existing')
+    await dictate(user, screen.getByRole('button', { name: 'Dictate into field' }))
+
+    const reply = screen.getByLabelText('Reply to session')
+    await waitFor(() => expect(reply).toHaveValue('Existing dictated reply'))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('POST', `/api/opencode/api/session/${BACKGROUND_SESSION_ID}/prompt`)?.body,
+      ).toMatchObject({ text: 'Existing dictated reply' })
+    })
+  })
+
+  it('dictates into the finished-session reply draft on mobile', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    installAudioRecorder()
+    const { eventStream } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(true),
+        transcribedText: 'mobile dictated reply',
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Mobile done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Mobile done', {}, { timeout: 3000 })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await dictate(user, screen.getByRole('button', { name: 'Dictate into field' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Reply to session')).toHaveValue('mobile dictated reply'))
+  })
+
+  it('dictates into the permission denial reason and sends it with the deny reply', async () => {
+    installAudioRecorder()
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(true),
+        transcribedText: 'not safe',
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Permission Request')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await dictate(user, screen.getByRole('button', { name: 'Dictate into field' }))
+
+    const reason = screen.getByLabelText('Reason (optional)')
+    await waitFor(() => expect(reason).toHaveValue('not safe'))
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('POST', `/api/opencode/api/session/${BACKGROUND_SESSION_ID}/permission/perm-bg/reply`)?.body,
+      ).toEqual({ decision: 'reject', message: 'not safe' })
+    })
+  })
+
+  it('hides dictation when speech-to-text is disabled', async () => {
+    installAudioRecorder()
+    const { eventStream } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(false),
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dictate into field' })).not.toBeInTheDocument()
   })
 
   it('shows the error banner for a failed session', async () => {
@@ -423,6 +569,144 @@ describe('SessionPopupDialog', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('Permission Request')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+  })
+
+  it('does not open a finished popup for a Forge loop session', async () => {
+    const loopID = 'ses_loop'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        sessions: {
+          ...makeSessions(),
+          [loopID]: makeSession({
+            id: loopID,
+            title: 'Loop: ship-feature (1/3)',
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(loopID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${loopID}`).length).toBeGreaterThanOrEqual(1)
+    })
+    await waitForQuiet()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+  })
+
+  it('does not open finished popups for pmd agent or projectmd metadata sessions', async () => {
+    const pmdAgentID = 'ses_pmd_agent'
+    const pmdMetadataID = 'ses_pmd_metadata'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        sessions: {
+          ...makeSessions(),
+          [pmdAgentID]: makeSession({
+            id: pmdAgentID,
+            title: 'Validate task',
+            agent: 'pmd-validator',
+            location: { directory: repo.fullPath },
+          }),
+          [pmdMetadataID]: makeSession({
+            id: pmdMetadataID,
+            title: 'Close task',
+            metadata: { 'projectmd.closer': { taskId: 't1' } },
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(
+      eventStream,
+      sessionExecutionSucceeded(pmdAgentID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(pmdMetadataID, { directory: repo.fullPath }),
+    )
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdAgentID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdMetadataID}`).length).toBeGreaterThanOrEqual(1)
+    })
+    await waitForQuiet()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+  })
+
+  it('excludes hidden agents but opens a finished popup for a visible primary agent', async () => {
+    const hiddenID = 'ses_hidden_agent'
+    const visibleID = 'ses_visible_agent'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        agents: [
+          agent({ id: 'internal-worker', name: 'Internal Worker' }),
+          agent({ id: 'build', name: 'Build', mode: 'primary' }),
+        ],
+        sessions: {
+          ...makeSessions(),
+          [hiddenID]: makeSession({
+            id: hiddenID,
+            title: 'Internal work',
+            agent: 'internal-worker',
+            location: { directory: repo.fullPath },
+          }),
+          [visibleID]: makeSession({
+            id: visibleID,
+            title: 'Visible work',
+            agent: 'build',
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(hiddenID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', '/api/opencode/api/agent')).toHaveLength(1)
+    })
+    await waitForQuiet()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+
+    await pushEvents(eventStream, sessionExecutionSucceeded(visibleID, { directory: repo.fullPath }))
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('cancels a stale finished popup when the session starts while the check is in flight', async () => {
+    const raceID = 'ses_race'
+    const raceSession = makeSession({
+      id: raceID,
+      title: 'Race work',
+      location: { directory: repo.fullPath },
+    })
+    let releaseSession!: () => void
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve
+    })
+    const routes = buildRoutes({
+      sessions: { ...makeSessions(), [raceID]: raceSession },
+    })
+    routes.unshift({
+      method: 'GET',
+      path: new RegExp(`^/api/opencode/api/session/${raceID}$`),
+      respond: async () => {
+        await sessionGate
+        return { json: { data: raceSession } }
+      },
+    })
+    const { eventStream, fetchFake } = renderPopup({ routes })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(raceID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${raceID}`).length).toBeGreaterThanOrEqual(1)
+    })
+    await pushEvents(eventStream, sessionExecutionStarted(raceID, { directory: repo.fullPath }))
+    releaseSession()
+    await waitForQuiet()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
   })
 

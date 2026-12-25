@@ -282,6 +282,7 @@ export function FormPrompt({
             {field.custom && (
               <CustomOption
                 fieldLabel={label}
+                allowDesktop={isDialog}
                 expanded={expandedCustom === field.key}
                 selected={customValue.trim() !== ''}
                 value={customValue}
@@ -317,6 +318,7 @@ export function FormPrompt({
             {field.custom && (
               <CustomOption
                 fieldLabel={label}
+                allowDesktop={isDialog}
                 expanded={expandedCustom === field.key}
                 selected={customValue !== ''}
                 value={customValue}
@@ -346,6 +348,7 @@ export function FormPrompt({
             className="min-h-[60px] flex-1 resize-none border-primary/30 text-[16px] focus:border-primary md:min-h-[80px] md:text-sm"
           />
           <DictationButton
+            allowDesktop={isDialog}
             onTranscribed={(text) => {
               const current = readJsonString(value) ?? ''
               setFieldAnswer(field.key, current.trim() ? `${current.trim()} ${text}` : text)
@@ -677,6 +680,7 @@ function OptionButton({
 
 function CustomOption({
   fieldLabel,
+  allowDesktop,
   expanded,
   selected,
   value,
@@ -685,6 +689,7 @@ function CustomOption({
   onChange,
 }: {
   fieldLabel: string
+  allowDesktop: boolean
   expanded: boolean
   selected: boolean
   value: string
@@ -758,6 +763,7 @@ function CustomOption({
               }}
             />
             <DictationButton
+              allowDesktop={allowDesktop}
               onTranscribed={(text) => onChange(value.trim() ? `${value.trim()} ${text}` : text)}
             />
           </div>

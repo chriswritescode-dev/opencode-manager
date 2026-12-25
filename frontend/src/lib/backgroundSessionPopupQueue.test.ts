@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PendingForm, PendingPermission } from '@/contexts/event-context'
 import {
   collectActiveRootSessionIds,
+  collectExcludedAutomatedAgentIds,
   createBackgroundSessionPopupQueue,
+  isAutomatedBackgroundSession,
   isPopupSurfaceReady,
   resolveRootSessionIdFromParents,
   type BackgroundPopupItem,
@@ -181,6 +183,89 @@ describe('collectActiveRootSessionIds', () => {
       parents,
     })
     expect(active.size).toBe(0)
+  })
+})
+
+describe('isAutomatedBackgroundSession', () => {
+  it('excludes Forge loop titles', () => {
+    expect(isAutomatedBackgroundSession({ title: 'Loop: ship-feature (1/3)' })).toBe(true)
+    expect(isAutomatedBackgroundSession({ title: 'audit: nightly check' })).toBe(true)
+    expect(isAutomatedBackgroundSession({ title: 'action: deploy' })).toBe(true)
+    expect(isAutomatedBackgroundSession({ title: '  Loop: indented loop' })).toBe(true)
+  })
+
+  it('excludes Forge loop agents', () => {
+    for (const agent of [
+      'code-loop',
+      'lead-loop',
+      'auditor-loop',
+      'opencode-code-loop',
+      'opencode-lead-loop',
+      'opencode-auditor-loop',
+    ]) {
+      expect(isAutomatedBackgroundSession({ agent })).toBe(true)
+    }
+  })
+
+  it('excludes pmd agents', () => {
+    expect(isAutomatedBackgroundSession({ agent: 'pmd-planner' })).toBe(true)
+    expect(isAutomatedBackgroundSession({ agent: 'pmd-validator' })).toBe(true)
+    expect(isAutomatedBackgroundSession({ agent: 'pmd-closer' })).toBe(true)
+  })
+
+  it('excludes projectmd metadata keys', () => {
+    expect(
+      isAutomatedBackgroundSession({ metadata: { 'projectmd.modelChain': 'default' } }),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession({ metadata: { 'projectmd.closer': { taskId: 't1' } } }),
+    ).toBe(true)
+  })
+
+  it('excludes generic automation metadata', () => {
+    expect(isAutomatedBackgroundSession({ metadata: { automation: 'nightly' } })).toBe(true)
+    expect(isAutomatedBackgroundSession({ metadata: { unattended: true } })).toBe(true)
+    expect(isAutomatedBackgroundSession({ metadata: { unattended: false } })).toBe(false)
+  })
+
+  it('excludes walkthrough helper titles', () => {
+    expect(isAutomatedBackgroundSession({ title: 'Walkthrough · refactor' })).toBe(true)
+  })
+
+  it('keeps regular interactive sessions', () => {
+    expect(isAutomatedBackgroundSession({})).toBe(false)
+    expect(
+      isAutomatedBackgroundSession({
+        agent: 'build',
+        title: 'Fix toolbar spacing',
+        metadata: { source: 'web' },
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('collectExcludedAutomatedAgentIds', () => {
+  it('collects hidden primary agents and subagents', () => {
+    const excluded = collectExcludedAutomatedAgentIds([
+      { id: 'internal', name: 'Internal', mode: 'primary', hidden: true },
+      { id: 'helper', name: 'Helper', mode: 'subagent', hidden: false },
+      { id: 'build', name: 'Build', mode: 'primary', hidden: false },
+    ])
+    expect([...excluded].sort()).toEqual(['Internal', 'helper', 'Helper', 'internal'].sort())
+    expect(excluded.has('build')).toBe(false)
+  })
+
+  it('handles empty input', () => {
+    expect(collectExcludedAutomatedAgentIds(undefined).size).toBe(0)
+    expect(collectExcludedAutomatedAgentIds([]).size).toBe(0)
+  })
+
+  it('excludes sessions using collected agent ids', () => {
+    const excluded = collectExcludedAutomatedAgentIds([
+      { id: 'internal', name: 'Internal', mode: 'primary', hidden: true },
+    ])
+    expect(isAutomatedBackgroundSession({ agent: 'internal' }, excluded)).toBe(true)
+    expect(isAutomatedBackgroundSession({ agent: 'build' }, excluded)).toBe(false)
   })
 })
 

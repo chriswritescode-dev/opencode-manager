@@ -1,4 +1,53 @@
+import type { AgentInfo, SessionInfo } from '@opencode-manager/shared/opencode'
 import type { PendingForm, PendingPermission } from '@/contexts/event-context'
+
+const AUTOMATED_TITLE_PREFIXES = ['Loop: ', 'audit: ', 'action: ', 'Walkthrough · ']
+const AUTOMATED_AGENT_IDS = new Set([
+  'code-loop',
+  'lead-loop',
+  'auditor-loop',
+  'opencode-code-loop',
+  'opencode-lead-loop',
+  'opencode-auditor-loop',
+])
+
+export function collectExcludedAutomatedAgentIds(
+  agents: readonly Pick<AgentInfo, 'id' | 'name' | 'mode' | 'hidden'>[] | undefined,
+): Set<string> {
+  const excluded = new Set<string>()
+  if (!agents) return excluded
+  for (const agent of agents) {
+    if (!agent.hidden && agent.mode !== 'subagent') continue
+    if (agent.id !== '') excluded.add(agent.id)
+    if (agent.name !== '') excluded.add(agent.name)
+  }
+  return excluded
+}
+
+export function isAutomatedBackgroundSession(
+  session: Pick<SessionInfo, 'agent' | 'title' | 'metadata'>,
+  excludedAgentIds?: ReadonlySet<string>,
+): boolean {
+  if (session.agent !== undefined && session.agent !== '') {
+    const agent = session.agent
+    if (
+      excludedAgentIds?.has(agent) ||
+      agent.startsWith('pmd-') ||
+      AUTOMATED_AGENT_IDS.has(agent)
+    ) {
+      return true
+    }
+  }
+  if (session.title !== undefined) {
+    const trimmedTitle = session.title.trimStart()
+    if (AUTOMATED_TITLE_PREFIXES.some((prefix) => trimmedTitle.startsWith(prefix))) return true
+  }
+  if (session.metadata) {
+    if (session.metadata.automation !== undefined || session.metadata.unattended === true) return true
+    if (Object.keys(session.metadata).some((key) => key.startsWith('projectmd.'))) return true
+  }
+  return false
+}
 
 type PermissionItem = {
   kind: 'permission'

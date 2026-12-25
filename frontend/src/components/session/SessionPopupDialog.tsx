@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   ArrowUpRight,
@@ -17,7 +17,7 @@ import {
   type SessionMessageInfo,
 } from '@opencode-manager/shared/opencode'
 import { getPermissionAlwaysScope } from '@opencode-manager/shared/notifications'
-import { listSessionMessages, sendPrompt } from '@/api/opencode'
+import { listAgents, listSessionMessages, sendPrompt } from '@/api/opencode'
 import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import { useEventContext, usePermissions } from '@/contexts/event-context'
 import { useAuth } from '@/hooks/useAuth'
@@ -27,7 +27,9 @@ import { useVisualViewport } from '@/hooks/useVisualViewport'
 import { sessionQueryOptions } from '@/hooks/useOpenCode'
 import {
   collectActiveRootSessionIds,
+  collectExcludedAutomatedAgentIds,
   createBackgroundSessionPopupQueue,
+  isAutomatedBackgroundSession,
   isPopupSurfaceReady,
   resolveRootSessionIdFromParents,
   type BackgroundPopupItem,
@@ -46,6 +48,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { PermissionRequestDialog } from '@/components/session/PermissionRequestDialog'
 import { PermissionRequestDetails } from '@/components/session/PermissionRequestDetails'
 import { FormPrompt } from '@/components/session/FormPrompt'
+import { DictationButton } from '@/components/message/DictationButton'
 import { TextPart } from '@/components/message/TextPart'
 
 interface SessionPopupDialogProps {
@@ -59,7 +62,8 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
   const popupsEnabled = preferences?.backgroundSessionPopups ?? true
   const voiceActive = useVoiceConversationStore((state) => state.activeVoiceCount > 0)
   const sessionParents = useSessionStatus((state) => state.parents)
-  const { permissions, forms, subscribeExecutionEvents } = useEventContext()
+  const queryClient = useQueryClient()
+  const { permissions, forms, subscribeExecutionEvents, getSessionDirectory } = useEventContext()
   const [activeItem, setActiveItem] = useState<BackgroundPopupItem | null>(null)
 
   const hasViewedDesktopPermission = !isMobile
@@ -156,20 +160,63 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
     getQueue().syncPending(permissions.items, forms.items)
   }, [getQueue, permissions.items, forms.items, popupsEnabled, permissions.viewedSessionId])
 
-  useEffect(() => subscribeExecutionEvents((event) => {
-    const queue = getQueue()
-    if (event.type === 'started') {
-      queue.onExecutionStarted(event.sessionID)
-    } else if (event.type === 'succeeded') {
-      queue.onExecutionFinished(event.sessionID, event.serverId)
-    } else if (event.type === 'failed') {
-      queue.onExecutionFinished(event.sessionID, event.serverId, event.error)
-    } else if (event.type === 'interrupted') {
-      queue.onExecutionInterrupted(event.sessionID)
-    } else if (event.type === 'deleted') {
-      queue.onSessionDeleted(event.sessionID)
+  useEffect(() => {
+    let disposed = false
+    const finishTokens = new Map<string, number>()
+    const bumpToken = (sessionID: string) => {
+      const rootID = resolveRootSessionIdFromParents(sessionID, useSessionStatus.getState().parents)
+      const token = (finishTokens.get(rootID) ?? 0) + 1
+      finishTokens.set(rootID, token)
+      return { rootID, token }
     }
-  }), [getQueue, subscribeExecutionEvents])
+    const unsubscribe = subscribeExecutionEvents((event) => {
+      const queue = getQueue()
+      if (event.type === 'started') {
+        bumpToken(event.sessionID)
+        queue.onExecutionStarted(event.sessionID)
+      } else if (event.type === 'succeeded' || event.type === 'failed') {
+        const { rootID, token } = bumpToken(event.sessionID)
+        const cachedHelpers = queryClient.getQueryData<string[]>(['change-walkthrough-helper-sessions'])
+        if (cachedHelpers?.includes(rootID)) return
+        const directory =
+          getSessionDirectory(event.sessionID) ?? getSessionDirectory(rootID) ?? event.directory
+        const error = event.type === 'failed' ? event.error : undefined
+        void (async () => {
+          const session = await queryClient
+            .fetchQuery(sessionQueryOptions(rootID, directory ?? undefined, event.serverId))
+            .catch(() => null)
+          if (disposed || finishTokens.get(rootID) !== token) return
+          if (session !== null) {
+            if (isAutomatedBackgroundSession(session)) return
+            if (session.agent !== undefined && session.agent !== '') {
+              const agentDirectory = session.location?.directory ?? directory
+              const agents = await queryClient
+                .fetchQuery({
+                  queryKey: serverScopedKey(['opencode', 'agents', agentDirectory], event.serverId),
+                  queryFn: () => listAgents(agentDirectory, event.serverId),
+                  staleTime: 5 * 60_000,
+                })
+                .catch(() => undefined)
+              if (disposed || finishTokens.get(rootID) !== token) return
+              if (isAutomatedBackgroundSession(session, collectExcludedAutomatedAgentIds(agents))) return
+            }
+          }
+          queue.onExecutionFinished(event.sessionID, event.serverId, error)
+        })()
+      } else if (event.type === 'interrupted') {
+        bumpToken(event.sessionID)
+        queue.onExecutionInterrupted(event.sessionID)
+      } else if (event.type === 'deleted') {
+        bumpToken(event.sessionID)
+        queue.onSessionDeleted(event.sessionID)
+      }
+    })
+    return () => {
+      disposed = true
+      finishTokens.clear()
+      unsubscribe()
+    }
+  }, [getQueue, getSessionDirectory, queryClient, subscribeExecutionEvents])
 
   useEffect(() => {
     getQueue().refresh()
@@ -503,14 +550,22 @@ function ActiveSessionPopup({
             <label htmlFor={reasonInputId} className="text-xs font-medium text-muted-foreground">
               Reason (optional)
             </label>
-            <Textarea
-              id={reasonInputId}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Explain why this request is denied..."
-              disabled={isResponding}
-              className="min-h-[60px] text-[16px] sm:text-xs md:text-sm resize-none"
-            />
+            <div className="flex items-start gap-2">
+              <Textarea
+                id={reasonInputId}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Explain why this request is denied..."
+                disabled={isResponding}
+                className="flex-1 min-h-[60px] text-[16px] sm:text-xs md:text-sm resize-none"
+              />
+              <DictationButton
+                allowDesktop
+                disabled={isResponding}
+                className="sm:min-h-9 sm:min-w-9"
+                onTranscribed={(text) => setReason((previous) => appendTranscribed(previous, text))}
+              />
+            </div>
           </div>
         </PermissionRequestDetails>
       </div>
@@ -585,21 +640,29 @@ function ActiveSessionPopup({
     )
     footer = (
       <div className="space-y-2">
-        <Textarea
-          aria-label="Reply to session"
-          placeholder="Reply to session…"
-          rows={2}
-          autoFocus={!isMobile}
-          value={replyDraft}
-          onChange={(event) => setReplyDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (isMobile) return
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            void handleSendReply()
-          }}
-          className="text-[16px] sm:text-sm resize-none"
-        />
+        <div className="flex items-start gap-2">
+          <Textarea
+            aria-label="Reply to session"
+            placeholder="Reply to session…"
+            rows={2}
+            autoFocus={!isMobile}
+            value={replyDraft}
+            onChange={(event) => setReplyDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (isMobile) return
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              void handleSendReply()
+            }}
+            className="flex-1 text-[16px] sm:text-sm resize-none"
+          />
+          <DictationButton
+            allowDesktop
+            disabled={isSending}
+            className="sm:min-h-9 sm:min-w-9"
+            onTranscribed={(text) => setReplyDraft((previous) => appendTranscribed(previous, text))}
+          />
+        </div>
         <div className="flex items-center gap-2">
           <span className="hidden sm:inline text-xs text-muted-foreground">
             Enter to send · Shift+Enter for new line
@@ -704,6 +767,10 @@ function PopupKindIcon({ item }: { item: BackgroundPopupItem }) {
       <CheckCircle2 className="h-4 w-4" />
     </span>
   )
+}
+
+function appendTranscribed(previous: string, text: string): string {
+  return previous.trim() ? `${previous.trim()} ${text}` : text
 }
 
 function lastAssistantMessageText(messages: readonly SessionMessageInfo[]): string | null {
