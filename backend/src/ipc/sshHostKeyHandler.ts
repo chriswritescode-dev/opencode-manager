@@ -253,7 +253,3 @@ export class SSHHostKeyHandler implements IPCHandler {
     return this.pendingRequests.size
   }
 }
-
-export function createSSHHostKeyHandler(database: Database, timeoutMs?: number): SSHHostKeyHandler {
-  return new SSHHostKeyHandler(database, timeoutMs)
-}

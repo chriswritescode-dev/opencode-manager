@@ -83,10 +83,6 @@ export function getProcessIdentityAttestationError(): string | null {
     : 'process identity attestation is unavailable on this platform (Linux /proc is required)'
 }
 
-export function resetProcessIdentityProvider(): void {
-  cachedProvider = null
-}
-
 export function forceProcessAttestation(attested: boolean | null): void {
   forcedProvider = attested === null ? null : attested ? LINUX_PROCESS_IDENTITY_PROVIDER : DIRECT_CHILD_PROCESS_IDENTITY_PROVIDER
   cachedProvider = null

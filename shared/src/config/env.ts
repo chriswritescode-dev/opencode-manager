@@ -188,27 +188,6 @@ export const isTrustedOrigin = (
   return trustedOrigins.includes(origin)
 }
 
-export const getApiUrl = (port: number = ENV.SERVER.PORT): string => {
-  const host = ENV.SERVER.HOST
-  
-  if (host === '0.0.0.0') {
-    const interfaces = os.networkInterfaces()
-    const ips = Object.values(interfaces)
-      .flat()
-      .filter(info => info && !info.internal && info.family === 'IPv4')
-      .map(info => info!.address)
-    
-    if (ips.length > 0) {
-      return `http://${ips[0]}:${port}`
-    }
-    
-    return `http://localhost:${port}`
-  }
-  
-  return `http://${host}:${port}`
-}
-
-export const SERVER_CONFIG = ENV.SERVER
 export const OPENCODE_CONFIG = ENV.OPENCODE
 export const FILE_LIMITS = ENV.FILE_LIMITS
 export const TIMEOUTS = ENV.TIMEOUTS

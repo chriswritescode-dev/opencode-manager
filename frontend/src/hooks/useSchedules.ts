@@ -138,18 +138,6 @@ export function useRepoScheduleRuns(repoId: number | undefined, jobId: number | 
   })
 }
 
-export function useRepoScheduleRun(repoId: number | undefined, jobId: number | null, runId: number | null) {
-  return useQuery({
-    queryKey: ['repo-schedule-run', repoId, jobId, runId],
-    queryFn: async () => {
-      const response = await getRepoScheduleRun(repoId!, jobId!, runId!)
-      return response.run
-    },
-    enabled: repoId !== undefined && jobId !== null && runId !== null,
-    refetchInterval: runId !== null ? 5000 : false,
-  })
-}
-
 export function useCreateRepoSchedule() {
   const queryClient = useQueryClient()
 
@@ -336,15 +324,6 @@ export function useServerScheduleRuns(serverId: string | undefined, jobId: numbe
     queryFn: async () => (await listServerScheduleRuns(serverId!, jobId!, limit)).runs,
     enabled: Boolean(serverId) && jobId !== null,
     refetchInterval: jobId !== null ? 5000 : false,
-  })
-}
-
-export function useServerScheduleRun(serverId: string | undefined, jobId: number | null, runId: number | null) {
-  return useQuery({
-    queryKey: ['server-schedule-run', serverId, jobId, runId],
-    queryFn: async () => (await getServerScheduleRun(serverId!, jobId!, runId!)).run,
-    enabled: Boolean(serverId) && jobId !== null && runId !== null,
-    refetchInterval: runId !== null ? 5000 : false,
   })
 }
 

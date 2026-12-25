@@ -18,8 +18,6 @@ export type STTStatusResponse = z.infer<typeof sttStatusResponseSchema>
 
 export type STTTranscribeResponse = z.infer<typeof sttTranscribeResponseSchema>
 
-export type STTErrorResponse = z.infer<typeof sttErrorResponseSchema>
-
 export const sttApi = {
   getModels: async (userId = 'default', forceRefresh = false): Promise<STTModelsResponse> => {
     return fetchWrapper(`${API_BASE_URL}/api/stt/models`, sttModelsResponseSchema, {

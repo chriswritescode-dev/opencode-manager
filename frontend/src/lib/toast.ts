@@ -49,5 +49,3 @@ export const showToast = {
     toast.dismiss(id)
   }
 }
-
-export type ShowToast = typeof showToast

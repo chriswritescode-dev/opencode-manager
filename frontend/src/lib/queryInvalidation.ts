@@ -95,11 +95,6 @@ export function invalidateSkillCaches(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['health'] })
 }
 
-export function invalidateSettingsCaches(queryClient: QueryClient, userId = 'default') {
-  queryClient.invalidateQueries({ queryKey: ['settings', userId] })
-  invalidateConfigCaches(queryClient)
-}
-
 export function invalidateRepoListCaches(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['repos'] })
   queryClient.invalidateQueries({ queryKey: ['reposGitStatus'] })

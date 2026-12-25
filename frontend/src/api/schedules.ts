@@ -118,11 +118,6 @@ export interface ListAllRunsParams {
   search?: string
 }
 
-export interface ScheduleCount {
-  total: number
-  enabled: number
-}
-
 export async function listAllSchedules(): Promise<{ jobs: ScheduleJobWithRepo[] }> {
   return fetchWrapper(`${API_BASE_URL}/api/schedules/all`, scheduleJobsResponseSchema)
 }
@@ -155,29 +150,6 @@ export async function markAllScheduleRunsViewed(): Promise<{ updated: number }> 
   return fetchWrapper(`${API_BASE_URL}/api/schedules/all/runs/viewed`, updatedCountResponseSchema, {
     method: 'POST',
   })
-}
-
-export async function getScheduleCounts(): Promise<Map<number, ScheduleCount>> {
-  const response = await fetchWrapper(`${API_BASE_URL}/api/schedules/all`, scheduleJobsResponseSchema)
-  const jobs = response.jobs
-  const counts = new Map<number, ScheduleCount>()
-
-  jobs.forEach((job) => {
-    if (job.repoId === null) {
-      return
-    }
-    const existing = counts.get(job.repoId)
-    if (existing) {
-      existing.total += 1
-      if (job.enabled) {
-        existing.enabled += 1
-      }
-    } else {
-      counts.set(job.repoId, { total: 1, enabled: job.enabled ? 1 : 0 })
-    }
-  })
-
-  return counts
 }
 
 export async function getRepoSchedule(repoId: number, jobId: number): Promise<{ job: ScheduleJob }> {
