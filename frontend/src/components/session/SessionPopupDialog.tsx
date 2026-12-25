@@ -60,6 +60,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
   const { isAuthenticated } = useAuth()
   const { preferences, isLoading: isSettingsLoading } = useSettings('default', { enabled: isAuthenticated })
   const popupsEnabled = isAuthenticated && !isSettingsLoading && (preferences?.backgroundSessionPopups ?? true)
+  const popupFilters = preferences?.backgroundSessionPopupFilters
   const voiceActive = useVoiceConversationStore((state) => state.activeVoiceCount > 0)
   const sessionParents = useSessionStatus((state) => state.parents)
   const queryClient = useQueryClient()
@@ -73,6 +74,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
     && permissions.viewedSessionId !== null
 
   const popupsEnabledRef = useRef(popupsEnabled)
+  const popupFiltersRef = useRef(popupFilters)
   const viewedSessionIdRef = useRef(permissions.viewedSessionId)
   const isMobileRef = useRef(isMobile)
   const voiceActiveRef = useRef(voiceActive)
@@ -81,6 +83,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
   const pendingFormSessionIDsRef = useRef(forms.pendingSessionIDs)
 
   popupsEnabledRef.current = popupsEnabled
+  popupFiltersRef.current = popupFilters
   viewedSessionIdRef.current = permissions.viewedSessionId
   isMobileRef.current = isMobile
   voiceActiveRef.current = voiceActive
@@ -188,7 +191,7 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
             .catch(() => null)
           if (disposed || finishTokens.get(event.sessionID) !== token) return
           if (session !== null) {
-            if (isAutomatedBackgroundSession(session)) return
+            if (isAutomatedBackgroundSession(session, { filters: popupFiltersRef.current })) return
             if (session.agent !== undefined && session.agent !== '') {
               const agentDirectory = session.location?.directory ?? directory
               const agents = await queryClient
@@ -199,7 +202,14 @@ export function SessionPopupDialog({ quietMs }: SessionPopupDialogProps = {}) {
                 })
                 .catch(() => undefined)
               if (disposed || finishTokens.get(event.sessionID) !== token) return
-              if (isAutomatedBackgroundSession(session, collectExcludedAutomatedAgentIds(agents))) return
+              if (
+                isAutomatedBackgroundSession(session, {
+                  excludedAgentIds: collectExcludedAutomatedAgentIds(agents),
+                  filters: popupFiltersRef.current,
+                })
+              ) {
+                return
+              }
             }
           }
           queue.onExecutionFinished(event.sessionID, event.serverId, error)

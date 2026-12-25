@@ -1,15 +1,8 @@
 import type { AgentInfo, SessionInfo } from '@opencode-manager/shared/opencode'
+import type { BackgroundSessionPopupFilters } from '@opencode-manager/shared/schemas'
 import type { PendingForm, PendingPermission } from '@/contexts/event-context'
 
-const AUTOMATED_TITLE_PREFIXES = ['Loop: ', 'audit: ', 'action: ', 'Walkthrough · ']
-const AUTOMATED_AGENT_IDS = new Set([
-  'code-loop',
-  'lead-loop',
-  'auditor-loop',
-  'opencode-code-loop',
-  'opencode-lead-loop',
-  'opencode-auditor-loop',
-])
+const WALKTHROUGH_TITLE_PREFIX = 'Walkthrough · '
 
 export function collectExcludedAutomatedAgentIds(
   agents: readonly Pick<AgentInfo, 'id' | 'name' | 'mode' | 'hidden'>[] | undefined,
@@ -24,27 +17,115 @@ export function collectExcludedAutomatedAgentIds(
   return excluded
 }
 
-export function isAutomatedBackgroundSession(
-  session: Pick<SessionInfo, 'agent' | 'title' | 'metadata'>,
-  excludedAgentIds?: ReadonlySet<string>,
-): boolean {
-  if (session.agent !== undefined && session.agent !== '') {
-    const agent = session.agent
-    if (
-      excludedAgentIds?.has(agent) ||
-      agent.startsWith('pmd-') ||
-      AUTOMATED_AGENT_IDS.has(agent)
-    ) {
-      return true
+export function matchesWildcard(value: string, pattern: string): boolean {
+  const text = value.toLowerCase()
+  const glob = pattern.toLowerCase()
+  let textIndex = 0
+  let patternIndex = 0
+  let starIndex = -1
+  let matchIndex = 0
+  while (textIndex < text.length) {
+    if (patternIndex < glob.length && glob[patternIndex] === text[textIndex]) {
+      textIndex += 1
+      patternIndex += 1
+    } else if (patternIndex < glob.length && glob[patternIndex] === '*') {
+      starIndex = patternIndex
+      matchIndex = textIndex
+      patternIndex += 1
+    } else if (starIndex !== -1) {
+      patternIndex = starIndex + 1
+      matchIndex += 1
+      textIndex = matchIndex
+    } else {
+      return false
     }
   }
-  if (session.title !== undefined) {
-    const trimmedTitle = session.title.trimStart()
-    if (AUTOMATED_TITLE_PREFIXES.some((prefix) => trimmedTitle.startsWith(prefix))) return true
+  while (patternIndex < glob.length && glob[patternIndex] === '*') patternIndex += 1
+  return patternIndex === glob.length
+}
+
+export function parsePopupFilterPatterns(raw: string): string[] {
+  const seen = new Set<string>()
+  const patterns: string[] = []
+  for (const entry of raw.split(/[,\n]/)) {
+    const pattern = entry.trim()
+    if (pattern === '') continue
+    const key = pattern.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    patterns.push(pattern)
   }
-  if (session.metadata) {
-    if (session.metadata.automation !== undefined || session.metadata.unattended === true) return true
-    if (Object.keys(session.metadata).some((key) => key.startsWith('projectmd.'))) return true
+  return patterns
+}
+
+export interface AutomatedSessionMatchOptions {
+  excludedAgentIds?: ReadonlySet<string>
+  filters?: BackgroundSessionPopupFilters
+}
+
+export function isAutomatedBackgroundSession(
+  session: Pick<SessionInfo, 'agent' | 'title' | 'metadata'>,
+  options?: AutomatedSessionMatchOptions,
+): boolean {
+  if (
+    session.agent !== undefined &&
+    session.agent !== '' &&
+    options?.excludedAgentIds?.has(session.agent)
+  ) {
+    return true
+  }
+  if (
+    session.title !== undefined &&
+    session.title.trimStart().startsWith(WALKTHROUGH_TITLE_PREFIX)
+  ) {
+    return true
+  }
+  if (
+    session.metadata &&
+    (session.metadata.automation !== undefined || session.metadata.unattended === true)
+  ) {
+    return true
+  }
+  const filters = options?.filters
+  if (filters?.titlePrefixes && session.title !== undefined) {
+    const trimmedTitle = session.title.trimStart()
+    for (const raw of filters.titlePrefixes) {
+      const pattern = raw.trim()
+      if (pattern === '') continue
+      if (
+        pattern.includes('*')
+          ? matchesWildcard(trimmedTitle, pattern)
+          : trimmedTitle.toLowerCase().startsWith(pattern.toLowerCase())
+      ) {
+        return true
+      }
+    }
+  }
+  if (filters?.agents && session.agent !== undefined && session.agent !== '') {
+    for (const raw of filters.agents) {
+      const pattern = raw.trim()
+      if (pattern === '') continue
+      if (matchesWildcard(session.agent, pattern)) return true
+    }
+  }
+  if (filters?.metadataKeys && session.metadata) {
+    const keys = Object.keys(session.metadata)
+    for (const raw of filters.metadataKeys) {
+      const pattern = raw.trim()
+      if (pattern === '') continue
+      const lower = pattern.toLowerCase()
+      if (
+        keys.some((key) =>
+          pattern.includes('*')
+            ? matchesWildcard(key, pattern)
+            : pattern.endsWith('.')
+              ? key.toLowerCase().startsWith(lower)
+              : key.toLowerCase() === lower,
+        )
+      ) {
+        return true
+      }
+    }
   }
   return false
 }

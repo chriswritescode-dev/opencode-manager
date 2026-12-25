@@ -220,6 +220,14 @@ export const DevicePairingPreferencesSchema = z.object({
 
 export type DevicePairingPreferences = z.infer<typeof DevicePairingPreferencesSchema>;
 
+export const BackgroundSessionPopupFiltersSchema = z.object({
+  titlePrefixes: z.array(z.string()).optional(),
+  agents: z.array(z.string()).optional(),
+  metadataKeys: z.array(z.string()).optional(),
+});
+
+export type BackgroundSessionPopupFilters = z.infer<typeof BackgroundSessionPopupFiltersSchema>;
+
 export const UserPreferencesSchema = z.object({
   theme: z.enum(["dark", "light", "system"]),
   colorTheme: ColorThemeIdSchema.optional(),
@@ -231,6 +239,7 @@ export const UserPreferencesSchema = z.object({
   defaultAgent: z.string().optional(),
   autoScroll: z.boolean(),
   backgroundSessionPopups: z.boolean().optional(),
+  backgroundSessionPopupFilters: BackgroundSessionPopupFiltersSchema.optional(),
   expandDiffs: z.boolean(),
   expandToolCalls: z.boolean(),
   groupToolCalls: z.boolean(),

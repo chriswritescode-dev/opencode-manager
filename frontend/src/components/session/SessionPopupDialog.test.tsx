@@ -230,6 +230,12 @@ function SettingsProbe() {
   return <span data-testid="popup-setting">{String(preferences?.backgroundSessionPopups ?? 'default')}</span>
 }
 
+function PopupFiltersProbe() {
+  const { preferences } = useSettings()
+  const filters = preferences?.backgroundSessionPopupFilters
+  return <span data-testid="popup-filters">{filters ? JSON.stringify(filters) : 'none'}</span>
+}
+
 function NavigateToSessionButton({ to }: { to: string }) {
   const navigate = useNavigate()
   return <button onClick={() => navigate(to)}>Leave session</button>
@@ -573,7 +579,7 @@ describe('SessionPopupDialog', () => {
     expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
   })
 
-  it('does not open a finished popup for a Forge loop session', async () => {
+  it('opens a finished popup for a Loop-titled session when no custom filters are set', async () => {
     const loopID = 'ses_loop'
     const { eventStream, fetchFake } = renderPopup({
       routes: buildRoutes({
@@ -592,27 +598,18 @@ describe('SessionPopupDialog', () => {
     await waitFor(() => {
       expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${loopID}`).length).toBeGreaterThanOrEqual(1)
     })
-    await waitForQuiet()
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 
-  it('does not open finished popups for pmd agent or projectmd metadata sessions', async () => {
-    const pmdAgentID = 'ses_pmd_agent'
-    const pmdMetadataID = 'ses_pmd_metadata'
+  it('opens a finished popup for a projectmd metadata session when no custom filters are set', async () => {
+    const metadataID = 'ses_projectmd_metadata'
     const { eventStream, fetchFake } = renderPopup({
       routes: buildRoutes({
         sessions: {
           ...makeSessions(),
-          [pmdAgentID]: makeSession({
-            id: pmdAgentID,
-            title: 'Validate task',
-            agent: 'pmd-validator',
-            location: { directory: repo.fullPath },
-          }),
-          [pmdMetadataID]: makeSession({
-            id: pmdMetadataID,
+          [metadataID]: makeSession({
+            id: metadataID,
             title: 'Close task',
             metadata: { 'projectmd.closer': { taskId: 't1' } },
             location: { directory: repo.fullPath },
@@ -621,14 +618,112 @@ describe('SessionPopupDialog', () => {
       }),
     })
     await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(metadataID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${metadataID}`).length).toBeGreaterThanOrEqual(1)
+    })
+
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('suppresses matching finished popups when backgroundSessionPopupFilters are configured', async () => {
+    const settings = makeSettingsResponse({
+      preferences: makeUserPreferences({
+        backgroundSessionPopupFilters: {
+          titlePrefixes: ['Loop:'],
+          agents: ['pmd-*'],
+          metadataKeys: ['projectmd.*'],
+        },
+      }),
+    })
+    const filteredTitleID = 'ses_filtered_title'
+    const filteredAgentID = 'ses_filtered_agent'
+    const filteredMetadataID = 'ses_filtered_metadata'
+    const allowedID = 'ses_allowed'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings,
+        sessions: {
+          ...makeSessions(),
+          [filteredTitleID]: makeSession({
+            id: filteredTitleID,
+            title: 'Loop: ship-feature (1/3)',
+            location: { directory: repo.fullPath },
+          }),
+          [filteredAgentID]: makeSession({
+            id: filteredAgentID,
+            title: 'Validate task',
+            agent: 'pmd-validator',
+            location: { directory: repo.fullPath },
+          }),
+          [filteredMetadataID]: makeSession({
+            id: filteredMetadataID,
+            title: 'Close task',
+            metadata: { 'projectmd.closer': { taskId: 't1' } },
+            location: { directory: repo.fullPath },
+          }),
+          [allowedID]: makeSession({
+            id: allowedID,
+            title: 'Allowed work',
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+      ui: <PopupFiltersProbe />,
+    })
+    await waitFor(() => expect(screen.getByTestId('popup-filters')).toHaveTextContent('Loop:'))
+    await connectTestEventStream(eventStream)
     await pushEvents(
       eventStream,
-      sessionExecutionSucceeded(pmdAgentID, { directory: repo.fullPath }),
-      sessionExecutionSucceeded(pmdMetadataID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredTitleID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredAgentID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredMetadataID, { directory: repo.fullPath }),
     )
     await waitFor(() => {
-      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdAgentID}`).length).toBeGreaterThanOrEqual(1)
-      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdMetadataID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredTitleID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredAgentID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredMetadataID}`).length).toBeGreaterThanOrEqual(1)
+    })
+    await waitForQuiet()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+
+    await pushEvents(eventStream, sessionExecutionSucceeded(allowedID, { directory: repo.fullPath }))
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('suppresses finished popups for generic automation and unattended metadata automatically', async () => {
+    const automationID = 'ses_automation'
+    const unattendedID = 'ses_unattended'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        sessions: {
+          ...makeSessions(),
+          [automationID]: makeSession({
+            id: automationID,
+            title: 'Automation work',
+            metadata: { automation: 'nightly' },
+            location: { directory: repo.fullPath },
+          }),
+          [unattendedID]: makeSession({
+            id: unattendedID,
+            title: 'Unattended work',
+            metadata: { unattended: true },
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(
+      eventStream,
+      sessionExecutionSucceeded(automationID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(unattendedID, { directory: repo.fullPath }),
+    )
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${automationID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${unattendedID}`).length).toBeGreaterThanOrEqual(1)
     })
     await waitForQuiet()
 
