@@ -82,7 +82,7 @@ function buildProviderTree(children: ReactNode, options: ProviderTreeOptions): R
   if (options.toaster !== false) {
     tree = (
       <>
-        <Toaster position="bottom-right" />
+        <Toaster position="top-center" />
         {tree}
       </>
     )
