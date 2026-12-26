@@ -8,7 +8,7 @@ import {
   type ModelPreferenceDocument,
 } from '@opencode-manager/shared/opencode'
 import { readJsonSafe, withFileLock } from '../utils/atomic-json'
-import { existingFileMode, writeFileAtomic } from '../utils/fs-safe'
+import { writeFileAtomicPreservingMode } from '../utils/fs-safe'
 
 export const ModelSelectionSchema = z.object({
   providerID: z.string().min(1),
@@ -30,8 +30,7 @@ export async function updateOpenCodeModelState(
     const decoded = decodeModelPreference(raw)
     const next = mutate(decoded)
 
-    const mode = await existingFileMode(modelStatePath)
-    await writeFileAtomic(
+    await writeFileAtomicPreservingMode(
       modelStatePath,
       JSON.stringify({
         ...decoded,
@@ -39,7 +38,6 @@ export async function updateOpenCodeModelState(
         favorite: next.favorite,
         variant: next.variant,
       }, null, 2),
-      { mode: mode ?? 0o666 },
     )
 
     return toModelPreference(next)

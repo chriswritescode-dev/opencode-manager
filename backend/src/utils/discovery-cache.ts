@@ -4,7 +4,7 @@ import { join } from 'path'
 import { z } from 'zod'
 import type { ZodType } from 'zod'
 import { logger } from './logger'
-import { existingFileMode, mkdirSafe, writeFileAtomic } from './fs-safe'
+import { mkdirSafe, writeFileAtomicPreservingMode } from './fs-safe'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
 
 const discoveryCacheDir = (): string => join(getWorkspacePath(), 'cache', 'discovery')
@@ -51,8 +51,7 @@ async function cacheDiscovery<T>(cacheKey: string, data: T): Promise<void> {
   try {
     await ensureDiscoveryCacheDir()
     const filePath = join(discoveryCacheDir(), `${cacheKey}.json`)
-    const mode = await existingFileMode(filePath)
-    await writeFileAtomic(filePath, JSON.stringify(data), { mode: mode ?? 0o666 })
+    await writeFileAtomicPreservingMode(filePath, JSON.stringify(data))
   } catch (error) {
     logger.error(`Failed to cache discovery data for ${cacheKey}:`, error)
   }

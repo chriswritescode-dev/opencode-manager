@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { getOpenCodeModelStatePath } from '@opencode-manager/shared/config/env'
@@ -125,6 +125,21 @@ describe('opencode-model-state', () => {
       expect(next.recent).toHaveLength(1)
       const file = await readStoredState()
       expect(file.recent).toHaveLength(1)
+    })
+
+    it('preserves the existing file mode when updating state', async () => {
+      await writeFile(modelStatePath, JSON.stringify({ recent: [] }), 'utf8')
+      await chmod(modelStatePath, 0o664)
+      const previousUmask = process.umask(0o022)
+      try {
+        await updateOpenCodeModelState(state =>
+          addRecentModel(state, { providerID: 'openai', modelID: 'gpt-4o' }),
+        )
+
+        expect((await stat(modelStatePath)).mode & 0o777).toBe(0o664)
+      } finally {
+        process.umask(previousUmask)
+      }
     })
 
     it('serializes concurrent updates without losing entries or exceeding the cap', async () => {

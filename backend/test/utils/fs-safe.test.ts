@@ -1,8 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { canonicalPath, canonicalPathSync, writeFileAtomic, writeFileAtomicSync } from '../../src/utils/fs-safe'
+import {
+  canonicalPath,
+  canonicalPathSync,
+  writeFileAtomic,
+  writeFileAtomicPreservingMode,
+  writeFileAtomicSync,
+} from '../../src/utils/fs-safe'
 
 describe('canonicalPath', () => {
   let workDir = ''
@@ -98,5 +104,32 @@ describe('writeFileAtomic', () => {
     await expect(writeFileAtomic(target, 'content')).rejects.toThrow()
 
     await expect(readdir(workDir)).resolves.toEqual(['target'])
+  })
+
+  it('preserves an existing file mode that umask would strip', async () => {
+    const target = path.join(workDir, 'file.txt')
+    await writeFile(target, 'old')
+    await chmod(target, 0o664)
+    const previousUmask = process.umask(0o022)
+    try {
+      await writeFileAtomicPreservingMode(target, 'new')
+
+      expect((await stat(target)).mode & 0o777).toBe(0o664)
+      await expect(readFile(target, 'utf8')).resolves.toBe('new')
+    } finally {
+      process.umask(previousUmask)
+    }
+  })
+
+  it('writes through an existing symlink without replacing the link', async () => {
+    const realTarget = path.join(workDir, 'real.txt')
+    const link = path.join(workDir, 'link.txt')
+    await writeFile(realTarget, 'old')
+    await symlink(realTarget, link)
+
+    await writeFileAtomic(link, 'new')
+
+    expect((await lstat(link)).isSymbolicLink()).toBe(true)
+    await expect(readFile(realTarget, 'utf8')).resolves.toBe('new')
   })
 })

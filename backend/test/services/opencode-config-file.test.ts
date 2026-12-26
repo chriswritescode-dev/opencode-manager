@@ -33,6 +33,7 @@ import { withFileLock } from '../../src/utils/atomic-json'
 import { createTempWorkspace, type TempWorkspace } from '../helpers/test-env'
 
 const actualWriteFileAtomic = fsSafe.writeFileAtomic
+const actualWriteFileAtomicPreservingMode = fsSafe.writeFileAtomicPreservingMode
 
 const ArchivedSnapshotSchema = z.object({
   version: z.number(),
@@ -85,7 +86,7 @@ describe('opencode-config-file', () => {
     writeGate = { beforeWrite: null, entered: null }
     statSpy = vi.spyOn(fsNode, 'stat')
     readFileSpy = vi.spyOn(fsNode, 'readFile')
-    vi.spyOn(fsSafe, 'writeFileAtomic').mockImplementation(async (target, content, options) => {
+    const recordAndGateWrite = async (target: string) => {
       writeFailures.calls.push(target)
       writeFailures.readsAtWrite.push({ stat: statSpy.mock.calls.length, readFile: readFileSpy.mock.calls.length })
       const gate = writeGate.beforeWrite
@@ -96,7 +97,14 @@ describe('opencode-config-file', () => {
       if (writeFailures.paths.includes(target)) {
         throw new Error(`simulated write failure for ${target}`)
       }
+    }
+    vi.spyOn(fsSafe, 'writeFileAtomic').mockImplementation(async (target, content, options) => {
+      await recordAndGateWrite(target)
       await actualWriteFileAtomic(target, content, options)
+    })
+    vi.spyOn(fsSafe, 'writeFileAtomicPreservingMode').mockImplementation(async (target, content, options) => {
+      await recordAndGateWrite(target)
+      await actualWriteFileAtomicPreservingMode(target, content, options)
     })
   })
 
@@ -122,15 +130,15 @@ describe('opencode-config-file', () => {
   })
 
   it('preserves an existing non-default file mode when rewriting atomically', async () => {
-    const previousUmask = process.umask(0)
+    const previousUmask = process.umask(0o022)
     try {
       await writeFile(sourcePath('opencode.jsonc'), OPENCODE_CONFIG_SEED, 'utf8')
-      await chmod(sourcePath('opencode.jsonc'), 0o640)
+      await chmod(sourcePath('opencode.jsonc'), 0o664)
 
       await writeOpenCodeConfigFile('{"theme":"dark"}')
 
       const stats = await stat(sourcePath('opencode.jsonc'))
-      expect(stats.mode & 0o777).toBe(0o640)
+      expect(stats.mode & 0o777).toBe(0o664)
     } finally {
       process.umask(previousUmask)
     }
@@ -643,7 +651,7 @@ describe('opencode-config-file', () => {
     readFileSpy.mockClear()
     await updateOpenCodeConfigFile({ theme: 'light' }, { snapshot })
 
-    expect(writeFailures.readsAtWrite).toEqual([{ stat: 1, readFile: 0 }])
+    expect(writeFailures.readsAtWrite).toEqual([{ stat: 0, readFile: 0 }])
     expect(statSpy).toHaveBeenCalledTimes(3)
     expect(readFileSpy).toHaveBeenCalledTimes(1)
   })

@@ -40,16 +40,44 @@ function atomicTempPath(filePath: string): string {
   return path.join(dir, `.${path.basename(filePath)}.ocm-tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`)
 }
 
-export async function writeFileAtomic(filePath: string, content: string | Buffer, options: { mode?: number } = {}): Promise<void> {
-  const tempPath = atomicTempPath(filePath)
-  await mkdirSafe(path.dirname(filePath))
+async function resolveWriteTarget(filePath: string): Promise<string> {
   try {
-    await fs.writeFile(tempPath, content, { encoding: 'utf-8', mode: options.mode ?? 0o600 })
-    await fs.rename(tempPath, filePath)
+    const stats = await fs.lstat(filePath)
+    if (!stats.isSymbolicLink()) return filePath
+    return await fs.realpath(filePath)
+  } catch {
+    return filePath
+  }
+}
+
+export async function writeFileAtomic(
+  filePath: string,
+  content: string | Buffer,
+  options: { mode?: number; preserveMode?: boolean } = {},
+): Promise<void> {
+  const targetPath = await resolveWriteTarget(filePath)
+  const existingMode = options.preserveMode ? await existingFileMode(targetPath) : undefined
+  const effectiveMode = existingMode ?? options.mode ?? 0o600
+  const tempPath = atomicTempPath(targetPath)
+  await mkdirSafe(path.dirname(targetPath))
+  try {
+    await fs.writeFile(tempPath, content, { encoding: 'utf-8', mode: effectiveMode })
+    if (existingMode !== undefined) {
+      await fs.chmod(tempPath, existingMode)
+    }
+    await fs.rename(tempPath, targetPath)
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => undefined)
     throw error
   }
+}
+
+export async function writeFileAtomicPreservingMode(
+  filePath: string,
+  content: string | Buffer,
+  options: { defaultMode?: number } = {},
+): Promise<void> {
+  await writeFileAtomic(filePath, content, { mode: options.defaultMode ?? 0o666, preserveMode: true })
 }
 
 export function writeFileAtomicSync(filePath: string, content: string, options: { mode?: number } = {}): void {

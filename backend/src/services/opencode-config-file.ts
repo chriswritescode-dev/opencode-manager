@@ -31,7 +31,7 @@ import type {
 } from '../types/settings'
 import { logger } from '../utils/logger'
 import { withFileLock } from '../utils/atomic-json'
-import { existingFileMode, writeFileAtomic } from '../utils/fs-safe'
+import { existingFileMode, writeFileAtomic, writeFileAtomicPreservingMode } from '../utils/fs-safe'
 import { getErrorCode } from './error-code'
 import { restoreEnforcementSections, type EnforcementRemovedSections } from './opencode/enforcement-config'
 import { ensureDirectoryExists } from './file-operations'
@@ -480,7 +480,7 @@ export async function writeOpenCodeConfigFile(
     : selectWritableSource(resolved.sources)?.name ?? DEFAULT_OPENCODE_CONFIG_SOURCE_NAME
   const targetPath = getOpenCodeConfigSourcePath(targetName)
 
-  await writeFileAtomic(targetPath, rawContent, { mode: await existingFileMode(targetPath) })
+  await writeFileAtomicPreservingMode(targetPath, rawContent, { defaultMode: 0o600 })
 
   return toOpenCodeConfigFile(await readOpenCodeConfigSnapshot())
 }
@@ -753,7 +753,7 @@ export async function updateOpenCodeConfigFile(
 
   if (updatedText !== originalText) {
     assertValidOpenCodeConfig(JsonValueSchema.optional().parse(parseJsonc(updatedText)))
-    await writeFileAtomic(targetPath, updatedText, { mode: await existingFileMode(targetPath) })
+    await writeFileAtomicPreservingMode(targetPath, updatedText, { defaultMode: 0o600 })
   }
 
   return toOpenCodeConfigFile(await readOpenCodeConfigSnapshot())
@@ -853,7 +853,7 @@ async function rollbackOpenCodeConfigSourceFileStates(
       if (entry.previousRawContent === null) {
         await fs.rm(sourcePath, { force: true })
       } else {
-        await writeFileAtomic(sourcePath, entry.previousRawContent, { mode: entry.previousMode })
+        await writeFileAtomicPreservingMode(sourcePath, entry.previousRawContent, { defaultMode: entry.previousMode ?? 0o600 })
       }
     } catch (error) {
       failures.push(error instanceof Error ? error : new Error(String(error)))
@@ -883,7 +883,7 @@ async function applyOpenCodeConfigSourceFileStates(
       if (state.rawContent === null) {
         await fs.rm(state.path, { force: true })
       } else {
-        await writeFileAtomic(state.path, state.rawContent, { mode: state.previousMode })
+        await writeFileAtomicPreservingMode(state.path, state.rawContent, { defaultMode: state.previousMode ?? 0o600 })
       }
       applied.push({
         name: state.name,
@@ -975,7 +975,7 @@ export async function foldLegacyConfigJsonSource(): Promise<boolean> {
     if (operations.length > 0) {
       const updatedText = applyOpenCodeConfigEdits(lowestPrecedenceSource.rawContent, operations)
       assertValidOpenCodeConfig(JsonValueSchema.optional().parse(parseJsonc(updatedText)))
-      await writeFileAtomic(lowestPrecedenceSource.path, updatedText, { mode: await existingFileMode(lowestPrecedenceSource.path) })
+      await writeFileAtomicPreservingMode(lowestPrecedenceSource.path, updatedText, { defaultMode: 0o600 })
     }
     await fs.rm(legacyPath, { force: true })
     logger.info(`Folded legacy OpenCode config ${legacyPath} into ${lowestPrecedenceSource.path} and archived it to ${archivePath}`)
@@ -1038,8 +1038,7 @@ export async function restoreLegacyOpenCodeConfigBackup(configPath: string): Pro
     const restored = restoreEnforcementSections(currentConfig, removed)
     const restoredContent = JSON.stringify(restored, null, 2)
     if (restoredContent !== currentContent) {
-      const mode = await existingFileMode(configPath)
-      await writeFileAtomic(configPath, restoredContent, { mode })
+      await writeFileAtomicPreservingMode(configPath, restoredContent, { defaultMode: 0o600 })
     }
     await fs.rm(backupPath, { force: true })
   })

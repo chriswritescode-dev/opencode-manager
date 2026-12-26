@@ -2,7 +2,7 @@ import path from 'path'
 import { promises as fs } from 'fs'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
 import { normalizeUploadRelativePath, resolveWithinDirectory } from './file-operations'
-import { existingFileMode, mkdirSafe, writeFileAtomic } from '../utils/fs-safe'
+import { mkdirSafe, writeFileAtomicPreservingMode } from '../utils/fs-safe'
 import { getErrorCode } from './error-code'
 
 export type OpenCodeDirectoryFileKind = 'agents' | 'commands'
@@ -88,8 +88,7 @@ export async function installOpenCodeDirectoryFiles(
 
   await Promise.all(
     targets.map(async target => {
-      const mode = await existingFileMode(target.targetFilePath)
-      await writeFileAtomic(target.targetFilePath, target.content, { mode: mode ?? 0o666 })
+      await writeFileAtomicPreservingMode(target.targetFilePath, target.content)
     }),
   )
 
@@ -140,8 +139,7 @@ export async function updateOpenCodeDirectoryFile(
 ): Promise<OpenCodeDirectoryFileInfo> {
   const filePath = resolveDirectoryFilePath(kind, relativePath)
   await fs.access(filePath)
-  const mode = await existingFileMode(filePath)
-  await writeFileAtomic(filePath, content, { mode: mode ?? 0o666 })
+  await writeFileAtomicPreservingMode(filePath, content)
 
   return {
     kind,
