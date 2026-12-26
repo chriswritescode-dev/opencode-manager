@@ -635,6 +635,74 @@ useEffect(() => {
     </Dialog>
   )
 
+  const dragOverlay = !isRemote && isDragging ? (
+    <div className="absolute inset-0 z-50 bg-primary/10 border-2 border-dashed border-primary rounded-lg flex items-center justify-center">
+      <div className="text-center">
+        <Upload className="w-12 h-12 mx-auto mb-2 text-primary" />
+        <p className="text-lg font-semibold text-primary">Drop files or folders here to upload</p>
+      </div>
+    </div>
+  ) : null
+
+  const searchInput = (
+    <Input
+      placeholder="Search"
+      value={searchQuery}
+      onChange={(e) => setSearchQuery(e.target.value)}
+      className="flex-1"
+    />
+  )
+
+  const fileOperations = !isRemote ? (
+    <FileOperations
+      onUpload={handleUpload}
+      onCreate={handleCreateFile}
+    />
+  ) : null
+
+  const fileTree = (
+    <FileTree
+      files={filteredFiles || []}
+      onFileSelect={handleFileSelect}
+      onDirectoryClick={handleDirectoryClick}
+      selectedFile={selectedFile}
+      onDelete={handleDelete}
+      onRename={handleRename}
+      currentPath={currentPath}
+      basePath={basePath}
+      onNavigateUp={goToParentDirectory}
+      canNavigateUp={showNavigateUp}
+      readOnly={isRemote}
+      onDownload={isRemote ? handleRemoteDownload : undefined}
+    />
+  )
+
+  const desktopFilePreview = selectedFile && !selectedFile.isDirectory ? (
+    <FilePreview
+      key={selectedFile.path}
+      file={selectedFile}
+      onOpenFile={openFilePath}
+      readOnly={isRemote}
+      rawFileUrl={selectedRawFileUrl}
+      resolveImageUrl={resolveRemoteImageUrl}
+      onDownload={selectedFileDownload}
+    />
+  ) : null
+
+  const mobileFilePreviewModal = (
+    <MobileFilePreviewModal
+      isOpen={isMobile && isPreviewModalOpen}
+      onClose={handleCloseModal}
+      file={selectedFile}
+      showFilePreviewHeader={embedded}
+      onOpenFile={openFilePath}
+      readOnly={isRemote}
+      rawFileUrl={selectedRawFileUrl}
+      resolveImageUrl={resolveRemoteImageUrl}
+      onDownload={selectedFileDownload}
+    />
+  )
+
   if (embedded) {
     return (
       <div 
@@ -645,14 +713,7 @@ useEffect(() => {
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
-        {!isRemote && isDragging && (
-          <div className="absolute inset-0 z-50 bg-primary/10 border-2 border-dashed border-primary rounded-lg flex items-center justify-center">
-            <div className="text-center">
-              <Upload className="w-12 h-12 mx-auto mb-2 text-primary" />
-              <p className="text-lg font-semibold text-primary">Drop files or folders here to upload</p>
-            </div>
-          </div>
-        )}
+        {dragOverlay}
         
         {!isRemote && uploadDialog}
         
@@ -674,22 +735,11 @@ useEffect(() => {
           ) : (
           <div className={`${stacked ? 'w-full' : 'w-[30%]'} border-r border-border px-1 md:px-4 flex flex-col min-h-0 h-full`}>
             <div className="flex items-center gap-2 mb-4 mt-4 flex-shrink-0">
-              <Input
-                placeholder="Search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1"
-              />
+              {searchInput}
               <Button variant="outline" size="sm" aria-label="Refresh files" onClick={handleRefresh}>
                 <RefreshCw className="w-4 h-4" />
               </Button>
-              {!isRemote && (
-                <FileOperations
-                  onUpload={handleUpload}
-                  onCreate={handleCreateFile}
-                  
-                />
-              )}
+              {fileOperations}
             </div>
             
             {error && (
@@ -704,20 +754,7 @@ useEffect(() => {
                   <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
                 </div>
               ) : (
-                <FileTree
-                  files={filteredFiles || []}
-                  onFileSelect={handleFileSelect}
-                  onDirectoryClick={handleDirectoryClick}
-                  selectedFile={selectedFile}
-                  onDelete={handleDelete}
-                  onRename={handleRename}
-                  currentPath={currentPath}
-                  basePath={basePath}
-                  onNavigateUp={goToParentDirectory}
-                  canNavigateUp={showNavigateUp}
-                  readOnly={isRemote}
-                  onDownload={isRemote ? handleRemoteDownload : undefined}
-                />
+                fileTree
               )}
             </div>
           </div>
@@ -725,17 +762,7 @@ useEffect(() => {
           
           {!stacked && (
             <div className="flex-1 overflow-y-auto min-h-0 h-full">
-              {selectedFile && !selectedFile.isDirectory ? (
-                <FilePreview
-                  key={selectedFile.path}
-                  file={selectedFile}
-                  onOpenFile={openFilePath}
-                  readOnly={isRemote}
-                  rawFileUrl={selectedRawFileUrl}
-                  resolveImageUrl={resolveRemoteImageUrl}
-                  onDownload={selectedFileDownload}
-                />
-              ) : (
+              {desktopFilePreview ?? (
                 <div className="flex items-center justify-center h-full text-muted-foreground">
                   Select a file to preview
                 </div>
@@ -744,17 +771,7 @@ useEffect(() => {
           )}
         </div>
 
-        <MobileFilePreviewModal 
-          isOpen={isMobile && isPreviewModalOpen}
-          onClose={handleCloseModal}
-          file={selectedFile}
-          showFilePreviewHeader={true}
-          onOpenFile={openFilePath}
-          readOnly={isRemote}
-          rawFileUrl={selectedRawFileUrl}
-          resolveImageUrl={resolveRemoteImageUrl}
-          onDownload={selectedFileDownload}
-        />
+        {mobileFilePreviewModal}
       </div>
     )
   }
@@ -769,14 +786,7 @@ useEffect(() => {
       onDrop={handleDrop}
     >
       <Card className="flex-1 relative">
-        {!isRemote && isDragging && (
-          <div className="absolute inset-0 z-50 bg-primary/10 border-2 border-dashed border-primary rounded-lg flex items-center justify-center">
-            <div className="text-center">
-              <Upload className="w-12 h-12 mx-auto mb-2 text-primary" />
-              <p className="text-lg font-semibold text-primary">Drop files or folders here to upload</p>
-            </div>
-          </div>
-        )}
+        {dragOverlay}
         
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -799,19 +809,8 @@ useEffect(() => {
         <CardContent className="flex-1 flex overflow-hidden min-h-0">
           <div className={`${stacked ? 'w-full' : 'w-1/3'} border-r pr-4 flex flex-col min-h-0`}>
             <div className="flex items-center gap-2 mb-4 flex-shrink-0">
-              <Input
-                placeholder="Search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1"
-              />
-              {!isRemote && (
-                <FileOperations
-                  onUpload={handleUpload}
-                  onCreate={handleCreateFile}
-                  
-                />
-              )}
+              {searchInput}
+              {fileOperations}
             </div>
             
             {loading ? (
@@ -820,37 +819,14 @@ useEffect(() => {
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto min-h-0">
-                <FileTree
-                  files={filteredFiles || []}
-                  onFileSelect={handleFileSelect}
-                  onDirectoryClick={handleDirectoryClick}
-                  selectedFile={selectedFile}
-                  onDelete={handleDelete}
-                  onRename={handleRename}
-                  currentPath={currentPath}
-                  basePath={basePath}
-                  onNavigateUp={goToParentDirectory}
-                  canNavigateUp={showNavigateUp}
-                  readOnly={isRemote}
-                  onDownload={isRemote ? handleRemoteDownload : undefined}
-                />
+                {fileTree}
               </div>
             )}
           </div>
           
           {!stacked && (
             <div className="flex-1 overflow-y-auto min-h-0 ">
-              {selectedFile && !selectedFile.isDirectory ? (
-                <FilePreview
-                  key={selectedFile.path}
-                  file={selectedFile}
-                  onOpenFile={openFilePath}
-                  readOnly={isRemote}
-                  rawFileUrl={selectedRawFileUrl}
-                  resolveImageUrl={resolveRemoteImageUrl}
-                  onDownload={selectedFileDownload}
-                />
-              ) : (
+              {desktopFilePreview ?? (
                 <div className="flex items-center justify-center h-64 text-muted-foreground">
                   Select a file to preview
                 </div>
@@ -860,16 +836,7 @@ useEffect(() => {
         </CardContent>
       </Card>
 
-      <MobileFilePreviewModal 
-        isOpen={isMobile && isPreviewModalOpen}
-        onClose={handleCloseModal}
-        file={selectedFile}
-        onOpenFile={openFilePath}
-        readOnly={isRemote}
-        rawFileUrl={selectedRawFileUrl}
-        resolveImageUrl={resolveRemoteImageUrl}
-        onDownload={selectedFileDownload}
-      />
+      {mobileFilePreviewModal}
       
       {!isRemote && uploadDialog}
     </div>

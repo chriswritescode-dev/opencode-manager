@@ -43,7 +43,7 @@ const fileRoutes: FetchRoute[] = [
   },
 ]
 
-function renderBrowser(props: { compact?: boolean } = {}) {
+function renderBrowser(props: { compact?: boolean; embedded?: boolean } = {}) {
   return renderWithProviders(<FileBrowser basePath="repo" embedded {...props} />, {
     auth: false,
     theme: false,
@@ -83,6 +83,14 @@ describe('FileBrowser compact', () => {
     renderBrowser()
 
     expect(await screen.findByText('notes.txt')).toBeInTheDocument()
+    expect(screen.getByText('Select a file to preview')).toBeInTheDocument()
+  })
+
+  it('renders the card layout with tree, title, and preview placeholder when not embedded', async () => {
+    renderBrowser({ embedded: false })
+
+    expect(await screen.findByText('notes.txt')).toBeInTheDocument()
+    expect(screen.getByText('File Browser')).toBeInTheDocument()
     expect(screen.getByText('Select a file to preview')).toBeInTheDocument()
   })
 })
