@@ -18,7 +18,7 @@ import {
   type MultiRunEntry,
   type MultiRunFusion,
 } from '@opencode-manager/shared/schemas'
-import type { GitBranch } from '@/api/repos'
+import type { GitBranch } from '@opencode-manager/shared/types'
 import type { ChangeWalkthroughState } from '@opencode-manager/shared/schemas'
 
 const catalogProviders = [

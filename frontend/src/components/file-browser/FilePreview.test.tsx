@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { FilePreview } from './FilePreview'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 
 const OUTLINE_DARK_OVERRIDE = /(^|\s)dark:bg-input\/30(\s|$)/
 

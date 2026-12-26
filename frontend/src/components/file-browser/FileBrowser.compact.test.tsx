@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { FileBrowser } from './FileBrowser'
 import { renderWithProviders } from '@/test/render'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 import type { FetchRoute } from '@/test/fetchFake'
 
 const fileInfo: FileInfo = {

@@ -16,7 +16,6 @@ import type { RepoSibling } from '@opencode-manager/shared/utils'
 import { formatScheduleWorktreeLabel } from '@/lib/schedules/schedule-worktree'
 
 export type { RepoSibling } from '@opencode-manager/shared/utils'
-export type { GitBranch } from '@opencode-manager/shared/types'
 
 const repoSchemaBase = RepoSchema.extend({
   currentBranch: z.string().optional(),

@@ -2,7 +2,7 @@ import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import type { CSSProperties } from "react"
 import type { Repo } from "@/api/types"
-import type { GitBranch } from "@/api/repos"
+import type { GitBranch } from '@opencode-manager/shared/types'
 
 export { getRepoDisplayName } from '@opencode-manager/shared/utils'
 

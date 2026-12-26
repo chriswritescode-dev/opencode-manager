@@ -47,17 +47,11 @@ export interface GitStatusResponse {
 export interface FileDiffResponse {
   path: string
   status: GitFileStatusType
-  diff: string | null
+  diff: string
   additions: number
   deletions: number
   isBinary: boolean
   truncated?: boolean
-}
-
-export interface GitDiffOptions {
-  showContext?: number
-  ignoreWhitespace?: boolean
-  unified?: number
 }
 
 export interface GitBranch {

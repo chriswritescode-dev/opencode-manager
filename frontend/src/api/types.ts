@@ -1,23 +1,8 @@
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
-import type { WorktreeSetupResult } from '@opencode-manager/shared/types'
+import type { Repo as SharedRepo, WorktreeSetupResult } from '@opencode-manager/shared/types'
 
-export interface Repo {
-  id: number
-  name?: string
-  repoUrl?: string
-  localPath: string
-  fullPath: string
-  sourcePath?: string
-  branch?: string
+export interface Repo extends SharedRepo {
   currentBranch?: string
-  defaultBranch: string
-  cloneStatus: 'cloning' | 'ready' | 'error'
-  clonedAt: number
-  lastPulled?: number
-  lastAccessedAt?: number
-  gitCredentialId?: string
-  isWorktree?: boolean
-  isLocal?: boolean
   worktreeSetup?: WorktreeSetupResult
 }
 

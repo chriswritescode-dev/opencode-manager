@@ -22,7 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 
 interface FileTreeProps {
   files: FileInfo[]

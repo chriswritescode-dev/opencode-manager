@@ -34,7 +34,7 @@ const gitStatusResponseSchema: z.ZodType<GitStatusResponse> = z.object({
 const fileDiffResponseSchema: z.ZodType<FileDiffResponse> = z.object({
   path: z.string(),
   status: gitFileStatusTypeSchema,
-  diff: z.string().nullable(),
+  diff: z.string(),
   additions: z.number(),
   deletions: z.number(),
   isBinary: z.boolean(),

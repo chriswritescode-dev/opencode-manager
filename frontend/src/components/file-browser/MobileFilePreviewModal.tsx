@@ -1,7 +1,7 @@
 import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { FilePreview } from "./FilePreview";
 import { FullscreenSheet } from "@/components/ui/fullscreen-sheet";
-import type { FileInfo } from "@/types/files";
+import type { FileInfo } from "@opencode-manager/shared/types";
 import { GPU_ACCELERATED_STYLE, MODAL_TRANSITION_MS } from "@/lib/utils";
 import { useSwipeBack } from "@/hooks/useMobile";
 

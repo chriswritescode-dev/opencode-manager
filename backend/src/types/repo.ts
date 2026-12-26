@@ -1,11 +1,4 @@
-import type { Repo as BaseRepo } from '../../../shared/src/types'
-export type * from '../../../shared/src/types'
-export * from '../../../shared/src/schemas/repo'
-
-export interface Repo extends BaseRepo {
-  isWorktree?: boolean
-  lastAccessedAt?: number
-}
+export type { Repo } from '../../../shared/src/types'
 
 interface CreateRepoInputBase {
   localPath: string

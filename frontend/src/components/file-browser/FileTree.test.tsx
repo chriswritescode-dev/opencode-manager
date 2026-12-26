@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 import { FileTree } from './FileTree'
 
 const file: FileInfo = {

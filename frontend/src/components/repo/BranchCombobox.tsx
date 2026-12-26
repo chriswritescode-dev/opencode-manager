@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
-import type { GitBranch } from '@/api/repos'
+import type { GitBranch } from '@opencode-manager/shared/types'
 import { useRepoBranches } from '@/hooks/useRepoBranches'
 import { getOriginOnlyBranchNames } from '@/lib/utils'
 

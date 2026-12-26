@@ -8,7 +8,7 @@ import { installPointerCapture } from '@/test/browserFakes'
 import { makeRepo } from '@/test/fixtures/api'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { Repo } from '@/api/types'
-import type { GitBranch } from '@/api/repos'
+import type { GitBranch } from '@opencode-manager/shared/types'
 
 const repoUrl = 'git@example.com:org/repo.git'
 

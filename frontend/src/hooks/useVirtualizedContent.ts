@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { fetchFileRange, applyFilePatches } from '@/api/files'
-import type { PatchOperation } from '@/types/files'
+import type { PatchOperation } from '@opencode-manager/shared/types'
 
 interface UseVirtualizedContentOptions {
   filePath: string

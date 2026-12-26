@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { FetchError } from '@opencode-manager/shared'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import { saveFile } from '@/lib/download'
 import { serverScopedKey } from '@/lib/serverScope'

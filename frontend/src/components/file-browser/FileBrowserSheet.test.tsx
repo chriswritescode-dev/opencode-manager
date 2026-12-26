@@ -6,7 +6,7 @@ import { FileBrowser, type FileBrowserHandle } from './FileBrowser'
 import { renderWithProviders } from '@/test/render'
 import { installWindowSize } from '@/test/browserFakes'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 
 interface DirectoryFixture {
   children: string[]

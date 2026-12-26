@@ -13,7 +13,7 @@ import { useSwipeBack } from '@/hooks/useMobile'
 import { downloadDirectoryAsZip } from '@/api/files'
 import { downloadRepo } from '@/api/repos'
 import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
-import type { FileInfo } from '@/types/files'
+import type { FileInfo } from '@opencode-manager/shared/types'
 import {
   DropdownMenu,
   DropdownMenuContent,
