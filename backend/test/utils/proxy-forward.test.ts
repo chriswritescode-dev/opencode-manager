@@ -111,7 +111,89 @@ describe('forwardProxyRequest', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(receivedSignal).toBe(client.signal)
+    expect(receivedSignal?.aborted).toBe(false)
+    client.abort()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(receivedSignal?.aborted).toBe(true)
+  })
+
+  it('cancels the upstream body reader before aborting the upstream request when the client disconnects', async () => {
+    const encoder = new TextEncoder()
+    const client = new AbortController()
+    const order: string[] = []
+    let receivedSignal: AbortSignal | undefined
+    const fetchFn = createFetchStub(async (_url, init) => {
+      receivedSignal = init?.signal ?? undefined
+      receivedSignal?.addEventListener('abort', () => order.push('upstream-request-aborted'))
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('first'))
+        },
+        cancel() {
+          order.push('upstream-body-cancelled')
+        },
+      }))
+    })
+
+    const response = await forward({ fetchFn, signal: client.signal })
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error('expected a streamed response body')
+    await readWithin(reader)
+
+    client.abort()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(order).toEqual(['upstream-body-cancelled', 'upstream-request-aborted'])
+    expect(receivedSignal?.aborted).toBe(true)
+  })
+
+  it('cancels the upstream body when the downstream response body is cancelled', async () => {
+    let upstreamCancelled = false
+    let receivedSignal: AbortSignal | undefined
+    const fetchFn = createFetchStub(async (_url, init) => {
+      receivedSignal = init?.signal ?? undefined
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('first'))
+        },
+        cancel() {
+          upstreamCancelled = true
+        },
+      }))
+    })
+
+    const response = await forward({ fetchFn })
+    await response.body?.cancel('client gone')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(upstreamCancelled).toBe(true)
+    expect(receivedSignal?.aborted).toBe(true)
+  })
+
+  it('leaves the upstream request alone after the body was read to the end', async () => {
+    const client = new AbortController()
+    let receivedSignal: AbortSignal | undefined
+    const fetchFn = createFetchStub(async (_url, init) => {
+      receivedSignal = init?.signal ?? undefined
+      return new Response('complete')
+    })
+
+    const response = await forward({ fetchFn, signal: client.signal })
+    expect(await response.text()).toBe('complete')
+    client.abort()
+
+    expect(receivedSignal?.aborted).toBe(false)
+  })
+
+  it('aborts the upstream request when the client is already gone', async () => {
+    const client = new AbortController()
+    client.abort()
+    const fetchFn = createFetchStub((_url, init) => new Promise<Response>((_resolve, reject) => {
+      if (init?.signal?.aborted) reject(new DOMException('Aborted', 'AbortError'))
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+
+    await expect(forward({ fetchFn, signal: client.signal })).rejects.toThrow('Aborted')
   })
 
   it('rethrows non-timeout fetch failures unchanged', async () => {
