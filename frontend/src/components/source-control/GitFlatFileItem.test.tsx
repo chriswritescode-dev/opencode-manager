@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { GitFileStatus } from '@/types/git'
+import type { GitFileStatus } from '@opencode-manager/shared/types'
 import { GitFlatFileItem } from './GitFlatFileItem'
 
 const defaultViewportWidth = window.innerWidth

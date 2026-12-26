@@ -34,7 +34,6 @@ import {
   StashApplyRequestSchema,
   StashDropRequestSchema,
   GitOperationKindSchema,
-  GitOperationStateSchema,
   IntegrateBranchRequestSchema,
   IntegrateBranchResultSchema,
   RepoGitIdentitySchema,
@@ -100,7 +99,7 @@ export type StashPushRequest = z.infer<typeof StashPushRequestSchema>
 export type StashApplyRequest = z.infer<typeof StashApplyRequestSchema>
 export type StashDropRequest = z.infer<typeof StashDropRequestSchema>
 export type GitOperationKind = z.infer<typeof GitOperationKindSchema>
-export type GitOperationState = z.infer<typeof GitOperationStateSchema>
+export type { GitBranch, GitCommit, CommitFile, CommitDetails, FileDiffResponse, GitDiffOptions, GitFileStatus, GitFileStatusType, GitOperationState, GitStatusResponse } from './git'
 export type IntegrateBranchRequest = z.infer<typeof IntegrateBranchRequestSchema>
 export type IntegrateBranchResult = z.infer<typeof IntegrateBranchResultSchema>
 export type RepoGitIdentity = z.infer<typeof RepoGitIdentitySchema>

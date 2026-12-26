@@ -10,7 +10,7 @@ import { listGitWorktrees, resolveMainCheckoutPath } from '../repo'
 import { MAX_COMMIT_PROMPT_DIFF_CHARS, type CommitMessageContext } from './commit-message-prompt'
 import type { Database } from 'bun:sqlite'
 import type { DeleteBranchResult, GitOperationKind, GitOperationState, GitStashEntry, IntegrateBranchRequest, IntegrateBranchResult, StashPushRequest } from '@opencode-manager/shared'
-import type { GitBranch, GitCommit, FileDiffResponse, GitDiffOptions, GitStatusResponse, GitFileStatus, GitFileStatusType, CommitDetails, CommitFile } from '../../types/git'
+import type { GitBranch, GitCommit, FileDiffResponse, GitDiffOptions, GitStatusResponse, GitFileStatus, GitFileStatusType, CommitDetails, CommitFile } from '@opencode-manager/shared/types'
 import { canonicalPathSync } from '../../utils/fs-safe'
 import path from 'path'
 import { existsSync } from 'node:fs'
@@ -271,7 +271,7 @@ export class GitService {
 
   async getDiff(repoId: number, filePath: string, database: Database): Promise<string> {
     const result = await this.getFileDiff(repoId, filePath, database)
-    return result.diff
+    return result.diff ?? ''
   }
 
   async commit(repoId: number, message: string, database: Database, stagedPaths?: string[]): Promise<string> {

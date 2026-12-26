@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { installPointerCapture } from '@/test/browserFakes'
 import { renderWithProviders } from '@/test/render'
 import type { FetchRoute } from '@/test/fetchFake'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import type { GitStashEntry } from '@opencode-manager/shared'
 import { StashTab } from './StashTab'
 

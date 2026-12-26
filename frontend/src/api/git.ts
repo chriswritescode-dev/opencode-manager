@@ -9,7 +9,7 @@ import {
   IntegrateBranchResultSchema,
 } from '@opencode-manager/shared/schemas'
 import type { DeleteBranchRequest, DeleteBranchResult, GitStashEntry, IntegrateBranchRequest, IntegrateBranchResult, RenameBranchRequest, StashApplyRequest, StashDropRequest, StashPushRequest } from '@opencode-manager/shared'
-import type { GitStatusResponse, FileDiffResponse, GitCommit, CommitDetails } from '@/types/git'
+import type { GitStatusResponse, FileDiffResponse, GitCommit, CommitDetails } from '@opencode-manager/shared/types'
 
 const gitFileStatusTypeSchema = z.enum(['modified', 'added', 'deleted', 'renamed', 'untracked', 'copied'])
 

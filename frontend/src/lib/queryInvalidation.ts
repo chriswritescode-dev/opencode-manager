@@ -3,7 +3,7 @@ import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { JsonObject } from '@opencode-manager/shared/utils'
 import { z } from 'zod'
 import { serverScopedKey } from '@/lib/serverScope'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 
 export const OPEN_CODE_MANAGED_CONFIG_QUERY_KEY = ['opencode-config', 'managed'] as const
 

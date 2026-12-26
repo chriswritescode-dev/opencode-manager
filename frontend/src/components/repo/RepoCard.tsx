@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Loader2, GitBranch, FolderOpen, AlertCircle } from "lucide-react";
 import { getRepoDisplayName } from "@/lib/utils";
 import type { Repo } from "@/api/types";
-import type { GitStatusResponse } from "@/types/git"
+import type { GitStatusResponse } from "@opencode-manager/shared/types"
 import { RepoActivityIndicator } from "@/components/activity/RepoActivityIndicator"
 import { RepoCardShell } from "./RepoCardShell"
 import { RepoRowActions } from "./RepoRowActions"

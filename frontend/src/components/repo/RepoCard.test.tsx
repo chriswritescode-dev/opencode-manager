@@ -10,7 +10,7 @@ import { makeRepo } from '@/test/fixtures/api'
 import { permissionAsked } from '@/test/fixtures/events'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { Repo } from '@/api/types'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 
 const REPO_PATH = '/Users/test/repos/test-repo'
 

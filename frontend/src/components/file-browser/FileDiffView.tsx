@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { cn } from "@/lib/utils";
-import type { GitFileStatusType } from "@/types/git";
+import type { GitFileStatusType } from "@opencode-manager/shared/types";
 import { GIT_STATUS_COLORS, GIT_STATUS_LABELS } from "@/lib/git-status-styles";
 import { DiffLines } from "./DiffLines";
 

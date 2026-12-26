@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test/render'
 import { makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
 import type { FetchRoute } from '@/test/fetchFake'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import { ChangesTab } from './ChangesTab'
 
 const statusWithChanges: GitStatusResponse = {

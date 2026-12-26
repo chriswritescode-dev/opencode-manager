@@ -18,7 +18,7 @@ import { useRefreshOnOpen } from '@/hooks/useRefreshOnOpen'
 import { useMobile } from '@/hooks/useMobile'
 import { useVcsInfo } from '@/hooks/useVcsInfo'
 import { GIT_UI_COLORS } from '@/lib/git-status-styles'
-import type { GitFileStatus } from '@/types/git'
+import type { GitFileStatus } from '@opencode-manager/shared/types'
 
 type VcsMode = 'working' | 'branch'
 

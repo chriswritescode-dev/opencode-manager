@@ -4,7 +4,7 @@ import { gitFetch, gitPull, gitPush, gitCommit, gitStageFiles, gitUnstageFiles, 
 import { createBranch } from '@/api/repos'
 import type { DeleteBranchRequest, DeleteBranchResult, IntegrateBranchRequest, RenameBranchRequest, StashPushRequest } from '@opencode-manager/shared'
 import type { Repo } from '@/api/types'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import { showToast } from '@/lib/toast'
 import { invalidateRepoGitCaches, invalidateVcsInfoCache, setRepoGitStatusCaches } from '@/lib/queryInvalidation'
 

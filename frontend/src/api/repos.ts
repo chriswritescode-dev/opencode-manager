@@ -11,11 +11,12 @@ import {
   RepoSchema,
   WorktreeSetupResultSchema,
 } from '@opencode-manager/shared/schemas'
-import type { CreateRepoWorkspaceRequest, DiscoverReposResponse, AssistantModeStatus, AssistantModeInitRequest, DeleteRepoRequest, DeleteRepoResult, RepoGitIdentity, WorktreeSetupResult } from '@opencode-manager/shared/types'
+import type { CreateRepoWorkspaceRequest, DiscoverReposResponse, AssistantModeStatus, AssistantModeInitRequest, DeleteRepoRequest, DeleteRepoResult, GitBranch, RepoGitIdentity, WorktreeSetupResult } from '@opencode-manager/shared/types'
 import type { RepoSibling } from '@opencode-manager/shared/utils'
 import { formatScheduleWorktreeLabel } from '@/lib/schedules/schedule-worktree'
 
 export type { RepoSibling } from '@opencode-manager/shared/utils'
+export type { GitBranch } from '@opencode-manager/shared/types'
 
 const repoSchemaBase = RepoSchema.extend({
   currentBranch: z.string().optional(),
@@ -198,16 +199,6 @@ export async function switchBranch(id: number, branch: string): Promise<Repo> {
     }
     throw error
   }
-}
-
-export interface GitBranch {
-  name: string
-  type: 'local' | 'remote'
-  current: boolean
-  upstream?: string
-  ahead?: number
-  behind?: number
-  isWorktree?: boolean
 }
 
 export async function listBranches(id: number): Promise<{ branches: GitBranch[], status: { ahead: number, behind: number } }> {

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { GitFlatFileItem } from './GitFlatFileItem'
 import { cn } from '@/lib/utils'
-import type { GitFileStatus, GitFileStatusType } from '@/types/git'
+import type { GitFileStatus, GitFileStatusType } from '@opencode-manager/shared/types'
 import { GIT_STATUS_COLORS, GIT_STATUS_LABELS } from '@/lib/git-status-styles'
 
 interface GitFlatFileListProps {

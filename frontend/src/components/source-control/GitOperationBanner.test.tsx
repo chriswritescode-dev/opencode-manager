@@ -6,7 +6,7 @@ import { installPointerCapture } from '@/test/browserFakes'
 import { makeRepo } from '@/test/fixtures/api'
 import { LocationCatcher } from '@/test/test-components'
 import type { FetchRoute } from '@/test/fetchFake'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import { GitOperationBanner } from './GitOperationBanner'
 
 const idleStatus: GitStatusResponse = {

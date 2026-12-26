@@ -4,7 +4,7 @@ import { useGit } from './useGit'
 import type { FetchRouteResult, HttpMethod } from '@/test/fetchFake'
 import type { JsonValue } from '@opencode-manager/shared/utils'
 import { renderHookWithProviders } from '@/test/render'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import { vcsInfoQueryKey } from '@/lib/queryInvalidation'
 
 type GitHook = ReturnType<typeof useGit>

@@ -11,7 +11,7 @@ import { RenameBranchRequestSchema, DeleteBranchRequestSchema, StashPushRequestS
 import type { GitService } from '../services/git/GitService'
 import type { OpenCodeClient } from '../services/opencode/client'
 import { GenerateTextTimeoutError, generateTextWithTimeout } from '../services/opencode/generate-text'
-import type { GitStatusResponse } from '../types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import type { Repo } from '../types/repo'
 import { getErrorMessage } from '../utils/error-utils'
 

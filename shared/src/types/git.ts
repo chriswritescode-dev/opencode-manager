@@ -1,4 +1,7 @@
-import type { GitOperationState } from '@opencode-manager/shared'
+import { z } from 'zod'
+import { GitOperationStateSchema } from '../schemas/git'
+
+export type GitOperationState = z.infer<typeof GitOperationStateSchema>
 
 export type GitFileStatusType = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'copied'
 
@@ -48,4 +51,21 @@ export interface FileDiffResponse {
   additions: number
   deletions: number
   isBinary: boolean
+  truncated?: boolean
+}
+
+export interface GitDiffOptions {
+  showContext?: number
+  ignoreWhitespace?: boolean
+  unified?: number
+}
+
+export interface GitBranch {
+  name: string
+  type: 'local' | 'remote'
+  current: boolean
+  upstream?: string
+  ahead?: number
+  behind?: number
+  isWorktree?: boolean
 }

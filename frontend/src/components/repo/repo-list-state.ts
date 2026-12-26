@@ -1,5 +1,5 @@
 import type { Repo } from "@/api/types"
-import type { GitStatusResponse } from "@/types/git"
+import type { GitStatusResponse } from "@opencode-manager/shared/types"
 import { getRepoDisplayName } from "@/lib/utils"
 
 export type RepoFilterMode = 'all' | 'recent' | 'attention' | 'worktrees' | 'local'

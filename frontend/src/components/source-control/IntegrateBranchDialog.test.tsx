@@ -6,7 +6,7 @@ import { makeRepo } from '@/test/fixtures/api'
 import { renderWithProviders } from '@/test/render'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { GitOperationState } from '@opencode-manager/shared'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import { IntegrateBranchDialog } from './IntegrateBranchDialog'
 
 function targetStatus(operation: GitOperationState | null): GitStatusResponse {

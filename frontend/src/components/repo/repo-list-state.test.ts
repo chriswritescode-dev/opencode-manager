@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Repo } from '@/api/types'
-import type { GitStatusResponse } from '@/types/git'
+import type { GitStatusResponse } from '@opencode-manager/shared/types'
 import {
   getActivityTimestamp,
   getAttentionState,

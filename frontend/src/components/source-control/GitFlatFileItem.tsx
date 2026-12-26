@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Plus, Minus, FileText, FilePlus, FileX, FileSearch, CircleDot, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useMobile } from '@/hooks/useMobile'
-import type { GitFileStatus } from '@/types/git'
+import type { GitFileStatus } from '@opencode-manager/shared/types'
 import { GIT_STATUS_COLORS, GIT_UI_COLORS } from '@/lib/git-status-styles'
 
 interface GitFlatFileItemProps {
