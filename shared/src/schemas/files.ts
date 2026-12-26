@@ -61,3 +61,10 @@ export const FilePatchRequestSchema = z.object({
   patches: z.array(PatchOperationSchema),
 })
 
+export const OpenCodeDirectoryFileKindSchema = z.enum(['agents', 'commands'])
+
+export const OpenCodeDirectoryFileInfoSchema = z.object({
+  kind: OpenCodeDirectoryFileKindSchema,
+  name: z.string(),
+  relativePath: z.string(),
+})

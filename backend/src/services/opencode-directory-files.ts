@@ -1,11 +1,10 @@
 import path from 'path'
 import { promises as fs } from 'fs'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
+import type { OpenCodeDirectoryFileInfo, OpenCodeDirectoryFileKind } from '@opencode-manager/shared/types'
 import { normalizeUploadRelativePath, resolveWithinDirectory } from './file-operations'
 import { mkdirSafe, writeFileAtomicPreservingMode } from '../utils/fs-safe'
 import { getErrorCode } from './error-code'
-
-export type OpenCodeDirectoryFileKind = 'agents' | 'commands'
 
 interface UploadedOpenCodeFile {
   relativePath: string
@@ -15,12 +14,6 @@ interface UploadedOpenCodeFile {
 export interface InstallOpenCodeDirectoryFilesResult {
   kind: OpenCodeDirectoryFileKind
   filesInstalled: string[]
-}
-
-export interface OpenCodeDirectoryFileInfo {
-  kind: OpenCodeDirectoryFileKind
-  name: string
-  relativePath: string
 }
 
 function getOpenCodeDirectoryRoot(kind: OpenCodeDirectoryFileKind): string {

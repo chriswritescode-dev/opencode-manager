@@ -26,6 +26,7 @@ import {
   SkillScopeSchema,
   InstallSkillFromGithubRequestSchema,
   InstallSkillUploadRequestSchema,
+  OpenCodeDirectoryFileKindSchema,
 } from '@opencode-manager/shared'
 import { logger } from '../utils/logger'
 import {
@@ -982,7 +983,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
       }
 
       const formData = await c.req.parseBody({ all: true })
-      const kind = z.enum(['agents', 'commands']).parse(formData['kind'])
+      const kind = OpenCodeDirectoryFileKindSchema.parse(formData['kind'])
 
       const manifest = parseUploadManifest(formData['fileManifest'])
       const markdownManifest = getMarkdownUploadManifest(manifest)
@@ -1019,7 +1020,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
 
   app.get('/opencode-directory-files', async (c) => {
     try {
-      const kind = z.enum(['agents', 'commands']).parse(c.req.query('kind'))
+      const kind = OpenCodeDirectoryFileKindSchema.parse(c.req.query('kind'))
       return c.json(await listOpenCodeDirectoryFiles(kind))
     } catch (error) {
       logger.error('Failed to list OpenCode directory files:', error)
@@ -1034,7 +1035,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
 
   app.get('/opencode-directory-files/content', async (c) => {
     try {
-      const kind = z.enum(['agents', 'commands']).parse(c.req.query('kind'))
+      const kind = OpenCodeDirectoryFileKindSchema.parse(c.req.query('kind'))
       const relativePath = z.string().min(1).parse(c.req.query('relativePath'))
       return c.json(await getOpenCodeDirectoryFile(kind, relativePath))
     } catch (error) {
@@ -1047,7 +1048,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
       const body = await c.req.json()
       const { kind, relativePath, content } = z
         .object({
-          kind: z.enum(['agents', 'commands']),
+          kind: OpenCodeDirectoryFileKindSchema,
           relativePath: z.string().min(1),
           content: z.string(),
         })
@@ -1063,7 +1064,7 @@ export function createSettingsRoutes(db: Database, gitAuthService: GitAuthServic
 
   app.delete('/opencode-directory-files', async (c) => {
     try {
-      const kind = z.enum(['agents', 'commands']).parse(c.req.query('kind'))
+      const kind = OpenCodeDirectoryFileKindSchema.parse(c.req.query('kind'))
       const relativePath = z.string().min(1).parse(c.req.query('relativePath'))
 
       await deleteOpenCodeDirectoryFile(kind, relativePath)

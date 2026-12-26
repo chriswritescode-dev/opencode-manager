@@ -16,29 +16,10 @@ import {
 } from './file-operations'
 import { getReposPath, getWorkspacePath, FILE_LIMITS } from '@opencode-manager/shared/config/env'
 import { ALLOWED_MIME_TYPES, type AllowedMimeType } from '@opencode-manager/shared'
-import type { ChunkedFileInfo, PatchOperation } from '@opencode-manager/shared'
+import type { ChunkedFileInfo, FileInfo, FileUploadResponse, PatchOperation } from '@opencode-manager/shared'
 
 const SHARED_WORKSPACE_BASE = getReposPath()
 const WORKSPACE_BASE = getWorkspacePath()
-
-interface FileInfo {
-  name: string
-  path: string
-  isDirectory: boolean
-  size: number
-  mimeType?: string
-  content?: string
-  children?: FileInfo[]
-  lastModified: Date
-  workspaceRoot?: string
-}
-
-interface FileUploadResult {
-  name: string
-  path: string
-  size: number
-  mimeType: string
-}
 
 const BINARY_MIME_TYPE = 'application/octet-stream'
 const SNIFF_BYTE_COUNT = 8192
@@ -174,7 +155,7 @@ export async function getFile(userPath: string): Promise<FileInfo> {
   }
 }
 
-export async function uploadFile(userPath: string, file: File, relativePath?: string): Promise<FileUploadResult> {
+export async function uploadFile(userPath: string, file: File, relativePath?: string): Promise<FileUploadResponse> {
   if (file.size > FILE_LIMITS.MAX_UPLOAD_SIZE_BYTES) {
     throw new Error('File too large')
   }

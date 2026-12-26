@@ -47,6 +47,8 @@ import {
   FileRangeRequestSchema,
   PatchOperationSchema,
   FilePatchRequestSchema,
+  OpenCodeDirectoryFileKindSchema,
+  OpenCodeDirectoryFileInfoSchema,
 } from '../schemas/files'
 import {
   DirectoryEntrySchema,
@@ -112,6 +114,8 @@ export type ChunkedFileInfo = z.infer<typeof ChunkedFileInfoSchema>
 export type FileRangeRequest = z.infer<typeof FileRangeRequestSchema>
 export type PatchOperation = z.infer<typeof PatchOperationSchema>
 export type FilePatchRequest = z.infer<typeof FilePatchRequestSchema>
+export type OpenCodeDirectoryFileKind = z.infer<typeof OpenCodeDirectoryFileKindSchema>
+export type OpenCodeDirectoryFileInfo = z.infer<typeof OpenCodeDirectoryFileInfoSchema>
 
 export type DirectoryEntry = z.infer<typeof DirectoryEntrySchema>
 export type BrowseDirectoryResponse = z.infer<typeof BrowseDirectoryResponseSchema>

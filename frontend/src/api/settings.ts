@@ -13,6 +13,7 @@ import type {
   InstallSkillFromGithubRequest,
   InstallSkillResponse,
   OpenCodeDirectoryFileInfo,
+  OpenCodeDirectoryFileKind,
   OpenCodeRestartResponse,
   ManagedOpenCodeConfig,
   UpdateOpenCodeConfigPatchRequest,
@@ -20,6 +21,8 @@ import type {
 import { z } from 'zod'
 import {
   OpenCodeConfigFileSchema,
+  OpenCodeDirectoryFileInfoSchema,
+  OpenCodeDirectoryFileKindSchema,
   RepoSchema,
   SettingsResponseSchema,
 } from '@opencode-manager/shared/schemas'
@@ -78,15 +81,7 @@ const syncOpenCodeImportResponseSchema: z.ZodType<SyncOpenCodeImportResponse> = 
   relinkedRepos: relinkedReposSchema.optional(),
 })
 
-const openCodeDirectoryFileInfoBaseSchema = z.object({
-  kind: z.enum(['agents', 'commands']),
-  name: z.string(),
-  relativePath: z.string(),
-})
-
-const openCodeDirectoryFileInfoSchema: z.ZodType<OpenCodeDirectoryFileInfo> = openCodeDirectoryFileInfoBaseSchema
-
-const openCodeDirectoryFileContentSchema: z.ZodType<OpenCodeDirectoryFileInfo & { content: string }> = openCodeDirectoryFileInfoBaseSchema.extend({
+const openCodeDirectoryFileContentSchema: z.ZodType<OpenCodeDirectoryFileInfo & { content: string }> = OpenCodeDirectoryFileInfoSchema.extend({
   content: z.string(),
 })
 
@@ -182,15 +177,15 @@ const successResponseSchema = z.object({ success: z.boolean() })
 const skillDeleteResponseSchema = successResponseSchema.extend({ restartRequired: z.boolean().optional() })
 
 const kindFilesInstalledResponseSchema = z.object({
-  kind: z.enum(['agents', 'commands']),
+  kind: OpenCodeDirectoryFileKindSchema,
   filesInstalled: z.array(z.string()),
   restartRequired: z.boolean().optional(),
 })
 
-const directoryFileInfoSchema = openCodeDirectoryFileInfoBaseSchema.extend({ restartRequired: z.boolean().optional() })
+const directoryFileInfoSchema = OpenCodeDirectoryFileInfoSchema.extend({ restartRequired: z.boolean().optional() })
 
 const directoryFileRefSchema = z.object({
-  kind: z.enum(['agents', 'commands']),
+  kind: OpenCodeDirectoryFileKindSchema,
   relativePath: z.string(),
   restartRequired: z.boolean().optional(),
 })
@@ -437,9 +432,9 @@ export const settingsApi = {
   },
 
   installOpenCodeDirectoryFiles: async (data: {
-    kind: 'agents' | 'commands'
+    kind: OpenCodeDirectoryFileKind
     files: File[]
-  }): Promise<{ kind: 'agents' | 'commands'; filesInstalled: string[]; restartRequired?: boolean }> => {
+  }): Promise<{ kind: OpenCodeDirectoryFileKind; filesInstalled: string[]; restartRequired?: boolean }> => {
     const formData = new FormData()
     formData.append('kind', data.kind)
 
@@ -451,14 +446,14 @@ export const settingsApi = {
     })
   },
 
-  listOpenCodeDirectoryFiles: async (kind: 'agents' | 'commands'): Promise<OpenCodeDirectoryFileInfo[]> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files`, z.array(openCodeDirectoryFileInfoSchema), {
+  listOpenCodeDirectoryFiles: async (kind: OpenCodeDirectoryFileKind): Promise<OpenCodeDirectoryFileInfo[]> => {
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files`, z.array(OpenCodeDirectoryFileInfoSchema), {
       params: { kind },
     })
   },
 
   getOpenCodeDirectoryFile: async (
-    kind: 'agents' | 'commands',
+    kind: OpenCodeDirectoryFileKind,
     relativePath: string,
   ): Promise<OpenCodeDirectoryFileInfo & { content: string }> => {
     return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files/content`, openCodeDirectoryFileContentSchema, {
@@ -467,7 +462,7 @@ export const settingsApi = {
   },
 
   updateOpenCodeDirectoryFile: async (data: {
-    kind: 'agents' | 'commands'
+    kind: OpenCodeDirectoryFileKind
     relativePath: string
     content: string
   }): Promise<OpenCodeDirectoryFileInfo & { restartRequired?: boolean }> => {
@@ -479,9 +474,9 @@ export const settingsApi = {
   },
 
   deleteOpenCodeDirectoryFile: async (
-    kind: 'agents' | 'commands',
+    kind: OpenCodeDirectoryFileKind,
     relativePath: string,
-  ): Promise<{ kind: 'agents' | 'commands'; relativePath: string; restartRequired?: boolean }> => {
+  ): Promise<{ kind: OpenCodeDirectoryFileKind; relativePath: string; restartRequired?: boolean }> => {
     return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files`, directoryFileRefSchema, {
       method: 'DELETE',
       params: { kind, relativePath },
