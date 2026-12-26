@@ -1,5 +1,6 @@
 import { useGitLog } from '@/api/git'
-import { Loader2, GitCommit, AlertCircle, ArrowUp } from 'lucide-react'
+import { GitCommit, ArrowUp } from 'lucide-react'
+import { SourceControlQueryState } from './SourceControlQueryState'
 import { cn, formatShortRelativeTime } from '@/lib/utils'
 import { GIT_UI_COLORS } from '@/lib/git-status-styles'
 
@@ -12,22 +13,8 @@ interface CommitsTabProps {
 export function CommitsTab({ repoId, branch, onSelectCommit }: CommitsTabProps) {
   const { data, isLoading, error } = useGitLog(repoId, 50, branch)
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-muted-foreground">
-        <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-50" />
-        <p className="text-sm">Failed to load commits</p>
-        <p className="text-xs mt-1">{error.message}</p>
-      </div>
-    )
+  if (isLoading || error) {
+    return <SourceControlQueryState isLoading={isLoading} error={error} errorTitle="Failed to load commits" />
   }
 
   if (!data?.commits || data.commits.length === 0) {

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { FileDiffView } from '@/components/file-browser/FileDiffView'
 import { DiscardDialog } from '@/components/ui/discard-dialog'
-import { Loader2, GitCommit, FileText, AlertCircle, Bot } from 'lucide-react'
+import { Loader2, GitCommit, FileText, Bot } from 'lucide-react'
+import { SourceControlQueryState } from './SourceControlQueryState'
 
 interface ChangesTabProps {
   repoId: number
@@ -73,22 +74,8 @@ export function ChangesTab({ repoId, onFileSelect, onClearFileSelection, selecte
     })
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-muted-foreground">
-        <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-50" />
-        <p className="text-sm">Failed to load git status</p>
-        <p className="text-xs mt-1">{error.message}</p>
-      </div>
-    )
+  if (isLoading || error) {
+    return <SourceControlQueryState isLoading={isLoading} error={error} errorTitle="Failed to load git status" />
   }
 
   if (!status) return null

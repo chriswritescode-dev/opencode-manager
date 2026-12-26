@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDestructiveDialog } from '@/components/ui/confirm-destructive-dialog'
-import { Archive, ArchiveRestore, PackageOpen, Trash2, Loader2, AlertCircle } from 'lucide-react'
+import { Archive, ArchiveRestore, PackageOpen, Trash2, Loader2 } from 'lucide-react'
+import { SourceControlQueryState } from './SourceControlQueryState'
 import type { GitStashEntry } from '@opencode-manager/shared'
 
 interface StashTabProps {
@@ -44,22 +45,8 @@ export function StashTab({ repoId }: StashTabProps) {
     )
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-muted-foreground">
-        <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-50" />
-        <p className="text-sm">Failed to load stashes</p>
-        <p className="text-xs mt-1">{error.message}</p>
-      </div>
-    )
+  if (isLoading || error) {
+    return <SourceControlQueryState isLoading={isLoading} error={error} errorTitle="Failed to load stashes" />
   }
 
   return (

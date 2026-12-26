@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDestructiveDialog } from '@/components/ui/confirm-destructive-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Loader2, GitBranch, GitBranchPlus, GitMerge, Check, Plus, AlertCircle, Globe, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Loader2, GitBranch, GitBranchPlus, GitMerge, Check, Plus, Globe, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { SourceControlQueryState } from './SourceControlQueryState'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
 import { useGit } from '@/hooks/useGit'
@@ -147,22 +148,8 @@ export function BranchesTab({ repoId, currentBranch }: BranchesTabProps) {
     }
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-muted-foreground">
-        <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-50" />
-        <p className="text-sm">Failed to load branches</p>
-        <p className="text-xs mt-1">{error.message}</p>
-      </div>
-    )
+  if (isLoading || error) {
+    return <SourceControlQueryState isLoading={isLoading} error={error} errorTitle="Failed to load branches" />
   }
 
   const activeBranch = branches?.branches?.find(b => b.current)?.name || currentBranch
