@@ -11,8 +11,9 @@ import { Input } from '@/components/ui/input'
 import { randomId } from '@/lib/utils'
 import type { GitCredential, GitIdentity, GitIdentityProfile, UserPreferences } from '@/api/types/settings'
 import { isValidGitIdentityEmail } from '@opencode-manager/shared'
-import { listRepos, updateRepoGitCredential } from '@/api/repos'
+import { updateRepoGitCredential } from '@/api/repos'
 import { useOpenCodeServerActions } from '@/hooks/useOpenCodeServerActions'
+import { reposQueryOptions } from '@/lib/repoQuery'
 
 function ensureCredentialId(credential: GitCredential): GitCredential {
   return credential.id ? credential : { ...credential, id: randomId() }
@@ -31,10 +32,7 @@ export function GitSettings() {
   const [editingCredentialIndex, setEditingCredentialIndex] = useState<number | null>(null)
   const identityDirtyRef = useRef(false)
 
-  const { data: repos = [] } = useQuery({
-    queryKey: ['repos'],
-    queryFn: listRepos,
-  })
+  const { data: repos = [] } = useQuery(reposQueryOptions())
 
   const {
     restartServerMutation,

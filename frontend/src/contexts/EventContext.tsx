@@ -11,7 +11,6 @@ import {
   replyForm,
   replyPermission,
 } from '@/api/opencode'
-import { listRepos } from '@/api/repos'
 import { FetchError } from '@opencode-manager/shared'
 import {
   buildServerDirectoryKey,
@@ -36,6 +35,7 @@ import {
 import type { FormAnswer, FormInfo, PermissionReply, PermissionRequest } from '@opencode-manager/shared/opencode'
 import type { Repo } from '@/api/types'
 import { showToast } from '@/lib/toast'
+import { reposQueryOptions } from '@/lib/repoQuery'
 import { openCodeEventStream, type EventStreamHealthState } from '@/lib/opencode-event-stream'
 import { addToSessionKeyedState, removeFromSessionKeyedState } from '@/lib/sessionKeyedState'
 import { getServerSessionPath, getSessionPath, parseRepoRoute, parseServerProjectRoute, parseServerSessionRoute } from '@/lib/navigation'
@@ -299,11 +299,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const { isAuthenticated } = useAuth()
-  const { data: repos } = useQuery({
-    queryKey: ['repos'],
-    queryFn: listRepos,
-    enabled: isAuthenticated,
-  })
+  const { data: repos } = useQuery(reposQueryOptions({ enabled: isAuthenticated }))
 
   const { servers, isSuccess: serversLoaded } = useOpenCodeServers({ enabled: isAuthenticated })
   const enabledRemoteServers = useMemo(() => servers.filter((server) => server.enabled), [servers])

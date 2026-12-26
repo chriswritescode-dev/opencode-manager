@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { listRepos } from '@/api/repos'
+import { reposQueryOptions } from '@/lib/repoQuery'
 import { sessionQueryOptions, useSessionsAcrossDirectories } from '@/hooks/useOpenCode'
 import { useSessionPins } from '@/hooks/useSessionPins'
 import { buildPinnedSessionKeys, buildSessionKey, getSessionKey } from '@/lib/sessionKey'
@@ -88,7 +88,7 @@ interface NavigableReposResult {
 }
 
 export function useNavigableRepos(enabled = true): NavigableReposResult {
-  const { data, isLoading, refetch } = useQuery({ queryKey: ['repos'], queryFn: listRepos, enabled })
+  const { data, isLoading, refetch } = useQuery(reposQueryOptions({ enabled }))
   const repos = useMemo(() => selectNavigableRepos(data ?? []), [data])
   return { repos, isLoading, refetch: () => { void refetch() } }
 }

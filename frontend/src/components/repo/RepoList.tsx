@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { DndContext, closestCenter, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { listRepos, deleteRepo, updateRepoOrder, type DeleteBranchChoice } from "@/api/repos"
+import { deleteRepo, updateRepoOrder, type DeleteBranchChoice } from "@/api/repos"
 import { fetchReposGitStatus } from "@/api/git"
 import { DeleteDialog } from "@/components/ui/delete-dialog"
 import { Button } from "@/components/ui/button"
@@ -28,6 +28,7 @@ import {
 } from "./repo-list-state"
 import { RepoListControls } from "./RepoListControls"
 import { invalidateRepoListCaches } from "@/lib/queryInvalidation"
+import { reposQueryOptions } from "@/lib/repoQuery"
 import { showToast } from "@/lib/toast"
 import { formatShortRelativeTime } from "@/lib/utils"
 import { ASSISTANT_REPO_ID } from "@opencode-manager/shared/utils"
@@ -164,10 +165,7 @@ export function RepoList({ onAddRepo }: { onAddRepo: () => void }) {
     data: repos,
     isPending,
     error,
-  } = useQuery({
-    queryKey: ["repos"],
-    queryFn: listRepos,
-  })
+  } = useQuery(reposQueryOptions())
 
   const regularRepos = useMemo(
     () => repos?.filter((r) => r.id !== ASSISTANT_REPO_ID) ?? null,

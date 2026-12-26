@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useMemo } from 'react'
 import { z } from 'zod'
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query'
-import { listRepos, createRepo, discoverRepos } from '@/api/repos'
+import { createRepo, discoverRepos } from '@/api/repos'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -10,6 +10,7 @@ import { DirectoryPickerDialog } from './DirectoryPickerDialog'
 import { Loader2, FolderSearch } from 'lucide-react'
 import { showToast } from '@/lib/toast'
 import { invalidateRepoListCaches } from '@/lib/queryInvalidation'
+import { reposQueryOptions } from '@/lib/repoQuery'
 import { getRepoBaseDirectoryName, getRepoDirectoryNameError, getRepoNameFromUrl, isSSHUrl, normalizeRepoUrlForCompare, sanitizeRepoDirectoryName } from '@opencode-manager/shared/utils'
 import type { DiscoverReposResponse } from '@opencode-manager/shared/types'
 import type { Repo } from '@/api/types'
@@ -38,11 +39,7 @@ export function AddRepoDialog({ open, onOpenChange }: AddRepoDialogProps) {
   const showSkipSSHCheckbox = repoType === 'remote' && isSSHUrl(repoUrl)
   const showDirectoryName = repoType === 'remote'
 
-  const { data: existingRepos } = useQuery({
-    queryKey: ['repos'],
-    queryFn: listRepos,
-    staleTime: 30_000,
-  })
+  const { data: existingRepos } = useQuery(reposQueryOptions({ staleTime: 30_000 }))
 
   const resetForm = useCallback(() => {
     setRepoUrl('')

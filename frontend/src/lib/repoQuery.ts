@@ -1,5 +1,15 @@
 import { FetchError } from '@/api/fetchWrapper'
-import { getRepo } from '@/api/repos'
+import { getRepo, listRepos } from '@/api/repos'
+
+const REPOS_QUERY_KEY = ['repos'] as const
+
+export function reposQueryOptions(options: { enabled?: boolean; staleTime?: number } = {}) {
+  return {
+    queryKey: REPOS_QUERY_KEY,
+    queryFn: listRepos,
+    ...options,
+  }
+}
 
 export function repoQueryOptions(repoId: number) {
   return {

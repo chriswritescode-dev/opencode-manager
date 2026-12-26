@@ -10,12 +10,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { getRepoDisplayName } from '@/lib/utils'
 import { settingsApi } from '@/api/settings'
-import { listRepos } from '@/api/repos'
 import { FetchError } from '@/api/fetchWrapper'
+import { reposQueryOptions } from '@/lib/repoQuery'
 import { toast } from 'sonner'
 import { SkillScopeSchema } from '@opencode-manager/shared/schemas'
 import type { SkillScope } from '@opencode-manager/shared'
-import type { Repo } from '@/api/types'
 
 const skillSourceTypeSchema = z.enum(['github', 'upload'])
 
@@ -45,12 +44,7 @@ export function SkillInstallDialog({ open, onOpenChange, onInstalled }: SkillIns
     setOverwrite(false)
   }
 
-  const { data: repos = [] } = useQuery<Repo[]>({
-    queryKey: ['repos'],
-    queryFn: listRepos,
-    enabled: open,
-    staleTime: 5 * 60 * 1000,
-  })
+  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: 5 * 60 * 1000 }))
 
   const installMutation = useMutation({
     mutationFn: () => {

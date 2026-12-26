@@ -10,9 +10,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { getRepoDisplayName } from '@/lib/utils'
 import type { SkillFileInfo, CreateSkillRequest } from '@opencode-manager/shared'
-import type { Repo } from '@/api/types'
-import { listRepos } from '@/api/repos'
 import { useQuery } from '@tanstack/react-query'
+import { reposQueryOptions } from '@/lib/repoQuery'
 
 const skillFormSchema = z.object({
   name: z.string()
@@ -34,12 +33,7 @@ interface SkillDialogProps {
 }
 
 export function SkillDialog({ open, onOpenChange, onSubmit, editingSkill }: SkillDialogProps) {
-  const { data: repos = [] } = useQuery<Repo[]>({
-    queryKey: ['repos'],
-    queryFn: listRepos,
-    enabled: open,
-    staleTime: 5 * 60 * 1000,
-  })
+  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: 5 * 60 * 1000 }))
 
   const [selectedRepoId, setSelectedRepoId] = useState<number | undefined>(undefined)
 

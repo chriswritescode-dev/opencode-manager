@@ -7,8 +7,7 @@ import { useAgents } from '@/hooks/useOpenCode'
 import { useScheduleTarget } from '@/hooks/useScheduleTarget'
 import { settingsApi } from '@/api/settings'
 import { mcpApi } from '@/api/mcp'
-import { listRepos } from '@/api/repos'
-import type { Repo } from '@/api/types'
+import { reposQueryOptions } from '@/lib/repoQuery'
 import type { ScheduleServerTarget } from '@/api/schedules'
 import { Button } from '@/components/ui/button'
 import type { ComboboxOption } from '@/components/ui/combobox'
@@ -133,12 +132,10 @@ export function ScheduleJobDialog({ open, onOpenChange, job, isSaving, onSubmit,
     enabled: open && !!scheduleDirectory,
   })
 
-  const { data: repos = [] } = useQuery<Repo[]>({
-    queryKey: ['repos'],
-    queryFn: listRepos,
+  const { data: repos = [] } = useQuery(reposQueryOptions({
     enabled: open && !!showRepoSelector,
     staleTime: 5 * 60 * 1000,
-  })
+  }))
 
   const repoOptions = useMemo<ComboboxOption[]>(() => {
     const assistantOption: ComboboxOption = {
