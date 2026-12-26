@@ -28,7 +28,8 @@ function updateProjectActions(
   actions: ProjectAction[],
   directory?: string,
 ): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/actions`, ProjectConfigResponseSchema, jsonRequestOptions('PUT', { actions }, { params: { directory } }))
+  const requestOptions = jsonRequestOptions('PUT', { actions }, { params: { directory } })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/actions`, ProjectConfigResponseSchema, requestOptions)
 }
 
 function updateWorktreeSetup(
@@ -36,7 +37,8 @@ function updateWorktreeSetup(
   commands: string[],
   directory?: string,
 ): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/worktree-setup`, ProjectConfigResponseSchema, jsonRequestOptions('PUT', { commands }, { params: { directory } }))
+  const requestOptions = jsonRequestOptions('PUT', { commands }, { params: { directory } })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/worktree-setup`, ProjectConfigResponseSchema, requestOptions)
 }
 
 function trustRepoConfig(repoId: number, request: TrustRepoConfigRequest): Promise<ProjectConfigResponse> {

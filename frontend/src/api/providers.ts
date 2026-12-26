@@ -139,7 +139,8 @@ export async function saveOpenCodeModelVariant(
   model: ModelSelection,
   value?: string | null,
 ): Promise<OpenCodeModelState> {
-  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, jsonRequestOptions('POST', { variant: { model, value: value ?? null } }));
+  const requestOptions = jsonRequestOptions('POST', { variant: { model, value: value ?? null } });
+  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, requestOptions);
   return modelStateFromDocument(document);
 }
 

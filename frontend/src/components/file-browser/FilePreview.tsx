@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Download, X, Edit3, Save, X as XIcon, WrapText, Eye, Code, ExternalLink, Maximize2 } from 'lucide-react'
 import type { FileInfo } from '@opencode-manager/shared/types'
 import { getFileApiUrl } from '@/api/files'
+import { jsonRequestOptions } from '@/api/fetchWrapper'
 import { saveFileFromUrl } from '@/lib/download'
 import { VirtualizedTextView, type VirtualizedTextViewHandle } from '@/components/ui/virtualized-text-view'
 import { SandboxedHtmlFrame } from '@/components/ui/sandboxed-html-frame'
@@ -138,11 +139,7 @@ export const FilePreview = memo(function FilePreview({ file, hideHeader = false,
   }
 
   const saveFileContent = useCallback(async (content: string) => {
-    const response = await fetch(getFileApiUrl(file.path), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'file', content }),
-    })
+    const response = await fetch(getFileApiUrl(file.path), jsonRequestOptions('PUT', { type: 'file', content }))
     
     if (!response.ok) {
       throw new Error(`Save failed: ${response.statusText}`)

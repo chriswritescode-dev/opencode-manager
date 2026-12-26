@@ -20,11 +20,12 @@ export const notificationsApi = {
     deviceName?: string,
     userId = 'default'
   ): Promise<{ subscription: PushSubscriptionRecord }> => {
-    return fetchWrapper(`${API_BASE_URL}/api/notifications/subscribe`, subscriptionResponseSchema, jsonRequestOptions('POST', {
+    const options = jsonRequestOptions('POST', {
       endpoint: subscription.endpoint,
       keys: subscription.keys,
       deviceName,
-    }, { params: { userId } }));
+    }, { params: { userId } });
+    return fetchWrapper(`${API_BASE_URL}/api/notifications/subscribe`, subscriptionResponseSchema, options);
   },
 
   unsubscribe: async (endpoint: string, userId = 'default'): Promise<{ success: boolean }> => {
@@ -54,6 +55,7 @@ export const notificationsApi = {
     success: boolean;
     devicesNotified: number;
   }> => {
-    return fetchWrapper(`${API_BASE_URL}/api/notifications/test`, testNotificationResponseSchema, jsonRequestOptions('POST', undefined, { params: { userId } }));
+    const options = jsonRequestOptions('POST', undefined, { params: { userId } });
+    return fetchWrapper(`${API_BASE_URL}/api/notifications/test`, testNotificationResponseSchema, options);
   },
 };

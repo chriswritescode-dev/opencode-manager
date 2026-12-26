@@ -13,6 +13,7 @@ import { FolderOpen, Upload, RefreshCw, X } from 'lucide-react'
 import type { FileInfo } from '@opencode-manager/shared/types'
 import { useMobile } from '@/hooks/useMobile'
 import { getFileApiUrl, useFile } from '@/api/files'
+import { jsonRequestOptions } from '@/api/fetchWrapper'
 import { downloadRemoteFile, fetchRemoteDirectory, fetchRemoteFile, getRemoteFileRawUrl, useRemoteFile } from '@/api/remoteFiles'
 import { isLocalOpenCodeServer } from '@/contexts/opencode-server-context'
 import { showToast } from '@/lib/toast'
@@ -398,11 +399,10 @@ useEffect(() => {
 
   const handleCreateFile = useCallback(async (name: string, type: 'file' | 'folder') => {
     try {
-      const response = await fetch(getFileApiUrl([currentPath, name].filter(Boolean).join('/')), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, content: type === 'file' ? '' : undefined }),
-      })
+      const response = await fetch(
+        getFileApiUrl([currentPath, name].filter(Boolean).join('/')),
+        jsonRequestOptions('PUT', { type, content: type === 'file' ? '' : undefined })
+      )
       
       if (!response.ok) {
         throw new Error(`Create failed: ${response.statusText}`)
@@ -433,11 +433,7 @@ useEffect(() => {
 
   const handleRename = useCallback(async (oldPath: string, newPath: string) => {
     try {
-      const response = await fetch(getFileApiUrl(oldPath), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPath }),
-      })
+      const response = await fetch(getFileApiUrl(oldPath), jsonRequestOptions('PATCH', { newPath }))
       
       if (!response.ok) {
         throw new Error(`Rename failed: ${response.statusText}`)

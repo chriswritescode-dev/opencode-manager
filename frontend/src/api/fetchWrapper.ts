@@ -182,7 +182,7 @@ async function fetchWrapperBlob(
 
 type JsonRequestMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
-export function jsonRequestOptions<T>(
+function jsonRequestOptions<T>(
   method: JsonRequestMethod,
   body?: T,
   options: Omit<FetchWrapperOptions, 'method' | 'headers' | 'body'> = {},
@@ -198,4 +198,4 @@ export function jsonRequestOptions<T>(
   return requestOptions
 }
 
-export { fetchWrapper, fetchWrapperVoid, fetchWrapperBlob, subscribeUnauthorized }
+export { fetchWrapper, fetchWrapperVoid, fetchWrapperBlob, subscribeUnauthorized, jsonRequestOptions }

@@ -10,5 +10,6 @@ const sshHostKeyResponseSchema = z.object({
 type SSHHostKeyResponse = z.infer<typeof sshHostKeyResponseSchema>
 
 export async function respondSSHHostKey(requestId: string, approved: boolean): Promise<SSHHostKeyResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/ssh/host-key/respond`, sshHostKeyResponseSchema, jsonRequestOptions('POST', { requestId, response: approved ? 'accept' : 'reject' }))
+  const requestOptions = jsonRequestOptions('POST', { requestId, response: approved ? 'accept' : 'reject' })
+  return fetchWrapper(`${API_BASE_URL}/api/ssh/host-key/respond`, sshHostKeyResponseSchema, requestOptions)
 }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { useSettings } from '@/hooks/useSettings'
 import { useAuth } from '@/hooks/useAuth'
 import { API_BASE_URL } from '@/config'
+import { jsonRequestOptions } from '@/api/fetchWrapper'
 import { TTSContext, type TTSState, type TTSConfig, type TTSEndReason, type SpeakMessageOptions } from './tts-context'
 import { sanitizeForTTS } from '@/lib/utils'
 import { getWebSpeechSynthesizer, isWebSpeechSupported } from '@/lib/webSpeechSynthesizer'
@@ -240,12 +241,10 @@ export function TTSProvider({ children }: TTSProviderProps) {
     if (playbackIdRef.current !== playbackId) return null
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/tts/synthesize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-        signal,
-      })
+      const response = await fetch(
+        `${API_BASE_URL}/api/tts/synthesize`,
+        jsonRequestOptions('POST', { text }, { signal })
+      )
 
       if (playbackIdRef.current !== playbackId) return null
 

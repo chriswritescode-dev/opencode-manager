@@ -75,7 +75,8 @@ export async function fetchGitStatus(repoId: number): Promise<GitStatusResponse>
 }
 
 export async function fetchReposGitStatus(repoIds: number[]): Promise<Map<number, GitStatusResponse>> {
-  const data = await fetchWrapper(`${API_BASE_URL}/api/repos/git-status-batch`, z.record(z.string(), gitStatusResponseSchema), jsonRequestOptions('POST', { repoIds }))
+  const requestOptions = jsonRequestOptions('POST', { repoIds })
+  const data = await fetchWrapper(`${API_BASE_URL}/api/repos/git-status-batch`, z.record(z.string(), gitStatusResponseSchema), requestOptions)
   return new Map(Object.entries(data).map(([id, status]) => [Number(id), status]))
 }
 
