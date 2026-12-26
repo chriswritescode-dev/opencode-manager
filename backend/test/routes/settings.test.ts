@@ -6,6 +6,10 @@ import { z } from 'zod'
 import { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from 'bun:sqlite'
 import { JsonValueSchema } from '@opencode-manager/shared/utils'
+import {
+  OpenCodeImportStatusSchema as ImportStatusSchema,
+  SyncOpenCodeImportResponseSchema as ImportResultSchema,
+} from '@opencode-manager/shared/schemas'
 import type { GitCredential } from '@opencode-manager/shared'
 import { ClientError, type OpenCodeApi } from '@opencode-manager/shared/opencode'
 import { createSettingsRoutes, type SettingsRouteDependencies } from '../../src/routes/settings'
@@ -41,25 +45,6 @@ const SettingsSchema = z.object({
   preferences: z.record(z.string(), JsonValueSchema),
   updatedAt: z.number(),
   restartRequired: z.boolean().optional(),
-})
-const ImportStatusSchema = z.object({
-  configSourcePath: z.string().nullable(),
-  stateSourcePath: z.string().nullable(),
-  workspaceConfigPath: z.string(),
-  workspaceStatePath: z.string(),
-  workspaceStateExists: z.boolean(),
-})
-const ImportResultSchema = ImportStatusSchema.extend({
-  success: z.boolean().optional(),
-  serverRestarted: z.boolean().optional(),
-  configImported: z.boolean().optional(),
-  stateImported: z.boolean().optional(),
-  relinkedRepos: z.object({
-    relinkedCount: z.number(),
-    existingCount: z.number(),
-    nonRepoPathCount: z.number(),
-    duplicatePathCount: z.number(),
-  }),
 })
 const VersionsSchema = z.object({
   versions: z.array(z.object({ version: z.string(), tag: z.string(), name: z.string(), publishedAt: z.string().nullable() })),

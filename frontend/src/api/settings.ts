@@ -21,10 +21,12 @@ import type {
 import { z } from 'zod'
 import {
   OpenCodeConfigFileSchema,
+  OpenCodeConfigSaveResponseSchema,
   OpenCodeDirectoryFileInfoSchema,
   OpenCodeDirectoryFileKindSchema,
-  RepoSchema,
+  OpenCodeImportStatusSchema,
   SettingsResponseSchema,
+  SyncOpenCodeImportResponseSchema,
 } from '@opencode-manager/shared/schemas'
 import { OpenCodeManagedConfigSectionsSchema } from '@opencode-manager/shared/opencode'
 import { API_BASE_URL } from '@/config'
@@ -38,47 +40,9 @@ type OpenCodeDiscoveryParams = {
   refresh?: string
 }
 
-const settingsResponseSchema: z.ZodType<SettingsResponse> = SettingsResponseSchema.extend({
-  restartRequired: z.boolean().optional(),
-})
-
-const openCodeConfigSaveResponseSchema: z.ZodType<OpenCodeConfigSaveResponse> = OpenCodeConfigFileSchema.extend({
-  restartRequired: z.boolean().optional(),
-})
-
 const openCodeRestartResponseSchema: z.ZodType<OpenCodeRestartResponse> = z.object({
   success: z.boolean(),
   message: z.string(),
-})
-
-const openCodeImportStatusBaseSchema = z.object({
-  configSourcePath: z.string().nullable(),
-  configSourcePaths: z.array(z.string()),
-  stateSourcePath: z.string().nullable(),
-  workspaceConfigPath: z.string(),
-  workspaceConfigPathsToRemove: z.array(z.string()),
-  workspaceStatePath: z.string(),
-  workspaceStateExists: z.boolean(),
-})
-
-const relinkedReposSchema = z.object({
-  repos: z.array(RepoSchema),
-  relinkedCount: z.number(),
-  existingCount: z.number(),
-  nonRepoPathCount: z.number(),
-  duplicatePathCount: z.number(),
-  errors: z.array(z.object({ path: z.string(), error: z.string() })),
-})
-
-const openCodeImportStatusSchema: z.ZodType<OpenCodeImportStatus> = openCodeImportStatusBaseSchema
-
-const syncOpenCodeImportResponseSchema: z.ZodType<SyncOpenCodeImportResponse> = openCodeImportStatusBaseSchema.extend({
-  success: z.boolean(),
-  message: z.string(),
-  serverRestarted: z.boolean(),
-  configImported: z.boolean(),
-  stateImported: z.boolean(),
-  relinkedRepos: relinkedReposSchema.optional(),
 })
 
 const openCodeDirectoryFileContentSchema: z.ZodType<OpenCodeDirectoryFileInfo & { content: string }> = OpenCodeDirectoryFileInfoSchema.extend({
@@ -205,7 +169,7 @@ function appendFilesWithManifest(formData: FormData, files: File[]): void {
 
 export const settingsApi = {
   getSettings: async (userId = DEFAULT_USER_ID): Promise<SettingsResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings`, settingsResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings`, SettingsResponseSchema, {
       params: { userId },
     })
   },
@@ -214,7 +178,7 @@ export const settingsApi = {
     updates: UpdateSettingsRequest,
     userId = DEFAULT_USER_ID
   ): Promise<SettingsResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings`, settingsResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings`, SettingsResponseSchema, {
       method: 'PATCH',
       params: { userId },
       headers: { 'Content-Type': 'application/json' },
@@ -223,7 +187,7 @@ export const settingsApi = {
   },
 
   resetSettings: async (userId = DEFAULT_USER_ID): Promise<SettingsResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings`, settingsResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings`, SettingsResponseSchema, {
       method: 'DELETE',
       params: { userId },
     })
@@ -236,7 +200,7 @@ export const settingsApi = {
   updateOpenCodeConfig: async (
     request: UpdateOpenCodeConfigRequest
   ): Promise<OpenCodeConfigSaveResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, openCodeConfigSaveResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -250,7 +214,7 @@ export const settingsApi = {
   patchOpenCodeConfig: async (
     request: UpdateOpenCodeConfigPatchRequest
   ): Promise<OpenCodeConfigSaveResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, openCodeConfigSaveResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -282,11 +246,11 @@ export const settingsApi = {
   },
 
   getOpenCodeImportStatus: async (): Promise<OpenCodeImportStatus> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import/status`, openCodeImportStatusSchema)
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import/status`, OpenCodeImportStatusSchema)
   },
 
   syncOpenCodeImport: async (overwriteState = false): Promise<SyncOpenCodeImportResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import`, syncOpenCodeImportResponseSchema, {
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import`, SyncOpenCodeImportResponseSchema, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ overwriteState }),

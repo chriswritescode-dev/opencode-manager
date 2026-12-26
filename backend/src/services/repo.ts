@@ -7,6 +7,7 @@ import type { Database } from 'bun:sqlite'
 import type { Repo, CreateRepoInput } from '../types/repo'
 import { logger } from '../utils/logger'
 import { getReposPath } from '@opencode-manager/shared/config/env'
+import type { RelinkedRepos } from '@opencode-manager/shared/schemas'
 import { normalizeRepoDirectoryName, sanitizeRepoDirectoryName, sanitizeBranchForDirectory, normalizeRepoUrlForCompare, isSSHUrl, normalizeSSHUrl, SCP_STYLE_URL_PATTERN, ASSISTANT_REPO_ID, type RepoSibling, type RepoWorktreeSource } from '@opencode-manager/shared/utils'
 import type { GitAuthService } from './git-auth'
 import { isGitHubHttpsUrl } from '../utils/git-auth'
@@ -454,14 +455,7 @@ export async function relinkReposFromSessionDirectories(
   database: Database,
   gitAuthService: GitAuthService,
   directories: string[]
-): Promise<{
-  repos: Repo[]
-  relinkedCount: number
-  existingCount: number
-  nonRepoPathCount: number
-  duplicatePathCount: number
-  errors: Array<{ path: string; error: string }>
-}> {
+): Promise<RelinkedRepos> {
   const env = gitAuthService.getGitEnvironment()
   const errors: Array<{ path: string; error: string }> = []
   const uniqueRepoRoots = new Set<string>()

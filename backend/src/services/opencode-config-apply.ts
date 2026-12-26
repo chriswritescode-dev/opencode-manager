@@ -17,6 +17,7 @@ import {
 } from './opencode-config-file'
 import { z } from 'zod'
 import { JsonObjectSchema, parseJsonObject, type JsonObject } from '@opencode-manager/shared/utils'
+import type { OpenCodeConfigSaveResponse } from '@opencode-manager/shared/schemas'
 import { readManagedOpenCodeConfig } from './opencode-config-effective'
 import { patchNamesOpenCodeConfigEntities, restoreOpenCodeConfigReferences } from './opencode-config-references'
 import { opencodeServerManager } from './opencode-single-server'
@@ -78,7 +79,7 @@ export async function seedOpenCodeConfigFile(): Promise<OpenCodeConfigFile> {
 
 export interface OpenCodeConfigApplyResponse {
   status: 200
-  body: OpenCodeConfigFile & { restartRequired?: boolean }
+  body: OpenCodeConfigSaveResponse
 }
 
 export function toOpenCodeConfigApplyResponse(

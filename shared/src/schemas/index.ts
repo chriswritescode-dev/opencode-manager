@@ -1,6 +1,7 @@
 export * from './limits'
 export * from './settings'
 export * from './repo'
+export * from './opencode-import'
 export * from './git'
 export * from './files'
 export * from './filesystem'

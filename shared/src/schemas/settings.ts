@@ -316,6 +316,7 @@ export const DEFAULT_USER_PREFERENCES = {
 export const SettingsResponseSchema = z.object({
   preferences: UserPreferencesSchema,
   updatedAt: z.number(),
+  restartRequired: z.boolean().optional(),
 });
 
 export const UpdateSettingsRequestSchema = z.object({
@@ -349,6 +350,12 @@ export const OpenCodeConfigFileSchema = z.object({
   sources: z.array(OpenCodeConfigSourceFileSchema),
   revision: z.string(),
 });
+
+export const OpenCodeConfigSaveResponseSchema = OpenCodeConfigFileSchema.extend({
+  restartRequired: z.boolean().optional(),
+});
+
+export type OpenCodeConfigSaveResponse = z.infer<typeof OpenCodeConfigSaveResponseSchema>;
 
 export const UpdateOpenCodeConfigRequestSchema = z.object({
   content: z.union([JsonObjectSchema, z.string()]),

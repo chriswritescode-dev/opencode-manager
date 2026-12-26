@@ -23,7 +23,6 @@ import {
   type SkillScope,
   type InstallSkillFromGithubRequest,
   type InstallSkillResponse,
-  type SettingsResponse as SharedSettingsResponse,
 } from '@opencode-manager/shared'
 import type {
   OpenCodeAgentConfig,
@@ -32,11 +31,11 @@ import type {
   OpenCodeProviderConfig,
   OpenCodeProviderModelConfig,
 } from '@opencode-manager/shared/opencode'
-import type { NotificationPreferences, Repo } from '@opencode-manager/shared/types'
+import type { NotificationPreferences } from '@opencode-manager/shared/types'
 import { saveFile } from '@/lib/download'
 
 export type { TTSConfig, STTConfig, OpenCodeConfigFile, OpenCodeConfigSourceFile, OpenCodeConfigSourceName, UpdateOpenCodeConfigRequest, UpdateOpenCodeConfigPatchRequest, SandboxPreferences, NotificationPreferences, SkillFileInfo, CreateSkillRequest, UpdateSkillRequest, SkillScope, InstallSkillFromGithubRequest, InstallSkillResponse }
-export type { UserPreferences, UpdateSettingsRequest, CustomCommand, GitCredential, GitIdentity, GitIdentityProfile, KeyboardShortcutAction, OpenCodeDirectoryFileKind, OpenCodeDirectoryFileInfo } from '@opencode-manager/shared'
+export type { UserPreferences, UpdateSettingsRequest, CustomCommand, GitCredential, GitIdentity, GitIdentityProfile, KeyboardShortcutAction, OpenCodeDirectoryFileKind, OpenCodeDirectoryFileInfo, SettingsResponse, OpenCodeConfigSaveResponse, OpenCodeImportStatus, SyncOpenCodeImportResponse } from '@opencode-manager/shared'
 export { DEFAULT_TTS_CONFIG, DEFAULT_STT_CONFIG, DEFAULT_KEYBOARD_SHORTCUTS, DEFAULT_USER_PREFERENCES, DEFAULT_LEADER_KEY, DEFAULT_DIRECT_SHORTCUTS, BLOCKED_SERVER_ENV_KEYS, DEFAULT_ACTIVITY_WINDOW_MINUTES, ACTIVITY_WINDOW_MINUTE_OPTIONS }
 export { isOpenCodeConfigSourceName } from '@opencode-manager/shared'
 
@@ -54,41 +53,9 @@ export function downloadOpenCodeConfigSource(source: OpenCodeConfigSourceFile): 
   void saveFile(blob, source.name)
 }
 
-export type SettingsResponse = SharedSettingsResponse & { restartRequired?: boolean }
-
-export interface OpenCodeConfigSaveResponse extends OpenCodeConfigFile {
-  restartRequired?: boolean
-}
-
 export interface OpenCodeRestartResponse {
   success: boolean
   message: string
-}
-
-export interface OpenCodeImportStatus {
-  configSourcePath: string | null
-  configSourcePaths: string[]
-  stateSourcePath: string | null
-  workspaceConfigPath: string
-  workspaceConfigPathsToRemove: string[]
-  workspaceStatePath: string
-  workspaceStateExists: boolean
-}
-
-export interface SyncOpenCodeImportResponse extends OpenCodeImportStatus {
-  success: boolean
-  message: string
-  serverRestarted: boolean
-  configImported: boolean
-  stateImported: boolean
-  relinkedRepos?: {
-    repos: Repo[]
-    relinkedCount: number
-    existingCount: number
-    nonRepoPathCount: number
-    duplicatePathCount: number
-    errors: Array<{ path: string; error: string }>
-  }
 }
 
 export interface ManagedOpenCodeConfig {

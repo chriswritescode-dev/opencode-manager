@@ -10,6 +10,7 @@ import {
   LEGACY_OPENCODE_CONFIG_SOURCE_NAME,
   OPENCODE_CONFIG_SOURCE_NAMES,
   selectPreferredOpenCodeConfigSourceName,
+  type OpenCodeImportStatus,
 } from '@opencode-manager/shared'
 import {
   parseOpenCodeConfigContent,
@@ -37,16 +38,6 @@ export const OPENCODE_STATE_IMPORT_EXCLUDED_ENTRIES: ReadonlySet<string> = new S
 ])
 
 const OPENCODE_STATE_IMPORT_EXCLUDED_SUFFIXES = ['.log']
-
-export interface OpenCodeImportStatus {
-  configSourcePath: string | null
-  configSourcePaths: string[]
-  stateSourcePath: string | null
-  workspaceConfigPath: string
-  workspaceConfigPathsToRemove: string[]
-  workspaceStatePath: string
-  workspaceStateExists: boolean
-}
 
 export interface SyncOpenCodeImportOptions {
   overwriteState?: boolean
