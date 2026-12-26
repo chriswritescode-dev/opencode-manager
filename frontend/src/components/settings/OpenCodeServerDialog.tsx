@@ -34,8 +34,8 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { SwitchFormField } from '@/components/settings/SwitchFormField'
 import { QrCodeScanner } from './QrCodeScanner'
 
 export interface OpenCodeServerFormValues {
@@ -423,20 +423,14 @@ export function OpenCodeServerDialog({
                 </div>
               )}
 
-              <FormField
+              <SwitchFormField
                 control={form.control}
                 name="enabled"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border p-3">
-                    <div className="space-y-0.5">
-                      <FormLabel>Enabled</FormLabel>
-                      <FormDescription>Connect to this server when the Manager starts.</FormDescription>
-                    </div>
-                    <FormControl>
-                      <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Enabled" />
-                    </FormControl>
-                  </FormItem>
-                )}
+                label="Enabled"
+                description="Connect to this server when the Manager starts."
+                labelClassName=""
+                itemClassName="flex flex-row items-center justify-between rounded-lg border border-border p-3"
+                switchAriaLabel="Enabled"
               />
 
               {!pairingLink && (

@@ -1,24 +1,10 @@
-import type { Control, FieldValues, Path, PathValue } from 'react-hook-form'
 import { CheckCircle2, Loader2 } from 'lucide-react'
-import { FormControl, FormDescription, FormField, FormItem, FormLabel } from '@/components/ui/form'
-import { Switch } from '@/components/ui/switch'
 
 type VoiceSettingsHeaderProps = {
   title: string
   saveStatus: 'idle' | 'saving' | 'saved' | 'error'
   isDirty: boolean
   isValid: boolean
-}
-
-type VoiceSwitchFieldName<TFieldValues extends FieldValues> = {
-  [K in Path<TFieldValues>]: PathValue<TFieldValues, K> extends boolean ? K : never
-}[Path<TFieldValues>] & ('enabled' | 'autoPlay')
-
-type VoiceSwitchFieldProps<TFieldValues extends FieldValues> = {
-  control: Control<TFieldValues>
-  name: VoiceSwitchFieldName<TFieldValues>
-  label: string
-  description: string
 }
 
 export function VoiceSettingsHeader({ title, saveStatus, isDirty, isValid }: VoiceSettingsHeaderProps) {
@@ -46,32 +32,5 @@ export function VoiceSettingsHeader({ title, saveStatus, isDirty, isValid }: Voi
         )}
       </div>
     </div>
-  )
-}
-
-export function VoiceSwitchField<TFieldValues extends FieldValues>({
-  control, name, label, description,
-}: VoiceSwitchFieldProps<TFieldValues>) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border p-4">
-          <div className="space-y-0.5">
-            <FormLabel className="text-base">{label}</FormLabel>
-            <FormDescription>
-              {description}
-            </FormDescription>
-          </div>
-          <FormControl>
-            <Switch
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          </FormControl>
-        </FormItem>
-      )}
-    />
   )
 }

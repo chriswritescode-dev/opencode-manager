@@ -11,7 +11,8 @@ import { Mic, Loader2, XCircle, CheckCircle2, RefreshCw, Eye, EyeOff, MicOff } f
 import { Label } from '@/components/ui/label'
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Combobox } from '@/components/ui/combobox'
-import { VoiceSettingsHeader, VoiceSwitchField } from '@/components/settings/VoiceSettingsControls'
+import { VoiceSettingsHeader } from '@/components/settings/VoiceSettingsControls'
+import { SwitchFormField } from '@/components/settings/SwitchFormField'
 import { DEFAULT_STT_CONFIG } from '@/api/types/settings'
 import { VOICE_PAUSE_OPTIONS_MS, formatVoicePauseMs } from '@opencode-manager/shared/opencode'
 
@@ -195,7 +196,7 @@ export function STTSettings() {
 
       <Form {...form}>
         <form className="space-y-6">
-          <VoiceSwitchField
+          <SwitchFormField
             control={form.control}
             name="enabled"
             label="Enable STT"

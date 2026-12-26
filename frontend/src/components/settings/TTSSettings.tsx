@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Combobox } from '@/components/ui/combobox'
-import { VoiceSettingsHeader, VoiceSwitchField } from '@/components/settings/VoiceSettingsControls'
+import { VoiceSettingsHeader } from '@/components/settings/VoiceSettingsControls'
+import { SwitchFormField } from '@/components/settings/SwitchFormField'
 import { ttsApi } from '@/api/tts'
 import { DEFAULT_TTS_CONFIG } from '@/api/types/settings'
 
@@ -254,7 +255,7 @@ export function TTSSettings() {
       
       <Form {...form}>
         <form className="space-y-6">
-          <VoiceSwitchField
+          <SwitchFormField
             control={form.control}
             name="enabled"
             label="Enable TTS"
@@ -262,7 +263,7 @@ export function TTSSettings() {
           />
 
           {watchEnabled && (
-            <VoiceSwitchField
+            <SwitchFormField
               control={form.control}
               name="autoPlay"
               label="Auto-play replies"

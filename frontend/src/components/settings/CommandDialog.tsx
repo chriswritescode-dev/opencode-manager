@@ -21,7 +21,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
+import { SwitchFormField } from "@/components/settings/SwitchFormField";
 import { configModelRef, formatOpenCodeModelRef } from "@opencode-manager/shared/opencode";
 import type { OpenCodeCommandConfig } from "@opencode-manager/shared/opencode";
 import type { OpenCodeCommandPatch } from "@/api/types/settings";
@@ -210,25 +210,12 @@ export function CommandDialog({
                 />
               </div>
 
-              <FormField
+              <SwitchFormField
                 control={form.control}
                 name="subagent"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                    <div className="space-y-0.5">
-                      <FormLabel className="text-base">Run as subagent</FormLabel>
-                      <FormDescription>
-                        Execute this command in a subagent session
-                      </FormDescription>
-                    </div>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
+                label="Run as subagent"
+                description="Execute this command in a subagent session"
+                itemClassName="flex flex-row items-center justify-between rounded-lg border p-4"
               />
             </div>
           </Form>
