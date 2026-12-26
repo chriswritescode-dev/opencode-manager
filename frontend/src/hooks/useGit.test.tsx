@@ -286,6 +286,27 @@ describe('useGit', () => {
     },
   )
 
+  it('does not show a hook-level error toast when branch integration fails', async () => {
+    const { result } = renderHookWithProviders(() => useGit(REPO_ID), {
+      ...hookProviders,
+      fetchRoutes: [
+        {
+          method: 'POST',
+          path: `/api/repos/${REPO_ID}/git/integrate`,
+          respond: () => ({ status: 409, json: { error: 'CONFLICT (content): Merge conflict' } }),
+        },
+      ],
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.integrateBranch.mutateAsync({ targetBranch: 'main', strategy: 'merge' }),
+      ).rejects.toThrow('CONFLICT (content): Merge conflict')
+    })
+
+    expect(screen.queryByText('Merge conflict detected. Resolve conflicts before continuing.')).not.toBeInTheDocument()
+  })
+
   it('integrates a branch into the target repo without invalidating either status cache', async () => {
     const { result, queryClient, fetchFake } = renderGit()
     queryClient.setQueryData(['gitStatus', 2], gitStatus)
