@@ -5,6 +5,7 @@ import { listRepoSiblings, resolveRepoOrAssistant, resolveRepoWorkingDirectory }
 import { getRepoById } from '../db/queries'
 import type { GitAuthService } from '../services/git-auth'
 import type { OpenCodeClient } from '../services/opencode/client'
+import { resolveRepoOrRespond } from '../utils/route-helpers'
 
 export interface RepoDirectoryDeps {
   database: Database
@@ -14,17 +15,6 @@ export interface RepoDirectoryDeps {
 
 export interface RepoDirectoryOptions {
   allowAssistant: boolean
-}
-
-export function resolveRepoOrRespond(
-  c: Context,
-  repo: Repo | null | undefined,
-  options: { requireReady?: boolean } = {},
-): Repo | Response {
-  if (!repo || (options.requireReady && repo.cloneStatus !== 'ready')) {
-    return c.json({ error: 'Repo not found' }, 404)
-  }
-  return repo
 }
 
 export async function resolveRepoRequestDirectory(

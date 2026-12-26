@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import type { Database } from 'bun:sqlite'
 import { getRepoById } from '../db/queries'
 import { logger } from '../utils/logger'
-import { parseJsonBody, respondWithGitError } from '../utils/route-helpers'
+import { parseJsonBody, resolveRepoOrRespond, respondWithGitError } from '../utils/route-helpers'
 import { buildCommitMessagePrompt, normalizeGeneratedCommitMessage } from '../services/git/commit-message-prompt'
 import type { CommitMessageContext } from '../services/git/commit-message-prompt'
 import { z } from 'zod'
@@ -47,11 +47,8 @@ export function createRepoGitRoutes(
     handler: (repo: Repo, id: number) => Promise<Response>,
   ): Promise<Response> {
     const id = Number.parseInt(c.req.param('id') ?? '', 10)
-    const repo = getRepoById(database, id)
-
-    if (!repo) {
-      return c.json({ error: 'Repo not found' }, 404)
-    }
+    const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+    if (repo instanceof Response) return repo
 
     try {
       return await handler(repo, id)

@@ -8,7 +8,7 @@ import type { GitAuthService } from '../services/git-auth'
 import type { OpenCodeClient } from '../services/opencode/client'
 import type { TerminalService } from '../services/terminal'
 import { ProjectConfigError, type ProjectConfigService } from '../services/project-config'
-import { handleServiceError } from '../utils/route-helpers'
+import { handleServiceError, type JsonBodyResult } from '../utils/route-helpers'
 import { resolveRepoRequestDirectory } from './repo-directory'
 
 export interface RepoProjectConfigDeps {
@@ -19,9 +19,7 @@ export interface RepoProjectConfigDeps {
   terminalService: TerminalService
 }
 
-type MutationBodyResult<T> = { ok: true; data: T } | { ok: false; response: Response }
-
-async function parseMutationBody<S extends ZodType>(c: Context, schema: S): Promise<MutationBodyResult<z.infer<S>>> {
+async function parseMutationBody<S extends ZodType>(c: Context, schema: S): Promise<JsonBodyResult<z.infer<S>>> {
   const body = await c.req.json().catch(() => ({}))
   const parsed = schema.safeParse(body)
   if (!parsed.success) {

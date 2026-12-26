@@ -30,6 +30,7 @@ import { redactOpenCodeConfigContent, redactOpenCodeConfigFile } from '../servic
 import { patchNamesOpenCodeConfigEntities } from '../services/opencode-config-references'
 import { opencodeServerManager } from '../services/opencode-single-server'
 import { logger } from '../utils/logger'
+import { parseJsonBody } from '../utils/route-helpers'
 
 interface OpenCodeConfigRoutesOptions {
   redactSecrets?: boolean
@@ -141,17 +142,8 @@ export function createOpenCodeConfigRoutes(
   })
 
   app.put('/', async (c) => {
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: 'Invalid JSON' }, 400)
-    }
-
-    const parsed = UpdateOpenCodeConfigRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      return c.json({ error: 'Invalid config data', details: parsed.error.issues }, 400)
-    }
+    const parsed = await parseJsonBody(c, UpdateOpenCodeConfigRequestSchema, { invalidBodyMessage: 'Invalid config data' })
+    if (!parsed.ok) return parsed.response
 
     return applyUpdate(c, {
       content: parsed.data.content,
@@ -163,17 +155,8 @@ export function createOpenCodeConfigRoutes(
   })
 
   app.patch('/', async (c) => {
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: 'Invalid JSON' }, 400)
-    }
-
-    const parsed = UpdateOpenCodeConfigPatchRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      return c.json({ error: 'Invalid config data', details: parsed.error.issues }, 400)
-    }
+    const parsed = await parseJsonBody(c, UpdateOpenCodeConfigPatchRequestSchema, { invalidBodyMessage: 'Invalid config data' })
+    if (!parsed.ok) return parsed.response
 
     if (isRestartPending() && patchNamesOpenCodeConfigEntities(parsed.data.patch)) {
       return c.json({

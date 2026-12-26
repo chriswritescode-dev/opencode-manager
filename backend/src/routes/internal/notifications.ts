@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { AssistantNotificationRequestSchema } from '@opencode-manager/shared/schemas'
 import type { NotificationService } from '../../services/notification'
 import { TokenBucketRateLimiter } from '../../utils/rate-limit'
+import { parseJsonBody } from '../../utils/route-helpers'
 
 export type NotificationRoutesService = Pick<NotificationService, 'getScheduleRunReportUrl' | 'isConfigured' | 'sendToUser'>
 
@@ -21,17 +22,8 @@ export function createInternalNotificationRoutes(notificationService: Notificati
       return c.json({ error: 'Rate limit exceeded' }, 429)
     }
 
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: 'Invalid JSON' }, 400)
-    }
-
-    const parsed = AssistantNotificationRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      return c.json({ error: 'Invalid request body', details: parsed.error.issues }, 400)
-    }
+    const parsed = await parseJsonBody(c, AssistantNotificationRequestSchema, { invalidBodyMessage: 'Invalid request body' })
+    if (!parsed.ok) return parsed.response
 
     const userId = c.req.query('userId') ?? 'default'
 

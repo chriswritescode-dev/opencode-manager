@@ -6,8 +6,7 @@ import { EnvironmentNameSchema, SecretNameSchema, SetSecretRequestSchema, type S
 import { getRepoById } from '../db/queries'
 import { SecretsService, SecretsServiceError } from '../services/secrets'
 import type { ProjectConfigService } from '../services/project-config'
-import { handleServiceError, parseJsonBody } from '../utils/route-helpers'
-import { resolveRepoOrRespond } from './repo-directory'
+import { handleServiceError, parseJsonBody, resolveRepoOrRespond } from '../utils/route-helpers'
 
 function readName(c: Context): { name: string } | Response {
   const parsed = SecretNameSchema.safeParse(c.req.param('name'))

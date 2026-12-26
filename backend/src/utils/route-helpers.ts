@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import type { ZodType } from 'zod'
 import { z } from 'zod'
 import type { GitErrorCode } from './git-errors'
+import type { Repo } from '@opencode-manager/shared/types'
 import type { JsonObject } from '@opencode-manager/shared/utils'
 import { ClientError, openCodeErrorStatus } from '@opencode-manager/shared/opencode'
 import { isOAuthErrorCode } from '@opencode-manager/shared/schemas'
@@ -113,6 +114,17 @@ export function handleOpenCodeError(
     return c.json({ error: getErrorMessage(cause) || fallback }, 502)
   }
   return c.json({ error: fallback }, 500)
+}
+
+export function resolveRepoOrRespond(
+  c: Context,
+  repo: Repo | null | undefined,
+  options: { requireReady?: boolean } = {},
+): Repo | Response {
+  if (!repo || (options.requireReady && repo.cloneStatus !== 'ready')) {
+    return c.json({ error: 'Repo not found' }, 404)
+  }
+  return repo
 }
 
 export type JsonBodyResult<T> = { ok: true; data: T } | { ok: false; response: Response }

@@ -16,8 +16,8 @@ import {
   withDefaultOpenCodeDirectory,
 } from '../services/opencode/upstream'
 import { getRepoById } from '../db/queries'
-import { resolveRepoOrRespond } from './repo-directory'
 import { getTrustedOrigins, getWorkspacePath } from '@opencode-manager/shared/config/env'
+import { resolveRepoOrRespond } from '../utils/route-helpers'
 import { isPathWithinRoot } from '../utils/fs-safe'
 import { buildProxyResponseHeaders, filterProxyHeaders } from '../utils/proxy-headers'
 import { forwardProxyRequest } from '../utils/proxy-forward'
