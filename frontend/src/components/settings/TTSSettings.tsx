@@ -11,10 +11,10 @@ import { Loader2, Volume2, XCircle, RefreshCw, MonitorSpeaker, Globe, CheckCircl
 import { Button } from '@/components/ui/button'
 import { SquareFill } from '@/components/ui/square-fill'
 import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
 import { Slider } from '@/components/ui/slider'
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Combobox } from '@/components/ui/combobox'
+import { VoiceSettingsHeader, VoiceSwitchField } from '@/components/settings/VoiceSettingsControls'
 import { ttsApi } from '@/api/tts'
 import { DEFAULT_TTS_CONFIG } from '@/api/types/settings'
 
@@ -250,73 +250,23 @@ export function TTSSettings() {
 
   return (
     <div className="bg-card border border-border rounded-lg p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-semibold text-foreground">Text-to-Speech</h2>
-        <div className="flex items-center gap-2 text-sm">
-          {saveStatus === 'saving' && (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-              <span className="text-muted-foreground">Saving...</span>
-            </>
-          )}
-          {saveStatus === 'saved' && (
-            <>
-              <CheckCircle2 className="h-4 w-4 text-success" />
-              <span className="text-success">Saved</span>
-            </>
-          )}
-          {saveStatus === 'idle' && isDirty && isValid && (
-            <span className="text-warning">Unsaved changes</span>
-          )}
-          {saveStatus === 'idle' && !isDirty && (
-            <span className="text-muted-foreground">All changes saved</span>
-          )}
-        </div>
-      </div>
+      <VoiceSettingsHeader title="Text-to-Speech" saveStatus={saveStatus} isDirty={isDirty} isValid={isValid} />
       
       <Form {...form}>
         <form className="space-y-6">
-          <FormField
+          <VoiceSwitchField
             control={form.control}
             name="enabled"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border p-4">
-                <div className="space-y-0.5">
-                  <FormLabel className="text-base">Enable TTS</FormLabel>
-                  <FormDescription>
-                    Allow text-to-speech playback for messages
-                  </FormDescription>
-                </div>
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </FormItem>
-            )}
+            label="Enable TTS"
+            description="Allow text-to-speech playback for messages"
           />
 
           {watchEnabled && (
-            <FormField
+            <VoiceSwitchField
               control={form.control}
               name="autoPlay"
-              render={({ field }) => (
-                <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border p-4">
-                  <div className="space-y-0.5">
-                    <FormLabel className="text-base">Auto-play replies</FormLabel>
-                    <FormDescription>
-                      Automatically speak new assistant replies when they complete.
-                    </FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
-                  </FormControl>
-                </FormItem>
-              )}
+              label="Auto-play replies"
+              description="Automatically speak new assistant replies when they complete."
             />
           )}
 

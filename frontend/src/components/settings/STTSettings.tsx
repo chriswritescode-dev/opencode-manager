@@ -8,10 +8,10 @@ import { useVoicePauseSetting } from '@/hooks/useVoicePauseSetting'
 import { isWebRecognitionSupported, getAvailableLanguages } from '@/lib/webSpeechRecognizer'
 import { sttApi } from '@/api/stt'
 import { Mic, Loader2, XCircle, CheckCircle2, RefreshCw, Eye, EyeOff, MicOff } from 'lucide-react'
-import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Combobox } from '@/components/ui/combobox'
+import { VoiceSettingsHeader, VoiceSwitchField } from '@/components/settings/VoiceSettingsControls'
 import { DEFAULT_STT_CONFIG } from '@/api/types/settings'
 import { VOICE_PAUSE_OPTIONS_MS, formatVoicePauseMs } from '@opencode-manager/shared/opencode'
 
@@ -191,45 +191,15 @@ export function STTSettings() {
 
   return (
     <div className="bg-card border border-border rounded-lg p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-semibold text-foreground">Speech-to-Text</h2>
-        <div className="flex items-center gap-2 text-sm">
-          {saveStatus === 'saved' && (
-            <>
-              <CheckCircle2 className="h-4 w-4 text-success" />
-              <span className="text-success">Saved</span>
-            </>
-          )}
-          {saveStatus === 'idle' && isDirty && isValid && (
-            <span className="text-warning">Unsaved changes</span>
-          )}
-          {saveStatus === 'idle' && !isDirty && (
-            <span className="text-muted-foreground">All changes saved</span>
-          )}
-        </div>
-      </div>
+      <VoiceSettingsHeader title="Speech-to-Text" saveStatus={saveStatus} isDirty={isDirty} isValid={isValid} />
 
       <Form {...form}>
         <form className="space-y-6">
-          <FormField
+          <VoiceSwitchField
             control={form.control}
             name="enabled"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border p-4">
-                <div className="space-y-0.5">
-                  <FormLabel className="text-base">Enable STT</FormLabel>
-                  <FormDescription>
-                    Allow speech-to-text input for voice messages
-                  </FormDescription>
-                </div>
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </FormItem>
-            )}
+            label="Enable STT"
+            description="Allow speech-to-text input for voice messages"
           />
 
 
