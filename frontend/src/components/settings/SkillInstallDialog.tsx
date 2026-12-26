@@ -11,7 +11,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { getRepoDisplayName } from '@/lib/utils'
 import { settingsApi } from '@/api/settings'
 import { FetchError } from '@/api/fetchWrapper'
-import { reposQueryOptions } from '@/lib/repoQuery'
+import { REPOS_QUERY_STALE_TIME_MS, reposQueryOptions } from '@/lib/repoQuery'
 import { toast } from 'sonner'
 import { SkillScopeSchema } from '@opencode-manager/shared/schemas'
 import type { SkillScope } from '@opencode-manager/shared'
@@ -44,7 +44,7 @@ export function SkillInstallDialog({ open, onOpenChange, onInstalled }: SkillIns
     setOverwrite(false)
   }
 
-  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: 5 * 60 * 1000 }))
+  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: REPOS_QUERY_STALE_TIME_MS }))
 
   const installMutation = useMutation({
     mutationFn: () => {

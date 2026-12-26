@@ -35,7 +35,7 @@ import {
 import type { FormAnswer, FormInfo, PermissionReply, PermissionRequest } from '@opencode-manager/shared/opencode'
 import type { Repo } from '@/api/types'
 import { showToast } from '@/lib/toast'
-import { reposQueryOptions } from '@/lib/repoQuery'
+import { REPOS_QUERY_KEY, reposQueryOptions } from '@/lib/repoQuery'
 import { openCodeEventStream, type EventStreamHealthState } from '@/lib/opencode-event-stream'
 import { addToSessionKeyedState, removeFromSessionKeyedState } from '@/lib/sessionKeyedState'
 import { getServerSessionPath, getSessionPath, parseRepoRoute, parseServerProjectRoute, parseServerSessionRoute } from '@/lib/navigation'
@@ -1253,7 +1253,7 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
           if (branch) {
             const updatedRepo = { ...repo, currentBranch: branch, branch }
             queryClient.setQueryData(['repo', repo.id], updatedRepo)
-            queryClient.setQueryData<Repo[]>(['repos'], (current) =>
+            queryClient.setQueryData<Repo[]>(REPOS_QUERY_KEY, (current) =>
               current?.map((candidate) => candidate.id === repo.id ? updatedRepo : candidate)
             )
           }

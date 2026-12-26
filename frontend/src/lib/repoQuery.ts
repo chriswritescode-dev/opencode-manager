@@ -1,7 +1,9 @@
 import { FetchError } from '@/api/fetchWrapper'
 import { getRepo, listRepos } from '@/api/repos'
 
-const REPOS_QUERY_KEY = ['repos'] as const
+export const REPOS_QUERY_KEY = ['repos'] as const
+
+export const REPOS_QUERY_STALE_TIME_MS = 5 * 60 * 1000
 
 export function reposQueryOptions(options: { enabled?: boolean; staleTime?: number } = {}) {
   return {

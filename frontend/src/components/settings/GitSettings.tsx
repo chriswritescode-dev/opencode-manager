@@ -13,7 +13,7 @@ import type { GitCredential, GitIdentity, GitIdentityProfile, UserPreferences } 
 import { isValidGitIdentityEmail } from '@opencode-manager/shared'
 import { updateRepoGitCredential } from '@/api/repos'
 import { useOpenCodeServerActions } from '@/hooks/useOpenCodeServerActions'
-import { reposQueryOptions } from '@/lib/repoQuery'
+import { REPOS_QUERY_KEY, reposQueryOptions } from '@/lib/repoQuery'
 
 function ensureCredentialId(credential: GitCredential): GitCredential {
   return credential.id ? credential : { ...credential, id: randomId() }
@@ -112,7 +112,7 @@ export function GitSettings() {
         selectedRepoIds.has(repo.id) ? credentialId : undefined
       ))
     )
-    await queryClient.invalidateQueries({ queryKey: ['repos'] })
+    await queryClient.invalidateQueries({ queryKey: REPOS_QUERY_KEY })
   }
 
   const saveCredential = async (credential: GitCredential, options: GitCredentialSaveOptions) => {

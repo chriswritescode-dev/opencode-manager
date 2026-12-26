@@ -4,6 +4,7 @@ import type { JsonObject } from '@opencode-manager/shared/utils'
 import { z } from 'zod'
 import { serverScopedKey } from '@/lib/serverScope'
 import type { GitStatusResponse } from '@opencode-manager/shared/types'
+import { REPOS_QUERY_KEY } from '@/lib/repoQuery'
 
 export const OPEN_CODE_MANAGED_CONFIG_QUERY_KEY = ['opencode-config', 'managed'] as const
 
@@ -96,7 +97,7 @@ export function invalidateSkillCaches(queryClient: QueryClient) {
 }
 
 export function invalidateRepoListCaches(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: ['repos'] })
+  queryClient.invalidateQueries({ queryKey: REPOS_QUERY_KEY })
   queryClient.invalidateQueries({ queryKey: ['reposGitStatus'] })
 }
 
@@ -127,7 +128,7 @@ export function invalidateRepoGitCaches(
   }
 
   if (options.invalidateRepoMeta ?? true) {
-    queryClient.invalidateQueries({ queryKey: ['repos'] })
+    queryClient.invalidateQueries({ queryKey: REPOS_QUERY_KEY })
     queryClient.invalidateQueries({ queryKey: ['repo', repoId] })
     queryClient.invalidateQueries({ queryKey: ['repo', 'siblings'] })
     queryClient.invalidateQueries({ queryKey: ['branches', repoId] })

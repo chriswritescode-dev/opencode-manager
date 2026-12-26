@@ -28,7 +28,7 @@ import {
 } from "./repo-list-state"
 import { RepoListControls } from "./RepoListControls"
 import { invalidateRepoListCaches } from "@/lib/queryInvalidation"
-import { reposQueryOptions } from "@/lib/repoQuery"
+import { REPOS_QUERY_KEY, reposQueryOptions } from "@/lib/repoQuery"
 import { showToast } from "@/lib/toast"
 import { formatShortRelativeTime } from "@/lib/utils"
 import { ASSISTANT_REPO_ID } from "@opencode-manager/shared/utils"
@@ -252,11 +252,11 @@ export function RepoList({ onAddRepo }: { onAddRepo: () => void }) {
   const updateOrderMutation = useMutation({
     mutationFn: updateRepoOrder,
     onMutate: async (newOrder) => {
-      await queryClient.cancelQueries({ queryKey: ["repos"] })
+      await queryClient.cancelQueries({ queryKey: REPOS_QUERY_KEY })
 
-      const previousRepos = queryClient.getQueryData<Repo[]>(["repos"])
+      const previousRepos = queryClient.getQueryData<Repo[]>(REPOS_QUERY_KEY)
 
-      queryClient.setQueryData<Repo[]>(["repos"], (old) => {
+      queryClient.setQueryData<Repo[]>(REPOS_QUERY_KEY, (old) => {
         if (!old) return old
         const repoMap = new Map(old.map((repo) => [repo.id, repo]))
         const reorderedRepos = newOrder.map((id) => repoMap.get(id)).filter((repo): repo is Repo => repo !== undefined)
@@ -267,7 +267,7 @@ export function RepoList({ onAddRepo }: { onAddRepo: () => void }) {
       return { previousRepos }
     },
     onError: (_error, _variables, context) => {
-      queryClient.setQueryData(["repos"], context?.previousRepos)
+      queryClient.setQueryData(REPOS_QUERY_KEY, context?.previousRepos)
     },
     onSettled: () => {
       invalidateRepoListCaches(queryClient)

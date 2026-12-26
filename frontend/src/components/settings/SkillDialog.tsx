@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getRepoDisplayName } from '@/lib/utils'
 import type { SkillFileInfo, CreateSkillRequest } from '@opencode-manager/shared'
 import { useQuery } from '@tanstack/react-query'
-import { reposQueryOptions } from '@/lib/repoQuery'
+import { REPOS_QUERY_STALE_TIME_MS, reposQueryOptions } from '@/lib/repoQuery'
 
 const skillFormSchema = z.object({
   name: z.string()
@@ -33,7 +33,7 @@ interface SkillDialogProps {
 }
 
 export function SkillDialog({ open, onOpenChange, onSubmit, editingSkill }: SkillDialogProps) {
-  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: 5 * 60 * 1000 }))
+  const { data: repos = [] } = useQuery(reposQueryOptions({ enabled: open, staleTime: REPOS_QUERY_STALE_TIME_MS }))
 
   const [selectedRepoId, setSelectedRepoId] = useState<number | undefined>(undefined)
 

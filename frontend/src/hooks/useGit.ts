@@ -7,6 +7,7 @@ import type { Repo } from '@/api/types'
 import type { GitCommit, GitStatusResponse } from '@opencode-manager/shared/types'
 import { showToast } from '@/lib/toast'
 import { invalidateRepoGitCaches, invalidateVcsInfoCache, setRepoGitStatusCaches } from '@/lib/queryInvalidation'
+import { REPOS_QUERY_KEY } from '@/lib/repoQuery'
 
 interface RepoGitMutationContext {
   repoId: number | undefined
@@ -248,7 +249,7 @@ export function useGit(repoId: number | undefined, onError?: (cause: unknown) =>
     statusRepoId: (data) => data.targetRepoId,
     invalidate: (client, id) => {
       invalidateRepoGitCaches(client, id, { invalidateStatus: false, invalidateRepoMeta: false })
-      client.invalidateQueries({ queryKey: ['repos'] })
+      client.invalidateQueries({ queryKey: REPOS_QUERY_KEY })
     },
     successMessage: (data, request) => {
       const noun = data.integratedCommits === 1 ? 'commit' : 'commits'

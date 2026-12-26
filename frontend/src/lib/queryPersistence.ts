@@ -14,6 +14,7 @@ import { JsonValueSchema } from '@opencode-manager/shared/utils'
 import { z } from 'zod'
 import { SESSION_PINS_QUERY_KEY } from '@/hooks/useSessionPins'
 import { ACTIVE_WORK_SESSIONS_QUERY_ROOT } from '@/lib/queryInvalidation'
+import { REPOS_QUERY_KEY } from '@/lib/repoQuery'
 
 type DehydratedQuery = DehydratedState['queries'][number]
 
@@ -35,7 +36,7 @@ export interface QueryCachePersister extends Persister {
 }
 
 export const PERSISTED_QUERY_RULES: readonly PersistedQueryRule[] = [
-  { prefix: ['repos'] },
+  { prefix: REPOS_QUERY_KEY },
   { prefix: SESSION_PINS_QUERY_KEY },
   { prefix: ['opencode-servers'] },
   { prefix: ['opencode', 'sessions'], gcTimeInQueryOptions: true },
