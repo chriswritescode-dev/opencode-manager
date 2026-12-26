@@ -1,19 +1,12 @@
-import { exec } from 'child_process'
 import path from 'path'
 import { resolveOpenCodeProjectId } from '@opencode-manager/shared/project-id'
+import { executeCommand } from '../utils/process'
 
 const projectIdCache = new Map<string, string>()
 
 async function executeGitCommand(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    exec('git ' + args.join(' '), { cwd }, (error, stdout) => {
-      if (error) {
-        reject(error)
-      } else {
-        resolve(stdout.trim())
-      }
-    })
-  })
+  const output = await executeCommand(['git', ...args], { cwd, silent: true })
+  return output.trim()
 }
 
 export async function resolveProjectId(repoFullPath: string): Promise<string | null> {

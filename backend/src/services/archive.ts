@@ -5,6 +5,8 @@ import path from 'path'
 import os from 'os'
 import { logger } from '../utils/logger'
 import { canonicalPath } from '../utils/fs-safe'
+import { executeCommand } from '../utils/process'
+import { getErrorMessage } from '../utils/error-utils'
 import { getReposPath } from '@opencode-manager/shared/config/env'
 
 async function resolvePath(userPath: string): Promise<string> {
@@ -19,40 +21,18 @@ export interface ArchiveOptions {
 
 async function findGitRoot(startPath: string): Promise<string | null> {
   try {
-    const { spawn } = await import('child_process')
-    
-    return new Promise((resolve) => {
-      const proc = spawn('git', ['rev-parse', '--show-toplevel'], {
-        cwd: startPath,
-        shell: false
-      })
-
-      let stdout = ''
-      let stderr = ''
-
-      proc.stdout?.on('data', (data: Buffer) => {
-        stdout += data.toString()
-      })
-
-      proc.stderr?.on('data', (data: Buffer) => {
-        stderr += data.toString()
-      })
-
-      proc.on('close', (code) => {
-        if (code === 0 && stdout.trim()) {
-          resolve(stdout.trim())
-        } else {
-          logger.debug(`Not a git repository: ${startPath}`, { stderr: stderr.trim() })
-          resolve(null)
-        }
-      })
-
-      proc.on('error', (err) => {
-        logger.debug(`Failed to find git root: ${err.message}`)
-        resolve(null)
-      })
+    const result = await executeCommand(['git', 'rev-parse', '--show-toplevel'], {
+      cwd: startPath,
+      silent: true,
+      ignoreExitCode: true,
     })
-  } catch {
+    if (result.exitCode === 0 && result.stdout.trim()) {
+      return result.stdout.trim()
+    }
+    logger.debug(`Not a git repository: ${startPath}`, { stderr: result.stderr.trim() })
+    return null
+  } catch (err) {
+    logger.debug(`Failed to find git root: ${getErrorMessage(err)}`)
     return null
   }
 }
@@ -61,8 +41,6 @@ async function getIgnoredPaths(gitRoot: string, targetPath: string, paths: strin
   if (paths.length === 0) return new Set()
 
   try {
-    const { spawn } = await import('child_process')
-    
     const targetRelativeToRoot = path.relative(gitRoot, targetPath)
     logger.debug('[getIgnoredPaths] gitRoot:', gitRoot, 'targetPath:', targetPath, 'targetRelativeToRoot:', targetRelativeToRoot)
     
@@ -70,47 +48,30 @@ async function getIgnoredPaths(gitRoot: string, targetPath: string, paths: strin
     
     logger.debug('[getIgnoredPaths] First 5 relativePaths:', relativePaths.slice(0, 5))
     
-    return new Promise((resolve) => {
-      const ignored = new Set<string>()
-      const proc = spawn('git', ['check-ignore', '--stdin'], {
-        cwd: gitRoot,
-        shell: false
-      })
-
-      let stdout = ''
-
-      proc.stdout?.on('data', (data: Buffer) => {
-        stdout += data.toString()
-      })
-
-      proc.stdin?.write(relativePaths.join('\n'))
-      proc.stdin?.end()
-
-      proc.on('close', (code) => {
-        logger.debug('[getIgnoredPaths] git check-ignore exited with code:', code)
-        const ignoredFullPaths = stdout.split('\n').filter(p => p.trim())
-        logger.debug('[getIgnoredPaths] Raw ignored count:', ignoredFullPaths.length, 'first 5:', ignoredFullPaths.slice(0, 5))
-        
-        for (const fullPath of ignoredFullPaths) {
-          let relativePath = fullPath
-          if (targetRelativeToRoot && fullPath.startsWith(targetRelativeToRoot + '/')) {
-            relativePath = fullPath.slice(targetRelativeToRoot.length + 1)
-          } else if (targetRelativeToRoot && fullPath === targetRelativeToRoot) {
-            relativePath = ''
-          }
-          if (relativePath) {
-            ignored.add(relativePath)
-          }
-        }
-        logger.debug('[getIgnoredPaths] Final ignored set size:', ignored.size)
-        resolve(ignored)
-      })
-
-      proc.on('error', (err) => {
-        logger.debug(`git check-ignore error: ${err.message}`)
-        resolve(new Set())
-      })
+    const result = await executeCommand(['git', 'check-ignore', '--stdin'], {
+      cwd: gitRoot,
+      silent: true,
+      ignoreExitCode: true,
+      input: relativePaths.join('\n'),
     })
+    logger.debug('[getIgnoredPaths] git check-ignore exited with code:', result.exitCode)
+    const ignored = new Set<string>()
+    const ignoredFullPaths = result.stdout.split('\n').filter(p => p.trim())
+    logger.debug('[getIgnoredPaths] Raw ignored count:', ignoredFullPaths.length, 'first 5:', ignoredFullPaths.slice(0, 5))
+    
+    for (const fullPath of ignoredFullPaths) {
+      let relativePath = fullPath
+      if (targetRelativeToRoot && fullPath.startsWith(targetRelativeToRoot + '/')) {
+        relativePath = fullPath.slice(targetRelativeToRoot.length + 1)
+      } else if (targetRelativeToRoot && fullPath === targetRelativeToRoot) {
+        relativePath = ''
+      }
+      if (relativePath) {
+        ignored.add(relativePath)
+      }
+    }
+    logger.debug('[getIgnoredPaths] Final ignored set size:', ignored.size)
+    return ignored
   } catch (err) {
     logger.debug(`getIgnoredPaths error: ${err}`)
     return new Set()

@@ -32,6 +32,7 @@ import type { GitAuthEnvironmentProvider } from '../../services/git-auth'
 import type { OpenCodeClient } from '../../services/opencode/client'
 import { logger } from '../../utils/logger'
 import { getErrorMessage } from '../../utils/error-utils'
+import { executeCommand } from '../../utils/process'
 import { parseJsonBody } from '../../utils/route-helpers'
 import { canonicalPathSync, mkdirSyncSafe } from '../../utils/fs-safe'
 import { safeGitOut, gitOut } from './repo-sync-helpers'
@@ -106,20 +107,16 @@ const PatchBodySchema = z.object({
   directory: z.string().optional(),
 })
 
-function gitRaw(repoPath: string, args: string[], env: NodeJS.ProcessEnv = process.env, input?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd: repoPath, env })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) resolve(stdout)
-      else reject(new Error(stderr.trim() || `git exited with code ${code}`))
-    })
-    if (input !== undefined) child.stdin.end(input)
+async function gitRaw(repoPath: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
+  const result = await executeCommand(['git', ...args], {
+    cwd: repoPath,
+    env,
+    input,
+    silent: true,
+    ignoreExitCode: true,
   })
+  if (result.exitCode === 0) return result.stdout
+  throw new Error(result.stderr.trim() || `git exited with code ${result.exitCode}`)
 }
 
 async function createMirrorPatch(fullPath: string, deps: MirrorRouteDeps): Promise<string> {
@@ -131,7 +128,7 @@ async function createMirrorPatch(fullPath: string, deps: MirrorRouteDeps): Promi
   const indexPath = (await deps.safeGitOut(fullPath, ['rev-parse', '--git-path', 'index']))?.trim()
   const tempIndexDir = mkdtempSync(join(getReposPath(), '.ocm-index-'))
   const tempIndex = join(tempIndexDir, 'index')
-  const env = { ...process.env, GIT_INDEX_FILE: tempIndex }
+  const env = { GIT_INDEX_FILE: tempIndex }
 
   try {
     if (indexPath && existsSync(join(fullPath, indexPath))) {
@@ -146,7 +143,7 @@ async function createMirrorPatch(fullPath: string, deps: MirrorRouteDeps): Promi
 
 async function applyMirrorPatch(fullPath: string, patch: string): Promise<void> {
   if (!patch) return
-  await gitRaw(fullPath, ['apply', '--binary', '--whitespace=nowarn', '-'], process.env, patch)
+  await gitRaw(fullPath, ['apply', '--binary', '--whitespace=nowarn', '-'], undefined, patch)
 }
 
 async function branchesCheckedOutElsewhere(fullPath: string): Promise<Set<string>> {
@@ -296,7 +293,7 @@ async function importBundle(fullPath: string, bundlePath: string, branch: string
       updates.push(`update refs/heads/${name} ${sha}\n`)
     }
     if (updates.length > 0) {
-      await gitRaw(fullPath, ['update-ref', '--stdin'], process.env, updates.join(''))
+      await gitRaw(fullPath, ['update-ref', '--stdin'], undefined, updates.join(''))
     }
 
     if (branch && targetSha !== undefined) {
@@ -307,7 +304,7 @@ async function importBundle(fullPath: string, bundlePath: string, branch: string
     const syncRefsOut = await gitRaw(fullPath, ['for-each-ref', '--format=%(refname)', 'refs/remotes/ocm-sync']).catch(() => '')
     const deletes = syncRefsOut.split('\n').map((l) => l.trim()).filter(Boolean).map((ref) => `delete ${ref}\n`)
     if (deletes.length > 0) {
-      await gitRaw(fullPath, ['update-ref', '--stdin'], process.env, deletes.join('')).catch(() => {})
+      await gitRaw(fullPath, ['update-ref', '--stdin'], undefined, deletes.join('')).catch(() => {})
     }
   }
 }

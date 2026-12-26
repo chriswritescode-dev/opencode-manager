@@ -48,6 +48,12 @@ describe('executeCommand signal handling', () => {
     expect(result).toBe('hello')
   })
 
+  it('delivers input to the child process stdin', async () => {
+    const result = await executeCommand(['sh', '-c', 'cat'], { input: 'hello\nworld', silent: true })
+
+    expect(result).toBe('hello\nworld')
+  })
+
   it('logs only a git command at debug level', async () => {
     const restoreEnv = applyTestEnv({ DEBUG: '1' })
     try {

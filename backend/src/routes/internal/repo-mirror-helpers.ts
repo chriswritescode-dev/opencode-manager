@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'child_process'
+import { spawn } from 'child_process'
 import { existsSync, mkdtempSync, readdirSync, statSync } from 'fs'
 import * as fsp from 'fs/promises'
 import { createReadStream } from 'fs'
@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto'
 import { z } from 'zod'
 import { getReposPath } from '@opencode-manager/shared/config/env'
 import { mkdirSafe, mkdirSyncSafe } from '../../utils/fs-safe'
+import { safeGitOut } from './repo-sync-helpers'
 
 export const MIRROR_CHUNK_SIZE = 8 * 1024 * 1024
 const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000
@@ -204,18 +205,14 @@ export async function atomicSwapIntoPlace(extractedRoot: string, fullPath: strin
   return { backupDir }
 }
 
-function listIgnoredPaths(dir: string): string[] {
-  const res = spawnSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], {
-    cwd: dir,
-    encoding: 'utf-8',
-  })
-  if (res.status !== 0) return []
-  return (res.stdout ?? '').split('\n').filter((line) => line.length > 0)
+async function listIgnoredPaths(dir: string): Promise<string[]> {
+  const output = await safeGitOut(dir, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'])
+  return output === null ? [] : output.split('\n').filter((line) => line.length > 0)
 }
 
 export async function carryOverIgnoredFiles(backupDir: string | undefined, fullPath: string): Promise<void> {
   if (!backupDir || !existsSync(backupDir)) return
-  for (const rel of listIgnoredPaths(backupDir)) {
+  for (const rel of await listIgnoredPaths(backupDir)) {
     const clean = rel.replace(/\/+$/, '')
     if (!clean) continue
     const src = join(backupDir, clean)

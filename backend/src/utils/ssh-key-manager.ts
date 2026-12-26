@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises'
-import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
 import { mkdirSafe } from './fs-safe'
+import { executeCommand } from './process'
 
 function sshKeysDir(): string {
   return join(getWorkspacePath(), '.ssh-keys')
@@ -130,12 +130,7 @@ export function buildSSHCommandWithConfig(configPath: string, knownHostsPath: st
 }
 
 export async function stripKeyPassphrase(keyPath: string, passphrase: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    execFile('ssh-keygen', ['-p', '-P', passphrase, '-N', '', '-f', keyPath], (error: Error | null) => {
-      if (error) reject(error)
-      else resolve()
-    })
-  })
+  await executeCommand(['ssh-keygen', '-p', '-P', passphrase, '-N', '', '-f', keyPath], { silent: true })
 }
 
 export interface SSHConfigEntry {

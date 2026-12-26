@@ -9,6 +9,7 @@ export interface ExecuteCommandOptions {
   ignoreExitCode?: boolean
   timeout?: number
   maxOutputChars?: number
+  input?: string
 }
 
 export interface ExecuteCommandResult {
@@ -33,6 +34,7 @@ const ExecuteCommandOptionsSchema = z.object({
   ignoreExitCode: z.boolean().optional(),
   timeout: z.number().optional(),
   maxOutputChars: z.number().optional(),
+  input: z.string().optional(),
 })
 
 export function executeCommand<O extends ExecuteCommandOptions>(
@@ -67,8 +69,13 @@ export async function executeCommand(
       cwd: options.cwd,
       shell: false,
       env: effectiveEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     })
+
+    if (options.input !== undefined) {
+      proc.stdin?.on('error', () => {})
+      proc.stdin?.end(options.input)
+    }
 
     let stdout = ''
     let stderr = ''
