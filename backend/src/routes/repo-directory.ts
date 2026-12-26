@@ -16,6 +16,17 @@ export interface RepoDirectoryOptions {
   allowAssistant: boolean
 }
 
+export function resolveRepoOrRespond(
+  c: Context,
+  repo: Repo | null | undefined,
+  options: { requireReady?: boolean } = {},
+): Repo | Response {
+  if (!repo || (options.requireReady && repo.cloneStatus !== 'ready')) {
+    return c.json({ error: 'Repo not found' }, 404)
+  }
+  return repo
+}
+
 export async function resolveRepoRequestDirectory(
   c: Context,
   deps: RepoDirectoryDeps,
@@ -28,12 +39,11 @@ export async function resolveRepoRequestDirectory(
     return c.json({ error: 'Invalid repo id' }, 400)
   }
 
-  const repo = options.allowAssistant
+  const candidate = options.allowAssistant
     ? resolveRepoOrAssistant(deps.database, id)
     : getRepoById(deps.database, id)
-  if (!repo || repo.cloneStatus !== 'ready') {
-    return c.json({ error: 'Repo not found' }, 404)
-  }
+  const repo = resolveRepoOrRespond(c, candidate, { requireReady: true })
+  if (repo instanceof Response) return repo
 
   const resolved = await resolveRepoWorkingDirectory(repo, directory, () =>
     listRepoSiblings(

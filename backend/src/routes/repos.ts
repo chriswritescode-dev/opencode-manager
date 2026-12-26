@@ -19,6 +19,7 @@ import { createRepoGitRoutes } from './repo-git'
 import { createRepoTerminalRoutes } from './repo-terminals'
 import { createRepoProjectConfigRoutes } from './repo-project-config'
 import { createRepoSecretRoutes } from './secrets'
+import { resolveRepoOrRespond } from './repo-directory'
 import { createScheduleRoutes } from './schedules'
 import type { GitAuthService } from '../services/git-auth'
 import type { TerminalService } from '../services/terminal'
@@ -183,11 +184,8 @@ app.get('/', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
 
-      const repo: Repo | null = repoService.resolveRepoOrAssistant(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, repoService.resolveRepoOrAssistant(database, id))
+      if (repo instanceof Response) return repo
       
       const currentBranch = id === ASSISTANT_REPO_ID ? undefined : await repoService.getCurrentBranch(repo, gitAuthService.getGitEnvironment())
       
@@ -218,11 +216,8 @@ app.get('/', async (c) => {
   app.post('/:id/access', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-      
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
       
       updateLastAccessed(database, id)
       
@@ -236,11 +231,8 @@ app.get('/', async (c) => {
   app.patch('/:id/git-credential', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       const body = await c.req.json()
       const parsedBody = RepoGitCredentialBodySchema.safeParse(body)
@@ -266,11 +258,8 @@ app.get('/', async (c) => {
   app.get('/:id/git-identity', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       return c.json(await getEffectiveGitIdentity(repo.fullPath, database))
     } catch (error: unknown) {
@@ -282,11 +271,8 @@ app.get('/', async (c) => {
   app.patch('/:id/git-identity', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       const body = await c.req.json()
       const parsedBody = RepoGitIdentityBodySchema.safeParse(body)
@@ -318,10 +304,8 @@ app.get('/', async (c) => {
       if (id === ASSISTANT_REPO_ID) {
         return c.json({ error: 'Assistant repository cannot be renamed' }, 400)
       }
-      const repo = getRepoById(database, id)
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
       const body = await c.req.json()
       const parsed = UpdateRepoRequestSchema.safeParse(body)
       if (!parsed.success) {
@@ -342,8 +326,8 @@ app.get('/', async (c) => {
       const id = parseInt(c.req.param('id'))
       if (Number.isNaN(id)) return c.json({ error: 'Invalid repo id' }, 400)
 
-      const repo = getRepoById(database, id)
-      if (!repo || repo.cloneStatus !== 'ready') return c.json({ error: 'Repo not found' }, 404)
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id), { requireReady: true })
+      if (repo instanceof Response) return repo
 
       const body = await c.req.json().catch(() => null)
       const parsed = DeleteWorkspaceRequestSchema.safeParse(body)
@@ -373,8 +357,8 @@ app.get('/', async (c) => {
       const id = parseInt(c.req.param('id'))
       if (Number.isNaN(id)) return c.json({ error: 'Invalid repo id' }, 400)
 
-      const repo = getRepoById(database, id)
-      if (!repo || repo.cloneStatus !== 'ready') return c.json({ error: 'Repo not found' }, 404)
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id), { requireReady: true })
+      if (repo instanceof Response) return repo
 
       const parsed = CreateRepoWorkspaceRequestSchema.safeParse(await c.req.json().catch(() => ({})))
       if (!parsed.success) {
@@ -404,11 +388,8 @@ app.get('/', async (c) => {
         return c.json({ error: 'Cannot delete the assistant repository' }, 403)
       }
 
-      const repo = getRepoById(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       const body = await c.req.json().catch(() => null)
       const parsed = DeleteRepoRequestSchema.safeParse(body ?? {})
@@ -467,11 +448,8 @@ app.get('/', async (c) => {
   app.post('/:id/branch/switch', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-      
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
       
       const body = await c.req.json()
       const { branch } = body
@@ -495,11 +473,8 @@ app.get('/', async (c) => {
   app.post('/:id/branch/create', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-      
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
       
       const body = await c.req.json()
       const { branch } = body
@@ -523,11 +498,8 @@ app.get('/', async (c) => {
   app.get('/:id/download', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       const repoPath = repo.fullPath
       const repoName = path.basename(repo.fullPath)
@@ -570,11 +542,8 @@ app.get('/', async (c) => {
   app.post('/:id/reset-permissions', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
-      const repo = getRepoById(database, id)
-      
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+      if (repo instanceof Response) return repo
 
       if (!repo.fullPath) {
         return c.json({ error: 'Repo has no directory to reset' }, 400)
@@ -599,11 +568,8 @@ app.get('/', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
 
-      const repo: Repo | null = repoService.resolveRepoOrAssistant(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, repoService.resolveRepoOrAssistant(database, id))
+      if (repo instanceof Response) return repo
 
       const status = await getAssistantModeStatus(repo)
       return c.json(status)
@@ -617,11 +583,8 @@ app.get('/', async (c) => {
     try {
       const id = parseInt(c.req.param('id'))
 
-      const repo: Repo | null = repoService.resolveRepoOrAssistant(database, id)
-
-      if (!repo) {
-        return c.json({ error: 'Repo not found' }, 404)
-      }
+      const repo = resolveRepoOrRespond(c, repoService.resolveRepoOrAssistant(database, id))
+      if (repo instanceof Response) return repo
 
       const body = await c.req.json().catch(() => ({}))
       const options = AssistantModeInitRequestSchema.parse(body)

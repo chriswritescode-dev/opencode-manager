@@ -7,6 +7,7 @@ import { getRepoById } from '../db/queries'
 import { SecretsService, SecretsServiceError } from '../services/secrets'
 import type { ProjectConfigService } from '../services/project-config'
 import { handleServiceError, parseJsonBody } from '../utils/route-helpers'
+import { resolveRepoOrRespond } from './repo-directory'
 
 function readName(c: Context): { name: string } | Response {
   const parsed = SecretNameSchema.safeParse(c.req.param('name'))
@@ -87,10 +88,8 @@ export function createRepoSecretRoutes(deps: RepoSecretRouteDeps, kind: SecretKi
       return c.json({ error: 'Invalid repo id' }, 400)
     }
 
-    const repo = getRepoById(database, id)
-    if (!repo) {
-      return c.json({ error: 'Repo not found' }, 404)
-    }
+    const repo = resolveRepoOrRespond(c, getRepoById(database, id))
+    if (repo instanceof Response) return repo
 
     return projectConfigService.resolveProjectRepo(repo)
   }

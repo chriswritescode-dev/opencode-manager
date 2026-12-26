@@ -16,6 +16,7 @@ import {
   withDefaultOpenCodeDirectory,
 } from '../services/opencode/upstream'
 import { getRepoById } from '../db/queries'
+import { resolveRepoOrRespond } from './repo-directory'
 import { getTrustedOrigins, getWorkspacePath } from '@opencode-manager/shared/config/env'
 import { isPathWithinRoot } from '../utils/fs-safe'
 import { buildProxyResponseHeaders, filterProxyHeaders } from '../utils/proxy-headers'
@@ -197,10 +198,8 @@ export function createOpenCodeProxyRoutes(
 
   app.all('/repos/:repoId/*', async (c) => {
     const repoId = Number(c.req.param('repoId'))
-    const repo = Number.isInteger(repoId) ? getRepoById(db, repoId) : null
-    if (!repo || repo.cloneStatus !== 'ready') {
-      return c.json({ error: 'Repo not found' }, 404)
-    }
+    const repo = resolveRepoOrRespond(c, Number.isInteger(repoId) ? getRepoById(db, repoId) : null, { requireReady: true })
+    if (repo instanceof Response) return repo
 
     const url = new URL(c.req.url)
     const pathSuffix = stripProxyPrefix(url.pathname)

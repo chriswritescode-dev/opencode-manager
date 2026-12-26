@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import type { Database } from 'bun:sqlite'
 import { spawn } from 'child_process'
 import { copyFileSync, createReadStream, createWriteStream, existsSync } from 'fs'
@@ -365,6 +366,19 @@ export function createInternalRepoMirrorRoutes(
 ) {
   const app = new Hono()
 
+  async function resolveMirrorRequest(
+    c: Context,
+    directory: string | undefined,
+  ): Promise<{ repo: Repo; directory: string } | Response> {
+    const repoId = Number(c.req.param('repoId'))
+    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
+    const repo = deps.getRepoById(db, repoId)
+    if (!repo) return c.json({ error: 'repo not found' }, 404)
+    const resolvedDirectory = await resolveMirrorDirectory(db, repo, directory, gitAuthService, openCodeClient, deps)
+    if (!resolvedDirectory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    return { repo, directory: resolvedDirectory }
+  }
+
   app.post('/:repoId/mirror/begin', async (c) => {
     const repoIdRaw = c.req.param('repoId')
     const parsedBody = await parseJsonBody(c, BeginBodySchema, { invalidMessage: 'invalid json body' })
@@ -526,14 +540,9 @@ export function createInternalRepoMirrorRoutes(
   })
 
   app.get('/:repoId/mirror/bundle', async (c) => {
-    const repoIdRaw = c.req.param('repoId')
-    const repoId = Number(repoIdRaw)
-    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
-    const repo = deps.getRepoById(db, repoId)
-    if (!repo) return c.json({ error: 'repo not found' }, 404)
-
-    const directory = await resolveMirrorDirectory(db, repo, c.req.query('directory'), gitAuthService, openCodeClient, deps)
-    if (!directory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    const resolved = await resolveMirrorRequest(c, c.req.query('directory'))
+    if (resolved instanceof Response) return resolved
+    const { directory } = resolved
 
     let bundlePath: string | undefined
     try {
@@ -553,14 +562,9 @@ export function createInternalRepoMirrorRoutes(
   })
 
   app.post('/:repoId/mirror/bundle', async (c) => {
-    const repoIdRaw = c.req.param('repoId')
-    const repoId = Number(repoIdRaw)
-    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
-    const repo = deps.getRepoById(db, repoId)
-    if (!repo) return c.json({ error: 'repo not found' }, 404)
-
-    const directory = await resolveMirrorDirectory(db, repo, c.req.query('directory'), gitAuthService, openCodeClient, deps)
-    if (!directory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    const resolved = await resolveMirrorRequest(c, c.req.query('directory'))
+    if (resolved instanceof Response) return resolved
+    const { repo, directory } = resolved
 
     const force = c.req.query('force') === '1'
     if (deps.isDirectoryInUse(directory) && !force) {
@@ -582,12 +586,12 @@ export function createInternalRepoMirrorRoutes(
 
       const state = await checkoutState(directory, deps)
       if (directory === repo.fullPath) {
-        if (state.branch) deps.updateRepoBranch(db, repoId, state.branch)
-        deps.updateLastPulled(db, repoId)
+        if (state.branch) deps.updateRepoBranch(db, repo.id, state.branch)
+        deps.updateLastPulled(db, repo.id)
       }
 
       return c.json({
-        repoId,
+        repoId: repo.id,
         fullPath: directory,
         branch: state.branch,
         head: state.head,
@@ -715,14 +719,9 @@ export function createInternalRepoMirrorRoutes(
   })
 
   app.get('/:repoId/mirror/head', async (c) => {
-    const repoIdRaw = c.req.param('repoId')
-    const repoId = Number(repoIdRaw)
-    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
-    const repo = deps.getRepoById(db, repoId)
-    if (!repo) return c.json({ error: 'repo not found' }, 404)
-
-    const directory = await resolveMirrorDirectory(db, repo, c.req.query('directory'), gitAuthService, openCodeClient, deps)
-    if (!directory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    const resolved = await resolveMirrorRequest(c, c.req.query('directory'))
+    if (resolved instanceof Response) return resolved
+    const { repo, directory } = resolved
 
     const state = await checkoutState(directory, deps)
     return c.json({
@@ -734,30 +733,20 @@ export function createInternalRepoMirrorRoutes(
   })
 
   app.get('/:repoId/mirror/contains/:sha', async (c) => {
-    const repoIdRaw = c.req.param('repoId')
-    const repoId = Number(repoIdRaw)
-    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
     const sha = c.req.param('sha')
     if (!/^[0-9a-f]{7,64}$/i.test(sha)) return c.json({ error: 'invalid sha' }, 400)
-    const repo = deps.getRepoById(db, repoId)
-    if (!repo) return c.json({ error: 'repo not found' }, 404)
-
-    const directory = await resolveMirrorDirectory(db, repo, c.req.query('directory'), gitAuthService, openCodeClient, deps)
-    if (!directory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    const resolved = await resolveMirrorRequest(c, c.req.query('directory'))
+    if (resolved instanceof Response) return resolved
+    const { repo, directory } = resolved
 
     const ancestry = await deps.safeGitOut(directory, ['merge-base', '--is-ancestor', sha, 'HEAD'])
     return c.json({ repoId: repo.id, contained: ancestry !== null })
   })
 
   app.get('/:repoId/mirror/patch', async (c) => {
-    const repoIdRaw = c.req.param('repoId')
-    const repoId = Number(repoIdRaw)
-    if (!Number.isFinite(repoId)) return c.json({ error: 'invalid repoId' }, 400)
-    const repo = deps.getRepoById(db, repoId)
-    if (!repo) return c.json({ error: 'repo not found' }, 404)
-
-    const directory = await resolveMirrorDirectory(db, repo, c.req.query('directory'), gitAuthService, openCodeClient, deps)
-    if (!directory) return c.json({ error: 'Directory is not part of this repository' }, 400)
+    const resolved = await resolveMirrorRequest(c, c.req.query('directory'))
+    if (resolved instanceof Response) return resolved
+    const { repo, directory } = resolved
 
     try {
       const state = await checkoutState(directory, deps)
