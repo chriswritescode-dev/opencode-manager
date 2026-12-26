@@ -11,13 +11,17 @@ import {
   ScheduleSkillMetadataSchema,
   ScheduleWorkspaceModeSchema,
   type ScheduleJob,
+  type ScheduleJobWithRepo,
   type ScheduleMcpServer,
   type SchedulePermissionConfig,
   type ScheduleRun,
   type ScheduleRunStatus,
+  type ScheduleRunSummary,
   type ScheduleRunTriggerSource,
+  type ScheduleRunWithContext,
   type ScheduleSandboxConfig,
   type ScheduleWorkspaceMode,
+  type UnreadScheduleRun,
 } from '@opencode-manager/shared/schemas'
 import { ASSISTANT_REPO_ID, ASSISTANT_REPO_NAME, ASSISTANT_REPO_PATH, getRepoDisplayName } from '@opencode-manager/shared/utils'
 import type { ScheduleJobPersistenceInput } from '../services/schedule-config'
@@ -706,22 +710,7 @@ export function listScheduleRunsByJob(db: Database, repoId: number | null, jobId
   return rows.map(rowToScheduleRun)
 }
 
-export interface ScheduleRunSummary {
-  id: number
-  status: ScheduleRunStatus
-  startedAt: number
-  finishedAt: number | null
-  viewedAt: number | null
-  preview: string | null
-}
-
-export interface ScheduleJobWithRepo extends ScheduleJob {
-  repoName: string
-  repoPath: string
-  repoUrl: string
-  serverName: string | null
-  lastRun: ScheduleRunSummary | null
-}
+type StoredScheduleJobWithRepo = Omit<ScheduleJobWithRepo, 'retainedWorktreeCount'>
 
 const ScheduleJobWithRepoRowSchema = ScheduleJobRowSchema.extend({
   repo_url: z.string().nullish(),
@@ -792,7 +781,7 @@ function buildLastRunSummary(row: ScheduleJobWithRepoRow): ScheduleRunSummary | 
   }
 }
 
-function rowToScheduleJobWithRepo(row: ScheduleJobWithRepoRow): ScheduleJobWithRepo {
+function rowToScheduleJobWithRepo(row: ScheduleJobWithRepoRow): StoredScheduleJobWithRepo {
   return {
     ...rowToScheduleJob(row),
     ...resolveRepoDisplay(row),
@@ -802,7 +791,7 @@ function rowToScheduleJobWithRepo(row: ScheduleJobWithRepoRow): ScheduleJobWithR
   }
 }
 
-export function listAllScheduleJobsWithRepos(db: Database): ScheduleJobWithRepo[] {
+export function listAllScheduleJobsWithRepos(db: Database): StoredScheduleJobWithRepo[] {
   const rows = selectRows(db, ScheduleJobWithRepoRowSchema, `
     SELECT
       sj.*, r.repo_url, r.local_path as repo_path, r.name as repo_name, r.source_path as repo_source_path,
@@ -823,13 +812,6 @@ export function listAllScheduleJobsWithRepos(db: Database): ScheduleJobWithRepo[
     ORDER BY COALESCE(r.local_path, sj.directory, ''), sj.name
   `)
   return rows.map(rowToScheduleJobWithRepo)
-}
-
-export interface ScheduleRunWithContext extends ScheduleRun {
-  jobName: string
-  repoName: string
-  repoPath: string
-  serverName: string | null
 }
 
 const ScheduleRunWithContextRowSchema = ScheduleRunRowSchema.extend({
@@ -962,15 +944,11 @@ export function extractReportPreview(text: string | null | undefined): string | 
     : line
 }
 
-export interface ScheduleRunWithUnreadPreview extends ScheduleRunWithContext {
-  preview: string | null
-}
-
 const UnreadScheduleRunRowSchema = ScheduleRunWithContextRowSchema.extend({
   response_head: z.string().nullish(),
 })
 
-export function listUnreadScheduleRuns(db: Database, limit: number = 20): ScheduleRunWithUnreadPreview[] {
+export function listUnreadScheduleRuns(db: Database, limit: number = 20): UnreadScheduleRun[] {
   const rows = selectRows(
     db,
     UnreadScheduleRunRowSchema,

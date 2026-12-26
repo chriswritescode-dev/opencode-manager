@@ -1,13 +1,15 @@
 import { vi } from 'vitest'
 import { ScheduleJobSchema, ScheduleRunSchema, ScheduleWorktreeSchema } from '@opencode-manager/shared/schemas'
-import type { ScheduleJob, ScheduleRun, ScheduleWorktree } from '@opencode-manager/shared/types'
+import type {
+  ScheduleJob,
+  ScheduleJobWithRepo,
+  ScheduleRun,
+  ScheduleRunWithContext,
+  ScheduleWorktree,
+  UnreadScheduleRun,
+} from '@opencode-manager/shared/types'
 import type { ScheduleRoutesService } from '../../src/routes/schedules'
 import type { ScheduleService } from '../../src/services/schedules'
-import type {
-  ScheduleJobWithRepo,
-  ScheduleRunWithContext,
-  ScheduleRunWithUnreadPreview,
-} from '../../src/db/schedules'
 
 export function buildScheduleJob(overrides: Partial<ScheduleJob> = {}): ScheduleJob {
   return ScheduleJobSchema.parse({
@@ -39,8 +41,8 @@ export function buildScheduleJob(overrides: Partial<ScheduleJob> = {}): Schedule
 }
 
 export function buildScheduleJobWithRepo(
-  overrides: Partial<ScheduleJobWithRepo & { retainedWorktreeCount: number }> = {},
-): ScheduleJobWithRepo & { retainedWorktreeCount: number } {
+  overrides: Partial<ScheduleJobWithRepo> = {},
+): ScheduleJobWithRepo {
   return {
     ...buildScheduleJob(),
     repoName: 'Repo A',
@@ -90,8 +92,8 @@ export function buildScheduleRunWithContext(
 }
 
 export function buildUnreadScheduleRun(
-  overrides: Partial<ScheduleRunWithUnreadPreview> = {},
-): ScheduleRunWithUnreadPreview {
+  overrides: Partial<UnreadScheduleRun> = {},
+): UnreadScheduleRun {
   return {
     ...buildScheduleRunWithContext(),
     preview: null,

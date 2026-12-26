@@ -5,19 +5,21 @@ import { Cron, type CronOptions } from 'croner'
 import {
   type CreateScheduleJobRequest,
   type ScheduleJob,
+  type ScheduleJobWithRepo,
   type ScheduleRun,
   type ScheduleRunTriggerSource,
+  type ScheduleRunWithContext,
   type ScheduleRunWorktreesMode,
   type ScheduleSandboxConfig,
   type ScheduleWorkspaceMode,
   type ScheduleWorktree,
+  type UnreadScheduleRun,
   type UpdateScheduleJobRequest,
 } from '@opencode-manager/shared/types'
 import { mcpStatusByName, openCodeLocation } from '@opencode-manager/shared/opencode'
 import { LOCAL_OPENCODE_SERVER_ID, buildSchedulePermissionRuleset } from '@opencode-manager/shared/schemas'
 import { getRepoById } from '../db/queries'
 import { getSessionSandboxMode } from '../db/session-sandbox-modes'
-import type { ScheduleJobWithRepo } from '../db/schedules'
 import {
   cleanupOrphanedSchedules,
   clearScheduleRunWorktreePath,
@@ -48,7 +50,7 @@ import {
   updateScheduleRunMetadata,
   updateScheduleRunWorktree,
 } from '../db/schedules'
-import type { ListAllRunsOptions, ScheduleRunWithContext, ScheduleRunWithUnreadPreview } from '../db/schedules'
+import type { ListAllRunsOptions } from '../db/schedules'
 import {
   buildCreateSchedulePersistenceInput,
   buildUpdatedSchedulePersistenceInput,
@@ -604,7 +606,7 @@ export class ScheduleService {
     return listEnabledScheduleJobs(this.db)
   }
 
-  listAllJobsWithRepos(): Array<ScheduleJobWithRepo & { retainedWorktreeCount: number }> {
+  listAllJobsWithRepos(): ScheduleJobWithRepo[] {
     const describeSchedule = createScheduleWorktreeDescriber(this.db)
     const counts = new Map<number, number>()
     for (const entry of this.worktreeManager.listWorktrees()) {
@@ -672,7 +674,7 @@ export class ScheduleService {
     return listAllScheduleRuns(this.db, { ...options, limit, offset })
   }
 
-  listUnreadRuns(limit: number): ScheduleRunWithUnreadPreview[] {
+  listUnreadRuns(limit: number): UnreadScheduleRun[] {
     return listUnreadScheduleRuns(this.db, limit)
   }
 

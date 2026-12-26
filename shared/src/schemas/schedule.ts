@@ -237,6 +237,46 @@ export const UpdateScheduleJobRequestSchema = z.object({
 })
 export type UpdateScheduleJobRequest = z.infer<typeof UpdateScheduleJobRequestSchema>
 
+export const ScheduleRunSummarySchema = z.object({
+  id: z.number(),
+  status: ScheduleRunStatusSchema,
+  startedAt: z.number(),
+  finishedAt: z.number().nullable(),
+  viewedAt: z.number().nullable(),
+  preview: z.string().nullable(),
+})
+export type ScheduleRunSummary = z.infer<typeof ScheduleRunSummarySchema>
+
+export const ScheduleJobWithRepoSchema = ScheduleJobSchema.extend({
+  repoName: z.string(),
+  repoPath: z.string(),
+  repoUrl: z.string(),
+  serverName: z.string().nullable(),
+  lastRun: ScheduleRunSummarySchema.nullable(),
+  retainedWorktreeCount: z.number(),
+})
+export type ScheduleJobWithRepo = z.infer<typeof ScheduleJobWithRepoSchema>
+
+export const ScheduleRunWithContextSchema = ScheduleRunSchema.extend({
+  jobName: z.string(),
+  repoName: z.string(),
+  repoPath: z.string(),
+  serverName: z.string().nullable(),
+})
+export type ScheduleRunWithContext = z.infer<typeof ScheduleRunWithContextSchema>
+
+export const UnreadScheduleRunSchema = ScheduleRunWithContextSchema.extend({
+  preview: z.string().nullable(),
+})
+export type UnreadScheduleRun = z.infer<typeof UnreadScheduleRunSchema>
+
+export const UnreadScheduleRunsResponseSchema = z.object({
+  runs: z.array(UnreadScheduleRunSchema),
+  total: z.number(),
+  failed: z.number(),
+})
+export type UnreadScheduleRunsResponse = z.infer<typeof UnreadScheduleRunsResponseSchema>
+
 export const PromptTemplateSchema = z.object({
   id: z.number(),
   title: z.string(),

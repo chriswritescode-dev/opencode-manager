@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { ScheduleJobSchema, ScheduleRunSchema, ScheduleRunStatusSchema } from '@opencode-manager/shared/schemas'
+import {
+  ScheduleJobSchema,
+  ScheduleJobWithRepoSchema,
+  ScheduleRunSchema,
+  ScheduleRunWithContextSchema,
+  UnreadScheduleRunsResponseSchema,
+} from '@opencode-manager/shared/schemas'
 import { createScheduleRoutes } from '../../src/routes/schedules'
 import { ScheduleServiceError } from '../../src/services/schedules'
 import { readJson } from '../helpers/read-json'
@@ -14,42 +20,12 @@ import {
   createFakeScheduleService,
 } from '../helpers/fake-schedule-service'
 
-const RunSummarySchema = z.object({
-  id: z.number(),
-  status: ScheduleRunStatusSchema,
-  startedAt: z.number(),
-  finishedAt: z.number().nullable(),
-  viewedAt: z.number().nullable(),
-  preview: z.string().nullable(),
-})
-
-const ScheduleJobWithRepoSchema = ScheduleJobSchema.extend({
-  repoName: z.string(),
-  repoPath: z.string(),
-  repoUrl: z.string(),
-  serverName: z.string().nullable(),
-  lastRun: RunSummarySchema.nullable(),
-  retainedWorktreeCount: z.number(),
-})
-
-const ScheduleRunWithContextSchema = ScheduleRunSchema.extend({
-  jobName: z.string(),
-  repoName: z.string(),
-  repoPath: z.string(),
-  serverName: z.string().nullable(),
-})
-
 const JobsEnvelopeSchema = z.object({ jobs: z.array(ScheduleJobSchema) })
 const JobEnvelopeSchema = z.object({ job: ScheduleJobSchema })
 const RunsEnvelopeSchema = z.object({ runs: z.array(ScheduleRunSchema) })
 const RunEnvelopeSchema = z.object({ run: ScheduleRunSchema })
 const AllJobsEnvelopeSchema = z.object({ jobs: z.array(ScheduleJobWithRepoSchema) })
 const AllRunsEnvelopeSchema = z.object({ runs: z.array(ScheduleRunWithContextSchema) })
-const UnreadRunsEnvelopeSchema = z.object({
-  runs: z.array(ScheduleRunWithContextSchema.extend({ preview: z.string().nullable() })),
-  total: z.number(),
-  failed: z.number(),
-})
 const ErrorEnvelopeSchema = z.object({ error: z.string() })
 const SuccessEnvelopeSchema = z.object({ success: z.boolean() })
 
@@ -342,7 +318,7 @@ describe('schedule routes', () => {
     }))
 
     const response = await app.request('/repos/42/schedules/all/runs/unread')
-    const body = await readJson(response, UnreadRunsEnvelopeSchema)
+    const body = await readJson(response, UnreadScheduleRunsResponseSchema)
 
     expect(response.status).toBe(200)
     expect(body.runs.map((run) => run.preview)).toEqual(['Deploy failed'])
@@ -358,7 +334,7 @@ describe('schedule routes', () => {
     }))
 
     const response = await app.request('/repos/42/schedules/all/runs/unread?limit=500')
-    const body = await readJson(response, UnreadRunsEnvelopeSchema)
+    const body = await readJson(response, UnreadScheduleRunsResponseSchema)
 
     expect(response.status).toBe(200)
     expect(body.runs.map((run) => run.id)).toEqual([100])

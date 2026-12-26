@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import {
   ScheduleJobSchema,
+  ScheduleJobWithRepoSchema,
   ScheduleRunSchema,
-  ScheduleRunStatusSchema,
+  ScheduleRunWithContextSchema,
   ScheduleWorktreeSchema,
+  UnreadScheduleRunsResponseSchema,
 } from '@opencode-manager/shared/schemas'
 import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
@@ -11,80 +13,29 @@ import type {
   CreateScheduleJobRequest,
   RemoveScheduleWorktreesRequest,
   ScheduleJob,
+  ScheduleJobWithRepo,
   ScheduleRun,
-  ScheduleRunStatus,
+  ScheduleRunSummary,
+  ScheduleRunWithContext,
   ScheduleRunWorktreesMode,
   ScheduleWorktree,
+  UnreadScheduleRun,
+  UnreadScheduleRunsResponse,
   UpdateScheduleJobRequest,
 } from '@opencode-manager/shared/types'
 
-export interface ScheduleRunSummary {
-  id: number
-  status: ScheduleRunStatus
-  startedAt: number
-  finishedAt: number | null
-  viewedAt: number | null
-  preview: string | null
+export type {
+  ScheduleJobWithRepo,
+  ScheduleRunSummary,
+  ScheduleRunWithContext,
+  UnreadScheduleRun,
+  UnreadScheduleRunsResponse,
 }
 
-export interface ScheduleJobWithRepo extends ScheduleJob {
-  repoName: string
-  repoPath: string
-  repoUrl: string
-  serverName: string | null
-  lastRun: ScheduleRunSummary | null
-  retainedWorktreeCount: number
-}
-
-export interface ScheduleRunWithContext extends ScheduleRun {
-  jobName: string
-  repoName: string
-  repoPath: string
-  serverName: string | null
-}
-
-const scheduleRunSummarySchema = z.object({
-  id: z.number(),
-  status: ScheduleRunStatusSchema,
-  startedAt: z.number(),
-  finishedAt: z.number().nullable(),
-  viewedAt: z.number().nullable(),
-  preview: z.string().nullable(),
-})
-
-const scheduleJobWithRepoSchema: z.ZodType<ScheduleJobWithRepo> = ScheduleJobSchema.extend({
-  repoName: z.string(),
-  repoPath: z.string(),
-  repoUrl: z.string(),
-  serverName: z.string().nullable(),
-  lastRun: scheduleRunSummarySchema.nullable(),
-  retainedWorktreeCount: z.number(),
-})
-
-const scheduleJobWithRepoListSchema = z.array(scheduleJobWithRepoSchema)
-
-const scheduleRunWithContextBaseSchema = ScheduleRunSchema.extend({
-  jobName: z.string(),
-  repoName: z.string(),
-  repoPath: z.string(),
-  serverName: z.string().nullable(),
-})
-
-const scheduleRunWithContextSchema: z.ZodType<ScheduleRunWithContext> = scheduleRunWithContextBaseSchema
-
-const unreadScheduleRunSchema = scheduleRunWithContextBaseSchema.extend({ preview: z.string().nullable() })
-
-const unreadScheduleRunsResponseSchema: z.ZodType<UnreadScheduleRunsResponse> = z.object({
-  runs: z.array(unreadScheduleRunSchema),
-  total: z.number(),
-  failed: z.number(),
-})
-
-const scheduleJobsResponseSchema = z.object({ jobs: scheduleJobWithRepoListSchema })
+const scheduleJobsResponseSchema = z.object({ jobs: z.array(ScheduleJobWithRepoSchema) })
 const scheduleJobResponseSchema = z.object({ job: ScheduleJobSchema })
 const scheduleRunResponseSchema = z.object({ run: ScheduleRunSchema })
-const scheduleRunWithContextListSchema = z.array(scheduleRunWithContextSchema)
-const scheduleRunsWithContextResponseSchema = z.object({ runs: scheduleRunWithContextListSchema })
+const scheduleRunsWithContextResponseSchema = z.object({ runs: z.array(ScheduleRunWithContextSchema) })
 const scheduleRunsResponseSchema = z.object({ runs: z.array(ScheduleRunSchema) })
 const scheduleWorktreesResponseSchema = z.object({ worktrees: z.array(ScheduleWorktreeSchema) })
 const updatedFlagResponseSchema = z.object({ updated: z.boolean() })
@@ -95,16 +46,6 @@ const removedCountResponseSchema = z.object({ removed: z.number() })
 export interface ScheduleServerTarget {
   serverId: string
   directory: string
-}
-
-export interface UnreadScheduleRun extends ScheduleRunWithContext {
-  preview: string | null
-}
-
-export interface UnreadScheduleRunsResponse {
-  runs: UnreadScheduleRun[]
-  total: number
-  failed: number
 }
 
 export interface ListAllRunsParams {
@@ -137,7 +78,7 @@ export async function listAllScheduleRuns(params: ListAllRunsParams = {}): Promi
 }
 
 export async function listUnreadScheduleRuns(limit: number = 20): Promise<UnreadScheduleRunsResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/schedules/all/runs/unread?limit=${limit}`, unreadScheduleRunsResponseSchema)
+  return fetchWrapper(`${API_BASE_URL}/api/schedules/all/runs/unread?limit=${limit}`, UnreadScheduleRunsResponseSchema)
 }
 
 export async function markScheduleRunViewed(runId: number): Promise<{ updated: boolean }> {
