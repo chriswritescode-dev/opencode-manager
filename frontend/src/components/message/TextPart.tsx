@@ -11,6 +11,7 @@ import { readFailureMessage } from '@/components/jsonValue'
 import { useTheme } from '@/hooks/useTheme'
 import { getWorkspaceFilePath } from '@/lib/markdownLinks'
 import { markdownRehypePlugins, markdownUrlTransform } from '@/lib/markdownRehypePlugins'
+import { markdownComponents } from '@/components/file-browser/MarkdownComponents'
 
 interface TextPartProps {
   text: string
@@ -197,6 +198,7 @@ export function TextPart({ text, onFileClick, directory }: TextPartProps) {
         rehypePlugins={markdownRehypePlugins}
         urlTransform={markdownUrlTransform}
         components={{
+          ...markdownComponents,
           code({ className, children, ...props }) {
             const isInline = !className || !className.includes('language-')
             
@@ -223,28 +225,6 @@ export function TextPart({ text, onFileClick, directory }: TextPartProps) {
               <CodeBlock>
                 {children}
               </CodeBlock>
-            )
-          },
-          p({ children }) {
-            return <p className="text-foreground my-0.5 md:my-1">{children}</p>
-          },
-          strong({ children }) {
-            return <strong className="font-semibold text-foreground">{children}</strong>
-          },
-          ul({ children }) {
-            return <ul className="list-disc text-foreground my-0.5 md:my-1">{children}</ul>
-          },
-          ol({ children }) {
-            return <ol className="list-decimal text-foreground my-0.5 md:my-1">{children}</ol>
-          },
-          li({ children }) {
-            return <li className="text-foreground my-0.5 md:my-1">{children}</li>
-          },
-          table({ children }) {
-            return (
-              <div className="table-wrapper">
-                <table>{children}</table>
-              </div>
             )
           },
           a(props) {
