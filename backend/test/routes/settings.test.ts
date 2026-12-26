@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawnSync } from 'child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
@@ -100,6 +99,22 @@ const TokenSchema = z.object({ token: z.string() })
 const SessionsSchema = z.object({ count: z.number(), sessions: z.array(z.object({ sessionID: z.string(), directory: z.string() })) })
 const ModelsDiscoverySchema = z.object({ models: z.array(z.string()), cached: z.boolean() })
 const SshTestSchema = z.object({ success: z.boolean(), message: z.string() })
+const TEST_SSH_PRIVATE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----
+${'A'.repeat(120)}
+-----END OPENSSH PRIVATE KEY-----`
+const FAKE_SSH_KEYGEN_SCRIPT = `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+const keyIndex = args.indexOf('-f')
+const keyPath = keyIndex >= 0 ? args[keyIndex + 1] : undefined
+const content = keyPath ? fs.readFileSync(keyPath, 'utf8') : ''
+if (content.includes('-----BEGIN OPENSSH PRIVATE KEY-----')) {
+  process.stdout.write('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIQQ fake@host\\n')
+} else {
+  process.stderr.write('invalid format\\n')
+  process.exit(255)
+}
+`
 const RemoteHeadersSchema = z.object({ headers: z.array(z.record(z.string(), JsonValueSchema)), unreadable: z.boolean() })
 
 type ConfigGetOutput = Awaited<ReturnType<OpenCodeApi['config']['get']>>
@@ -1533,10 +1548,8 @@ describe('Settings routes', () => {
     beforeEach(async () => {
       binDir = join(workspace.path, 'bin')
       await mkdir(binDir, { recursive: true })
-      const keyPath = join(home, 'id_test')
-      const generated = spawnSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-f', keyPath, '-q'], { encoding: 'utf8' })
-      if (generated.status !== 0) throw new Error(`ssh-keygen failed: ${generated.stderr}`)
-      privateKey = await readFile(keyPath, 'utf-8')
+      await fakeCommand('ssh-keygen', FAKE_SSH_KEYGEN_SCRIPT)
+      privateKey = TEST_SSH_PRIVATE_KEY
       restorePath = applyTestEnv({ PATH: `${binDir}:${process.env.PATH ?? ''}` })
     })
 
