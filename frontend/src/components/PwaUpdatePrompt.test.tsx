@@ -82,12 +82,19 @@ describe('PwaUpdatePrompt', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('stops listening for updates on unmount', () => {
+  it('stops listening and dismisses the toast on unmount', async () => {
     const signal = installUpdateSignal()
-    const { unmount } = renderPrompt(signal)
+    const { rerender } = renderPrompt(signal)
 
-    unmount()
+    signal.signalUpdate()
+    expect(await screen.findByText('Update ready')).toBeInTheDocument()
+    rerender(
+      <>
+        <Toaster closeButton />
+      </>,
+    )
 
     expect(signal.unsubscribe).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByText('Update ready')).not.toBeInTheDocument())
   })
 })
