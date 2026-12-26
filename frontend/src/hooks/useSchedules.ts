@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import type { CreateScheduleJobRequest, ScheduleRunStatus, ScheduleRunWorktreesMode, UpdateScheduleJobRequest } from '@opencode-manager/shared/types'
 import {
   cancelRepoScheduleRun,
@@ -40,6 +41,38 @@ export type ScheduleTargetRef =
 
 function scheduleErrorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
+}
+
+interface ScheduleMutationConfig<TData, TVariables> {
+  mutationFn: (variables: TVariables) => Promise<TData>
+  onSuccess: (queryClient: QueryClient, data: TData, variables: TVariables) => void
+  errorLabel?: string
+}
+
+interface ScheduleMutationOptions<TData, TVariables> {
+  mutationFn: (variables: TVariables) => Promise<TData>
+  onSuccess: (data: TData, variables: TVariables) => void
+  onError?: (error: Error) => void
+}
+
+function useScheduleMutation<TData, TVariables = void>({
+  mutationFn,
+  onSuccess,
+  errorLabel,
+}: ScheduleMutationConfig<TData, TVariables>) {
+  const queryClient = useQueryClient()
+  const options: ScheduleMutationOptions<TData, TVariables> = {
+    mutationFn,
+    onSuccess: (data, variables) => onSuccess(queryClient, data, variables),
+  }
+
+  if (errorLabel) {
+    options.onError = (error: Error) => {
+      showToast.error(`Failed to ${errorLabel}: ${scheduleErrorMessage(error)}`)
+    }
+  }
+
+  return useMutation(options)
 }
 
 function invalidateScheduleQueries(queryClient: ReturnType<typeof useQueryClient>): void {
@@ -86,11 +119,9 @@ export function useUnreadScheduleRuns() {
 }
 
 export function useMarkScheduleRunViewed() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: (runId: number) => markScheduleRunViewed(runId),
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       queryClient.invalidateQueries({ queryKey: UNREAD_SCHEDULE_RUNS_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
@@ -99,11 +130,9 @@ export function useMarkScheduleRunViewed() {
 }
 
 export function useMarkAllScheduleRunsViewed(options?: { silent?: boolean }) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: () => markAllScheduleRunsViewed(),
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       queryClient.invalidateQueries({ queryKey: UNREAD_SCHEDULE_RUNS_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
@@ -137,139 +166,111 @@ export function useRepoScheduleRuns(repoId: number | undefined, jobId: number | 
 }
 
 export function useCreateRepoSchedule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ repoId, data }: { repoId: number; data: CreateScheduleJobRequest }) => {
       const response = await createRepoSchedule(repoId, data)
       return response.job
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule created')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to create schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'create schedule',
   })
 }
 
 export function useUpdateRepoSchedule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ repoId, jobId, data }: { repoId: number; jobId: number; data: UpdateScheduleJobRequest }) => {
       const response = await updateRepoSchedule(repoId, jobId, data)
       return response.job
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule', variables.repoId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule updated')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to update schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'update schedule',
   })
 }
 
 export function useDeleteRepoSchedule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: ({ repoId, jobId }: { repoId: number; jobId: number }) => {
       return deleteRepoSchedule(repoId, jobId)
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule deleted')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to delete schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'delete schedule',
   })
 }
 
 export function useRunRepoSchedule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ repoId, jobId }: { repoId: number; jobId: number }) => {
       const response = await runRepoSchedule(repoId, jobId)
       return response.run
     },
-    onSuccess: (run, variables) => {
+    onSuccess: (queryClient, run, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success(run.status === 'running' ? 'Schedule started' : 'Schedule run completed')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to run schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'run schedule',
   })
 }
 
 export function useCancelRepoScheduleRun() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ repoId, jobId, runId }: { repoId: number; jobId: number; runId: number }) => {
       const response = await cancelRepoScheduleRun(repoId, jobId, runId)
       return response.run
     },
-    onSuccess: (run, variables) => {
+    onSuccess: (queryClient, run, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedules', variables.repoId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule', variables.repoId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule run cancelled')
     },
-    onError: (error) => {
-      showToast.error(`Failed to cancel schedule run: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'cancel schedule run',
   })
 }
 
 export function useClearRepoScheduleRuns() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ repoId, jobId, worktrees }: { repoId: number; jobId: number; worktrees?: ScheduleRunWorktreesMode }) => {
       return clearRepoScheduleRuns(repoId, jobId, worktrees)
     },
-    onSuccess: (result, variables) => {
+    onSuccess: (queryClient, result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
       queryClient.invalidateQueries({ queryKey: ['schedule-worktrees', variables.repoId, variables.jobId] })
       showToast.success(result.cleared > 0 ? `Cleared ${result.cleared} run${result.cleared === 1 ? '' : 's'}` : 'No runs to clear')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to clear run history: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'clear run history',
   })
 }
 
 export function useDeleteRepoScheduleRun() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: ({ repoId, jobId, runId, worktrees }: { repoId: number; jobId: number; runId: number; worktrees?: ScheduleRunWorktreesMode }) => {
       return deleteRepoScheduleRun(repoId, jobId, runId, worktrees)
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
       queryClient.invalidateQueries({ queryKey: ['schedule-worktrees', variables.repoId, variables.jobId] })
       showToast.success('Run deleted')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to delete run: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'delete run',
   })
 }
 
@@ -286,22 +287,18 @@ export function useScheduleWorktrees(repoId: number | undefined, jobId: number |
 }
 
 export function useRemoveScheduleWorktrees() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: ({ repoId, jobId, worktreePath }: { repoId: number; jobId: number; worktreePath?: string }) => {
       return removeScheduleWorktrees(repoId, jobId, worktreePath ? { worktreePath } : {})
     },
-    onSuccess: (result, variables) => {
+    onSuccess: (queryClient, result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['schedule-worktrees', variables.repoId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['repo-schedule-runs', variables.repoId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       queryClient.invalidateQueries({ queryKey: ['repo', 'siblings'] })
       showToast.success(`Removed ${result.removed} worktree${result.removed === 1 ? '' : 's'}`)
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to remove worktree: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'remove worktree',
   })
 }
 
@@ -345,142 +342,108 @@ export function useScheduleRunDetail(run: { repoId: number | null; serverId?: st
 }
 
 export function useCreateServerSchedule(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async (data: CreateScheduleJobRequest) => (await createServerSchedule(serverId, data)).job,
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule created')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to create schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'create schedule',
   })
 }
 
 export function useUpdateServerSchedule(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ jobId, data }: { jobId: number; data: UpdateScheduleJobRequest }) =>
       (await updateServerSchedule(serverId, jobId, data)).job,
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule', serverId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule updated')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to update schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'update schedule',
   })
 }
 
 export function useDeleteServerSchedule(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: (jobId: number) => deleteServerSchedule(serverId, jobId),
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule deleted')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to delete schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'delete schedule',
   })
 }
 
 export function useRunServerSchedule(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async (jobId: number) => (await runServerSchedule(serverId, jobId)).run,
-    onSuccess: (run) => {
+    onSuccess: (queryClient, run) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule-runs', serverId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['server-schedule', serverId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success(run.status === 'running' ? 'Schedule started' : 'Schedule run completed')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to run schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'run schedule',
   })
 }
 
 export function useCancelServerScheduleRun(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ jobId, runId }: { jobId: number; runId: number }) =>
       (await cancelServerScheduleRun(serverId, jobId, runId)).run,
-    onSuccess: (run) => {
+    onSuccess: (queryClient, run) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule-runs', serverId, run.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedules'] })
       showToast.success('Schedule run cancelled')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to cancel schedule run: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'cancel schedule run',
   })
 }
 
 export function useClearServerScheduleRuns(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: (jobId: number) => clearServerScheduleRuns(serverId, jobId),
-    onSuccess: (result, jobId) => {
+    onSuccess: (queryClient, result, jobId) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule-runs', serverId, jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
       showToast.success(result.cleared > 0 ? `Cleared ${result.cleared} run${result.cleared === 1 ? '' : 's'}` : 'No runs to clear')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to clear run history: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'clear run history',
   })
 }
 
 export function useDeleteServerScheduleRun(serverId: string) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: ({ jobId, runId }: { jobId: number; runId: number }) => deleteServerScheduleRun(serverId, jobId, runId),
-    onSuccess: (_data, variables) => {
+    onSuccess: (queryClient, _data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['server-schedule-runs', serverId, variables.jobId] })
       queryClient.invalidateQueries({ queryKey: ['all-schedule-runs'] })
       showToast.success('Run deleted')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to delete run: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'delete run',
   })
 }
 
 export function useUpdateScheduleTarget() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ target, jobId, data }: { target: ScheduleTargetRef; jobId: number; data: UpdateScheduleJobRequest }) => {
       const response = target.kind === 'repo'
         ? await updateRepoSchedule(target.repoId, jobId, data)
         : await updateServerSchedule(target.serverId, jobId, data)
       return response.job
     },
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       invalidateScheduleQueries(queryClient)
       showToast.success('Schedule updated')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to update schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'update schedule',
   })
 }
 
 export function useDeleteScheduleTarget() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ target, jobId }: { target: ScheduleTargetRef; jobId: number }) => {
       if (target.kind === 'repo') {
         await deleteRepoSchedule(target.repoId, jobId)
@@ -488,52 +451,42 @@ export function useDeleteScheduleTarget() {
       }
       await deleteServerSchedule(target.serverId, jobId)
     },
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       invalidateScheduleQueries(queryClient)
       showToast.success('Schedule deleted')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to delete schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'delete schedule',
   })
 }
 
 export function useRunScheduleTarget() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ target, jobId }: { target: ScheduleTargetRef; jobId: number }) => {
       const response = target.kind === 'repo'
         ? await runRepoSchedule(target.repoId, jobId)
         : await runServerSchedule(target.serverId, jobId)
       return response.run
     },
-    onSuccess: (run) => {
+    onSuccess: (queryClient, run) => {
       invalidateScheduleQueries(queryClient)
       showToast.success(run.status === 'running' ? 'Schedule started' : 'Schedule run completed')
     },
-    onError: (error: Error) => {
-      showToast.error(`Failed to run schedule: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'run schedule',
   })
 }
 
 export function useCancelScheduleTargetRun() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
+  return useScheduleMutation({
     mutationFn: async ({ target, jobId, runId }: { target: ScheduleTargetRef; jobId: number; runId: number }) => {
       const response = target.kind === 'repo'
         ? await cancelRepoScheduleRun(target.repoId, jobId, runId)
         : await cancelServerScheduleRun(target.serverId, jobId, runId)
       return response.run
     },
-    onSuccess: () => {
+    onSuccess: (queryClient) => {
       invalidateScheduleQueries(queryClient)
       showToast.success('Schedule run cancelled')
     },
-    onError: (error) => {
-      showToast.error(`Failed to cancel schedule run: ${scheduleErrorMessage(error)}`)
-    },
+    errorLabel: 'cancel schedule run',
   })
 }
