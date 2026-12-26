@@ -1,14 +1,9 @@
 import { promises as fs } from 'node:fs'
-import { randomBytes } from 'node:crypto'
 import { z, type ZodType } from 'zod'
-import type { JsonValue } from '@opencode-manager/shared/utils'
 import { logger } from './logger'
 import { getErrorMessage } from './error-utils'
-import { mkdirSafe } from './fs-safe'
 
 const fileLockPromises = new Map<string, Promise<unknown>>()
-
-type JsonLike = JsonValue | undefined | { readonly [key: string]: JsonLike } | readonly JsonLike[]
 
 export async function readJsonSafe<Schema extends ZodType>(
   filePath: string,
@@ -25,18 +20,6 @@ export async function readJsonSafe<Schema extends ZodType>(
     }
     logger.warn(`Failed to read or parse JSON from ${filePath}: ${getErrorMessage(cause)}`)
     return fallback
-  }
-}
-
-export async function writeJsonAtomic(filePath: string, data: JsonLike): Promise<void> {
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}`
-  try {
-    await mkdirSafe(filePath.substring(0, filePath.lastIndexOf('/')))
-    await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8')
-    await fs.rename(tmpPath, filePath)
-  } catch (error) {
-    await fs.unlink(tmpPath).catch(() => undefined)
-    throw error
   }
 }
 

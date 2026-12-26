@@ -1,10 +1,10 @@
 import { createHash } from 'crypto'
-import { readFile, writeFile, stat, unlink } from 'fs/promises'
+import { readFile, stat, unlink } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod'
 import type { ZodType } from 'zod'
 import { logger } from './logger'
-import { mkdirSafe } from './fs-safe'
+import { existingFileMode, mkdirSafe, writeFileAtomic } from './fs-safe'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
 
 const discoveryCacheDir = (): string => join(getWorkspacePath(), 'cache', 'discovery')
@@ -51,7 +51,8 @@ async function cacheDiscovery<T>(cacheKey: string, data: T): Promise<void> {
   try {
     await ensureDiscoveryCacheDir()
     const filePath = join(discoveryCacheDir(), `${cacheKey}.json`)
-    await writeFile(filePath, JSON.stringify(data))
+    const mode = await existingFileMode(filePath)
+    await writeFileAtomic(filePath, JSON.stringify(data), { mode: mode ?? 0o666 })
   } catch (error) {
     logger.error(`Failed to cache discovery data for ${cacheKey}:`, error)
   }

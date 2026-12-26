@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
-import { mkdirSafe } from './fs-safe'
+import { mkdirSafe, writeFileAtomic } from './fs-safe'
 import { executeCommand } from './process'
 
 function sshKeysDir(): string {
@@ -50,26 +50,27 @@ async function validateSSHKey(keyPath: string): Promise<boolean> {
   }
 }
 
-export async function writeTemporarySSHKey(keyContent: string, identifier: string): Promise<string> {
+async function writeValidatedSSHKey(fileName: string, keyContent: string): Promise<string> {
   await ensureSSHKeysDir()
-  
-  const randomSuffix = randomBytes(8).toString('hex')
-  const fileName = `key-${identifier}-${randomSuffix}`
   const keyPath = join(sshKeysDir(), fileName)
 
   if (!keyPath.startsWith(sshKeysDir())) {
     throw new Error('Invalid key path')
   }
 
-  await fs.writeFile(keyPath, keyContent.trim() + '\n', { mode: 0o600 })
-  
+  await writeFileAtomic(keyPath, keyContent.trim() + '\n', { mode: 0o600 })
+
   const isValid = await validateSSHKey(keyPath)
   if (!isValid) {
     await fs.unlink(keyPath).catch(() => {})
     throw new Error('Invalid SSH key format')
   }
-  
+
   return keyPath
+}
+
+export async function writeTemporarySSHKey(keyContent: string, identifier: string): Promise<string> {
+  return writeValidatedSSHKey(`key-${identifier}-${randomBytes(8).toString('hex')}`, keyContent)
 }
 
 export async function cleanupSSHKey(keyPath: string): Promise<void> {
@@ -105,24 +106,7 @@ export function buildSSHCommandWithKnownHosts(knownHostsPath: string, port?: str
 }
 
 export async function writePersistentSSHKey(keyContent: string, identifier: string): Promise<string> {
-  await ensureSSHKeysDir()
-
-  const fileName = `persistent-${identifier}`
-  const keyPath = join(sshKeysDir(), fileName)
-
-  if (!keyPath.startsWith(sshKeysDir())) {
-    throw new Error('Invalid key path')
-  }
-
-  await fs.writeFile(keyPath, keyContent.trim() + '\n', { mode: 0o600 })
-
-  const isValid = await validateSSHKey(keyPath)
-  if (!isValid) {
-    await fs.unlink(keyPath).catch(() => {})
-    throw new Error('Invalid SSH key format')
-  }
-
-  return keyPath
+  return writeValidatedSSHKey(`persistent-${identifier}`, keyContent)
 }
 
 export function buildSSHCommandWithConfig(configPath: string, knownHostsPath: string): string {
@@ -161,7 +145,7 @@ export async function writeSSHConfig(configPath: string, configContent: string):
   const dir = join(getWorkspacePath(), 'config')
   await mkdirSafe(dir, { mode: 0o700 })
 
-  await fs.writeFile(configPath, configContent, { mode: 0o600 })
+  await writeFileAtomic(configPath, configContent, { mode: 0o600 })
 }
 
 export async function cleanupAllSSHKeys(): Promise<void> {

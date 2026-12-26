@@ -1,4 +1,5 @@
 import path from 'path'
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { promises as fs, mkdirSync, accessSync, constants, realpathSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 
@@ -34,10 +35,14 @@ export function isPathWithinRoot(root: string, target: string): boolean {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
-export async function writeFileAtomic(filePath: string, content: string | Buffer, options: { mode?: number } = {}): Promise<void> {
+function atomicTempPath(filePath: string): string {
   const dir = path.dirname(filePath)
-  await mkdirSafe(dir)
-  const tempPath = path.join(dir, `.${path.basename(filePath)}.ocm-tmp-${process.pid}-${Date.now()}`)
+  return path.join(dir, `.${path.basename(filePath)}.ocm-tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`)
+}
+
+export async function writeFileAtomic(filePath: string, content: string | Buffer, options: { mode?: number } = {}): Promise<void> {
+  const tempPath = atomicTempPath(filePath)
+  await mkdirSafe(path.dirname(filePath))
   try {
     await fs.writeFile(tempPath, content, { encoding: 'utf-8', mode: options.mode ?? 0o600 })
     await fs.rename(tempPath, filePath)
@@ -48,9 +53,8 @@ export async function writeFileAtomic(filePath: string, content: string | Buffer
 }
 
 export function writeFileAtomicSync(filePath: string, content: string, options: { mode?: number } = {}): void {
-  const dir = path.dirname(filePath)
-  mkdirSyncSafe(dir)
-  const tempPath = path.join(dir, `.${path.basename(filePath)}.ocm-tmp-${process.pid}-${Date.now()}`)
+  const tempPath = atomicTempPath(filePath)
+  mkdirSyncSafe(path.dirname(filePath))
   try {
     writeFileSync(tempPath, content, { encoding: 'utf-8', mode: options.mode ?? 0o600 })
     renameSync(tempPath, filePath)

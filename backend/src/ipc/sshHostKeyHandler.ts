@@ -12,7 +12,7 @@ import { getWorkspacePath } from '@opencode-manager/shared/config/env'
 import { broadcastSSHHostKeyRequest } from '../services/sse-aggregator'
 import { executeCommand } from '../utils/process'
 import { parseSSHHost, normalizeHostPort } from '../utils/ssh-key-manager'
-import { mkdirSafe } from '../utils/fs-safe'
+import { mkdirSafe, writeFileAtomic } from '../utils/fs-safe'
 
 const SSHHostKeyResponseSchema = z.object({
   requestId: z.string(),
@@ -65,7 +65,7 @@ export class SSHHostKeyHandler implements IPCHandler {
       try {
         await fs.access(this.knownHostsPath)
       } catch {
-        await fs.writeFile(this.knownHostsPath, '', { mode: 0o600 })
+        await writeFileAtomic(this.knownHostsPath, '', { mode: 0o600 })
         logger.info(`Created known_hosts file at ${this.knownHostsPath}`)
       }
     } catch (error) {
@@ -191,7 +191,7 @@ export class SSHHostKeyHandler implements IPCHandler {
       const hosts = selectRows(this.database, TrustedHostPublicKeyRowSchema, 'SELECT * FROM trusted_ssh_hosts')
 
       const entries = hosts.map(h => h.public_key).join('\n')
-      await fs.writeFile(this.knownHostsPath, entries + '\n', { mode: 0o600 })
+      await writeFileAtomic(this.knownHostsPath, entries + '\n', { mode: 0o600 })
       logger.info(`Loaded ${hosts.length} trusted hosts from database to known_hosts`)
     } catch (error) {
       logger.error('Failed to load trusted hosts from database:', error)

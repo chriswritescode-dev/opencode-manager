@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { JsonObjectSchema, JsonValueSchema } from '@opencode-manager/shared/utils'
-import { readJsonSafe, writeJsonAtomic, withFileLock } from './atomic-json'
+import { readJsonSafe, withFileLock } from './atomic-json'
+import { writeFileAtomic } from './fs-safe'
 import { join } from 'node:path'
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
 describe('atomic-json', () => {
@@ -36,38 +37,6 @@ describe('atomic-json', () => {
       const data = { foo: 'bar', nested: { value: 42 } }
       await writeFile(filePath, JSON.stringify(data), 'utf8')
       const result = await readJsonSafe(filePath, JsonObjectSchema, { fallback: true })
-      expect(result).toEqual(data)
-    })
-  })
-
-  describe('writeJsonAtomic', () => {
-    it('writes valid JSON readable by JSON.parse', async () => {
-      const filePath = join(tmpDir, 'output.json')
-      const data = { test: 'value', number: 123 }
-      await writeJsonAtomic(filePath, data)
-      const content = await readFile(filePath, 'utf8')
-      expect(JsonValueSchema.parse(JSON.parse(content))).toEqual(data)
-    })
-
-    it('does not leave .tmp.* files on success', async () => {
-      const filePath = join(tmpDir, 'output.json')
-      await writeJsonAtomic(filePath, { test: 'value' })
-      const { readdir } = await import('node:fs/promises')
-      const files = await readdir(tmpDir)
-      const tmpFiles = files.filter((f) => f.includes('.tmp.'))
-      expect(tmpFiles.length).toBe(0)
-    })
-
-    it('round-trips a complex object', async () => {
-      const filePath = join(tmpDir, 'roundtrip.json')
-      const data = {
-        array: [1, 2, 3],
-        nested: { a: 'b', c: { d: 'e' } },
-        nullish: null,
-        bool: true,
-      }
-      await writeJsonAtomic(filePath, data)
-      const result = await readJsonSafe(filePath, JsonValueSchema, null)
       expect(result).toEqual(data)
     })
   })
@@ -162,7 +131,7 @@ describe('atomic-json', () => {
       const operations = Array.from({ length: numOps }, (_, i) =>
         withFileLock(filePath, async () => {
           const data = { value: i, timestamp: Date.now() }
-          await writeJsonAtomic(filePath, data)
+          await writeFileAtomic(filePath, JSON.stringify(data), { mode: 0o600 })
           const read = await readJsonSafe(filePath, JsonValueSchema, null)
           return { written: data, read }
         }),

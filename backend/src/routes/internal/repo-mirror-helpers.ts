@@ -8,7 +8,7 @@ import { pipeline } from 'stream/promises'
 import { randomUUID } from 'crypto'
 import { z } from 'zod'
 import { getReposPath } from '@opencode-manager/shared/config/env'
-import { mkdirSafe, mkdirSyncSafe } from '../../utils/fs-safe'
+import { mkdirSafe, mkdirSyncSafe, writeFileAtomic } from '../../utils/fs-safe'
 import { safeGitOut } from './repo-sync-helpers'
 
 export const MIRROR_CHUNK_SIZE = 8 * 1024 * 1024
@@ -60,7 +60,7 @@ export async function createUploadSession(meta: Omit<UploadMeta, 'uploadId' | 's
   const uploadId = randomUUID()
   mkdirSyncSafe(getPartsDir(uploadId))
   const full: UploadMeta = { ...meta, uploadId, startedAt: Date.now() }
-  await fsp.writeFile(getMetaPath(uploadId), JSON.stringify(full), 'utf-8')
+  await writeFileAtomic(getMetaPath(uploadId), JSON.stringify(full), { mode: 0o666 })
   return full
 }
 
