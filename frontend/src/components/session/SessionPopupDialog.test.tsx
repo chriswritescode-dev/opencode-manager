@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
@@ -230,6 +230,12 @@ function SettingsProbe() {
   return <span data-testid="popup-setting">{String(preferences?.backgroundSessionPopups ?? 'default')}</span>
 }
 
+function PopupFiltersProbe() {
+  const { preferences } = useSettings()
+  const filters = preferences?.backgroundSessionPopupFilters
+  return <span data-testid="popup-filters">{filters ? JSON.stringify(filters) : 'none'}</span>
+}
+
 function NavigateToSessionButton({ to }: { to: string }) {
   const navigate = useNavigate()
   return <button onClick={() => navigate(to)}>Leave session</button>
@@ -366,10 +372,80 @@ describe('SessionPopupDialog', () => {
     await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
 
     expect(await screen.findByText('Mobile done', {}, { timeout: 3000 })).toBeInTheDocument()
-    const user = userEvent.setup()
-    await dictate(user, screen.getByRole('button', { name: 'Dictate into field' }))
+    const mic = await screen.findByRole('button', { name: 'Start dictation' })
+    act(() => {
+      fireEvent.pointerDown(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(mic).toBeEnabled()
+    expect(mic).toHaveAttribute('aria-pressed', 'true')
+    act(() => {
+      fireEvent.pointerUp(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop dictation and insert text' }))
 
     await waitFor(() => expect(screen.getByLabelText('Reply to session')).toHaveValue('mobile dictated reply'))
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  })
+
+  it('sends dictated text directly via Send dictation on mobile', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    installAudioRecorder()
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(true),
+        transcribedText: 'direct dictated reply',
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Mobile done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Mobile done', {}, { timeout: 3000 })).toBeInTheDocument()
+    const mic = await screen.findByRole('button', { name: 'Start dictation' })
+    act(() => {
+      fireEvent.pointerDown(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+      fireEvent.pointerUp(mic, { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send dictation' }))
+
+    await waitFor(() => {
+      expect(
+        fetchFake.lastRequest('POST', `/api/opencode/api/session/${BACKGROUND_SESSION_ID}/prompt`)?.body,
+      ).toMatchObject({ text: 'direct dictated reply' })
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('uses a taller mobile sheet with non-wrapping header and permission actions', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    const { eventStream } = renderPopup()
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, permissionAsked(backgroundPermission, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Allow bash?')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[calc(100dvh-env(safe-area-inset-top)-0.5rem)]')
+    const deny = screen.getByRole('button', { name: 'Deny' })
+    const allowOnce = screen.getByRole('button', { name: 'Allow Once' })
+    expect(deny.parentElement).toHaveClass('flex-nowrap')
+    expect(deny).toHaveClass('whitespace-nowrap')
+    expect(allowOnce).toHaveClass('whitespace-nowrap')
+    const openSession = screen.getByRole('button', { name: 'Open session' })
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' })
+    expect(openSession).toHaveClass('whitespace-nowrap')
+    const actionsRow = openSession.parentElement
+    expect(actionsRow).toHaveClass('flex-nowrap')
+    expect(actionsRow).toContainElement(dismiss)
+    expect(actionsRow?.parentElement).toHaveClass('flex-nowrap')
   })
 
   it('dictates into the permission denial reason and sends it with the deny reply', async () => {
@@ -411,6 +487,24 @@ describe('SessionPopupDialog', () => {
 
     expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dictate into field' })).not.toBeInTheDocument()
+  })
+
+  it('hides mobile dictation when speech-to-text is disabled', async () => {
+    installWindowSize(500)
+    installMatchMedia(true)
+    installAudioRecorder()
+    const { eventStream } = renderPopup({
+      routes: buildRoutes({
+        settings: sttSettings(false),
+        messages: { [BACKGROUND_SESSION_ID]: [assistantMessage('msg_1', 'Done')] },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(BACKGROUND_SESSION_ID, { directory: repo.fullPath }))
+
+    expect(await screen.findByText('Done', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start dictation' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
   it('shows the error banner for a failed session', async () => {
@@ -573,7 +667,7 @@ describe('SessionPopupDialog', () => {
     expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
   })
 
-  it('does not open a finished popup for a Forge loop session', async () => {
+  it('opens a finished popup for a Loop-titled session when no custom filters are set', async () => {
     const loopID = 'ses_loop'
     const { eventStream, fetchFake } = renderPopup({
       routes: buildRoutes({
@@ -592,27 +686,18 @@ describe('SessionPopupDialog', () => {
     await waitFor(() => {
       expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${loopID}`).length).toBeGreaterThanOrEqual(1)
     })
-    await waitForQuiet()
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 
-  it('does not open finished popups for pmd agent or projectmd metadata sessions', async () => {
-    const pmdAgentID = 'ses_pmd_agent'
-    const pmdMetadataID = 'ses_pmd_metadata'
+  it('opens a finished popup for a projectmd metadata session when no custom filters are set', async () => {
+    const metadataID = 'ses_projectmd_metadata'
     const { eventStream, fetchFake } = renderPopup({
       routes: buildRoutes({
         sessions: {
           ...makeSessions(),
-          [pmdAgentID]: makeSession({
-            id: pmdAgentID,
-            title: 'Validate task',
-            agent: 'pmd-validator',
-            location: { directory: repo.fullPath },
-          }),
-          [pmdMetadataID]: makeSession({
-            id: pmdMetadataID,
+          [metadataID]: makeSession({
+            id: metadataID,
             title: 'Close task',
             metadata: { 'projectmd.closer': { taskId: 't1' } },
             location: { directory: repo.fullPath },
@@ -621,14 +706,112 @@ describe('SessionPopupDialog', () => {
       }),
     })
     await connectTestEventStream(eventStream)
+    await pushEvents(eventStream, sessionExecutionSucceeded(metadataID, { directory: repo.fullPath }))
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${metadataID}`).length).toBeGreaterThanOrEqual(1)
+    })
+
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('suppresses matching finished popups when backgroundSessionPopupFilters are configured', async () => {
+    const settings = makeSettingsResponse({
+      preferences: makeUserPreferences({
+        backgroundSessionPopupFilters: {
+          titlePrefixes: ['Loop:'],
+          agents: ['pmd-*'],
+          metadataKeys: ['projectmd.*'],
+        },
+      }),
+    })
+    const filteredTitleID = 'ses_filtered_title'
+    const filteredAgentID = 'ses_filtered_agent'
+    const filteredMetadataID = 'ses_filtered_metadata'
+    const allowedID = 'ses_allowed'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        settings,
+        sessions: {
+          ...makeSessions(),
+          [filteredTitleID]: makeSession({
+            id: filteredTitleID,
+            title: 'Loop: ship-feature (1/3)',
+            location: { directory: repo.fullPath },
+          }),
+          [filteredAgentID]: makeSession({
+            id: filteredAgentID,
+            title: 'Validate task',
+            agent: 'pmd-validator',
+            location: { directory: repo.fullPath },
+          }),
+          [filteredMetadataID]: makeSession({
+            id: filteredMetadataID,
+            title: 'Close task',
+            metadata: { 'projectmd.closer': { taskId: 't1' } },
+            location: { directory: repo.fullPath },
+          }),
+          [allowedID]: makeSession({
+            id: allowedID,
+            title: 'Allowed work',
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+      ui: <PopupFiltersProbe />,
+    })
+    await waitFor(() => expect(screen.getByTestId('popup-filters')).toHaveTextContent('Loop:'))
+    await connectTestEventStream(eventStream)
     await pushEvents(
       eventStream,
-      sessionExecutionSucceeded(pmdAgentID, { directory: repo.fullPath }),
-      sessionExecutionSucceeded(pmdMetadataID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredTitleID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredAgentID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(filteredMetadataID, { directory: repo.fullPath }),
     )
     await waitFor(() => {
-      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdAgentID}`).length).toBeGreaterThanOrEqual(1)
-      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${pmdMetadataID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredTitleID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredAgentID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${filteredMetadataID}`).length).toBeGreaterThanOrEqual(1)
+    })
+    await waitForQuiet()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session finished')).not.toBeInTheDocument()
+
+    await pushEvents(eventStream, sessionExecutionSucceeded(allowedID, { directory: repo.fullPath }))
+    expect(await screen.findByText('Session finished', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('suppresses finished popups for generic automation and unattended metadata automatically', async () => {
+    const automationID = 'ses_automation'
+    const unattendedID = 'ses_unattended'
+    const { eventStream, fetchFake } = renderPopup({
+      routes: buildRoutes({
+        sessions: {
+          ...makeSessions(),
+          [automationID]: makeSession({
+            id: automationID,
+            title: 'Automation work',
+            metadata: { automation: 'nightly' },
+            location: { directory: repo.fullPath },
+          }),
+          [unattendedID]: makeSession({
+            id: unattendedID,
+            title: 'Unattended work',
+            metadata: { unattended: true },
+            location: { directory: repo.fullPath },
+          }),
+        },
+      }),
+    })
+    await connectTestEventStream(eventStream)
+    await pushEvents(
+      eventStream,
+      sessionExecutionSucceeded(automationID, { directory: repo.fullPath }),
+      sessionExecutionSucceeded(unattendedID, { directory: repo.fullPath }),
+    )
+    await waitFor(() => {
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${automationID}`).length).toBeGreaterThanOrEqual(1)
+      expect(fetchFake.findRequests('GET', `/api/opencode/api/session/${unattendedID}`).length).toBeGreaterThanOrEqual(1)
     })
     await waitForQuiet()
 

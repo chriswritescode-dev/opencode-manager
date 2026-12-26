@@ -427,6 +427,11 @@ describe('PromptInput phone dictation', () => {
 
     await act(async () => {
       fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(dictationMic()).toBeEnabled()
+    expect(dictationMic()).toHaveAttribute('aria-pressed', 'true')
+
+    await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
       fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
     })
@@ -434,6 +439,36 @@ describe('PromptInput phone dictation', () => {
     expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
     expect(fetchFake.findRequests('POST', '/api/stt/transcribe')).toHaveLength(0)
+  })
+
+  it('locks into the scope bar when pointer capture is lost mid-press', async () => {
+    const { recorder } = await renderPhoneDictation()
+    recorder.getUserMedia.mockImplementation(() => new Promise<never>(() => undefined))
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
+      fireEvent.lostPointerCapture(dictationMic(), { pointerId: 1 })
+    })
+
+    expect(await screen.findByTestId('dictation-scope-bar')).toBeInTheDocument()
+  })
+
+  it('resets to idle when microphone startup fails', async () => {
+    const { recorder } = await renderPhoneDictation()
+    recorder.getUserMedia.mockRejectedValue(new Error('permission denied'))
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await waitFor(() => expect(dictationMic()).not.toHaveAttribute('aria-pressed'))
+    expect(dictationMic()).toBeEnabled()
+
+    await act(async () => {
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    expect(screen.queryByTestId('dictation-scope-bar')).toBeNull()
   })
 
   it('cancels on a left swipe without inserting or sending', async () => {

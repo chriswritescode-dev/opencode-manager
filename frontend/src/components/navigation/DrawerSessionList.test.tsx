@@ -551,7 +551,7 @@ describe('DrawerSessionList', () => {
     expect(pinned.queryByText('Assistant')).not.toBeInTheDocument()
   })
 
-  it('shows a collapsible recent-across-servers section when a remote server is connected', async () => {
+  it('merges recent-across-servers entries into Recents with server labels and no duplicates', async () => {
     useSessionAttentionStore.setState({
       ...useSessionAttentionStore.getState(),
       records: { [`${LOCAL_OPENCODE_SERVER_ID}:s-hidden`]: { hidden: true } },
@@ -578,43 +578,110 @@ describe('DrawerSessionList', () => {
       extraRoutes: remoteRoutes,
     })
 
-    const section = await screen.findByRole('region', { name: 'Recent across servers' })
-    await within(section).findByText('Remote newest session')
+    await screen.findByText('Remote newest session')
 
-    const rows = within(section)
-      .getAllByRole('button')
-      .filter((button) => !button.hasAttribute('aria-haspopup') && !button.hasAttribute('aria-expanded'))
+    expect(screen.queryByRole('region', { name: 'Recent across servers' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Recent across servers')).not.toBeInTheDocument()
+
+    const pinnedRowsList = pinnedRows()
+    expect(pinnedRowsList[0].textContent).toContain('Assistant')
+    expect(pinnedRowsList[1].textContent).toContain('Pinned session')
+
+    const rows = await waitFor(() => {
+      const current = recentsRows()
+      expect(current).toHaveLength(3)
+      return current
+    })
     expect(rows.map((row) => row.textContent ?? '')).toEqual([
       expect.stringContaining('Remote newest session'),
       expect.stringContaining('Alpha newest session'),
       expect.stringContaining('Older beta session'),
-      expect.stringContaining('Pinned session'),
     ])
+    expect(rows.some((row) => row.textContent?.includes('Pinned session'))).toBe(false)
+    expect(rows.some((row) => row.textContent?.includes('Hidden session'))).toBe(false)
+    expect(new Set(rows.map((row) => row.textContent)).size).toBe(3)
+
     expect(within(rows[0]).getByText('Remote Alpha')).toHaveClass('text-highlight')
     expect(within(rows[0]).getByText('· Remote')).toHaveClass('text-muted-foreground')
     expect(within(rows[1]).getByText('Alpha')).toHaveClass('text-highlight')
     expect(within(rows[1]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
+    expect(within(rows[2]).getByText('Beta')).toHaveClass('text-highlight')
+    expect(within(rows[2]).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
 
-    const header = within(section).getByRole('button', { name: /Recent across servers/ })
-    expect(header).toHaveAttribute('aria-expanded', 'true')
-    expect(within(header).getByText('4')).toBeInTheDocument()
-
-    await user.click(header)
-
-    expect(header).toHaveAttribute('aria-expanded', 'false')
-    expect(within(section).queryByText('Remote newest session')).not.toBeInTheDocument()
-    expect(readStoredValue('oc:navigation:cross-server-recents-collapsed')).toBe('true')
-
-    await user.click(header)
-
-    expect(header).toHaveAttribute('aria-expanded', 'true')
-    await user.click(within(section).getByText('Remote newest session').closest('button')!)
+    await user.click(within(rows[0]).getByText('Remote newest session').closest('button')!)
     await waitFor(() =>
       expect(capturedPathname.current).toBe('/servers/srv_remote/sessions/s-remote-new'),
     )
   })
 
-  it('hides the recent-across-servers section when no remote server is connected', async () => {
+  it('keeps older local sessions below the cross-server cap without duplicates', async () => {
+    const connectedStatus: OpenCodeServerStatus = {
+      serverId: remoteServer.id,
+      connected: true,
+      version: null,
+      error: null,
+    }
+    const remoteSessions = [
+      createSession('s-remote-1', 'Remote one', remoteProject.canonical, 30000, {
+        projectID: remoteProject.id,
+      }),
+      createSession('s-remote-2', 'Remote two', remoteProject.canonical, 29000, {
+        projectID: remoteProject.id,
+      }),
+      createSession('s-remote-3', 'Remote three', remoteProject.canonical, 28000, {
+        projectID: remoteProject.id,
+      }),
+    ]
+    const localSessions = Array.from({ length: 10 }, (_, index) =>
+      createSession(
+        `s-local-${index + 1}`,
+        `Local session ${index + 1}`,
+        index % 2 === 0 ? '/repos/a' : '/repos/b',
+        27000 - index * 1000,
+      ),
+    )
+    const remoteRoutes: FetchRoute[] = [
+      {
+        method: 'GET',
+        path: `/api/opencode/servers/${remoteServer.id}/api/session`,
+        respond: () => ({ json: { data: remoteSessions, cursor: {} } }),
+      },
+    ]
+    renderDrawer({
+      sessions: localSessions,
+      pins: [],
+      servers: [remoteServer],
+      statuses: [connectedStatus],
+      extraRoutes: remoteRoutes,
+    })
+
+    await screen.findByText('Remote one')
+    const rows = await waitFor(() => {
+      const current = recentsRows()
+      expect(current).toHaveLength(13)
+      return current
+    })
+    const titles = rows.map((row) => row.textContent ?? '')
+    expect(titles).toEqual([
+      expect.stringContaining('Remote one'),
+      expect.stringContaining('Remote two'),
+      expect.stringContaining('Remote three'),
+      ...Array.from({ length: 10 }, (_, index) =>
+        expect.stringContaining(`Local session ${index + 1}`),
+      ),
+    ])
+    expect(new Set(titles).size).toBe(13)
+
+    for (const row of rows.slice(0, 3)) {
+      expect(within(row).getByText('Remote Alpha')).toHaveClass('text-highlight')
+      expect(within(row).getByText('· Remote')).toHaveClass('text-muted-foreground')
+    }
+    for (const row of rows.slice(3)) {
+      expect(within(row).getByText(`· ${LOCAL_SERVER_LABEL}`)).toHaveClass('text-muted-foreground')
+    }
+  })
+
+  it('omits server labels from Recents when no remote server is connected', async () => {
     renderDrawer({
       servers: [remoteServer],
       statuses: [{ serverId: remoteServer.id, connected: false, version: null, error: null }],
@@ -622,5 +689,10 @@ describe('DrawerSessionList', () => {
 
     await screen.findByText('Alpha newest session')
     expect(screen.queryByRole('region', { name: 'Recent across servers' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Recent across servers')).not.toBeInTheDocument()
+    for (const row of recentsRows()) {
+      expect(row.textContent).not.toContain(`· ${LOCAL_SERVER_LABEL}`)
+      expect(within(row).queryByText(`· ${LOCAL_SERVER_LABEL}`)).not.toBeInTheDocument()
+    }
   })
 })

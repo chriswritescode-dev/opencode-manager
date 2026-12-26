@@ -50,6 +50,7 @@ export interface UseAllServerRecentSessionsOptions {
   enabled?: boolean
   limit?: number
   includeIndicators?: boolean
+  excludeKeys?: ReadonlySet<string>
 }
 
 export interface AllServerRecentSessionsResult {
@@ -189,6 +190,7 @@ interface SelectTopRecentCandidatesInput {
   repoByDirectory: ReadonlyMap<string, Repo>
   repoByProjectId: ReadonlyMap<string, Repo>
   hiddenKeys: ReadonlySet<string>
+  excludedKeys: ReadonlySet<string>
   limit: number
 }
 
@@ -200,6 +202,7 @@ function selectTopRecentCandidates(input: SelectTopRecentCandidatesInput): TopRe
     repoByDirectory,
     repoByProjectId,
     hiddenKeys,
+    excludedKeys,
     limit,
   } = input
   if (limit <= 0) return []
@@ -221,7 +224,7 @@ function selectTopRecentCandidates(input: SelectTopRecentCandidatesInput): TopRe
       const worst = heap[0]
       if (heap.length >= limit && worst && activityAt <= worst.activityAt) continue
       const sessionAttentionKey = attentionKey(server.id, session.id)
-      if (hiddenKeys.has(sessionAttentionKey)) continue
+      if (hiddenKeys.has(sessionAttentionKey) || excludedKeys.has(sessionAttentionKey)) continue
       let repo: Repo | null = null
       if (server.isLocal) {
         const matchedRepo = resolveLocalSessionRepo({
@@ -304,6 +307,7 @@ export function useAllServerRecentSessions(
   const requestedEnabled = options.enabled ?? true
   const limit = options.limit ?? CROSS_SERVER_RECENT_LIMIT
   const includeIndicators = options.includeIndicators ?? true
+  const excludeKeys = options.excludeKeys ?? EMPTY_STRING_SET
   const { servers } = useOpenCodeServers()
   const { statusById } = useOpenCodeServerStatuses()
 
@@ -399,11 +403,13 @@ export function useAllServerRecentSessions(
       repoByDirectory,
       repoByProjectId,
       hiddenKeys,
+      excludedKeys: excludeKeys,
       limit,
     })
   }, [
     activeServers,
     enabled,
+    excludeKeys,
     hiddenSignature,
     limit,
     remoteProjectIndexes,

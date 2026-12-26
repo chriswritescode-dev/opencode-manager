@@ -1,17 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMobile } from '@/hooks/useMobile'
 import { useSettings } from '@/hooks/useSettings'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { MANAGER_COLOR_THEME_ID, OPENCODE_THEMES, isColorThemeId } from '@opencode-manager/shared/themes'
-import { DEFAULT_TRANSCRIPT_VERBOSITY, UserPreferencesSchema, LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
+import { DEFAULT_TRANSCRIPT_VERBOSITY, UserPreferencesSchema, LOCAL_OPENCODE_SERVER_ID, type BackgroundSessionPopupFilters } from '@opencode-manager/shared/schemas'
 import { readNewSessionDefault, writeNewSessionDefault, type NewSessionDefaultMode } from '@/components/session/newSessionDefault'
+import { parsePopupFilterPatterns } from '@/lib/backgroundSessionPopupQueue'
 
 const themePreferenceSchema = UserPreferencesSchema.pick({ theme: true })
 const fontSizePreferenceSchema = UserPreferencesSchema.pick({ fontSize: true })
 const transcriptVerbosityPreferenceSchema = UserPreferencesSchema.pick({ transcriptVerbosity: true })
 import { ChevronRight, Loader2 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -19,6 +22,7 @@ import { RadioOptionGroup } from '@/components/ui/radio-option-group'
 import { SessionAutomationSettings } from './SessionAutomationSettings'
 import { WalkthroughSettings } from './WalkthroughSettings'
 import { ActivitySettings } from './ActivitySettings'
+import { SettingsDisclosure } from './SettingsDisclosure'
 
 export function GeneralSettings() {
   const { preferences, isLoading, updateSettings, isUpdating } = useSettings()
@@ -221,6 +225,13 @@ export function GeneralSettings() {
           />
         </div>
 
+        {(preferences?.backgroundSessionPopups ?? true) && (
+          <BackgroundPopupFiltersSection
+            filters={preferences?.backgroundSessionPopupFilters}
+            onChange={(filters) => updateSettings({ backgroundSessionPopupFilters: filters })}
+          />
+        )}
+
         {!preferences?.simpleChatMode && (
           <>
             <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -338,5 +349,129 @@ export function GeneralSettings() {
 
       <ActivitySettings />
     </div>
+  )
+}
+
+interface BackgroundPopupFiltersSectionProps {
+  filters: BackgroundSessionPopupFilters | undefined
+  onChange: (filters: BackgroundSessionPopupFilters) => void
+}
+
+function samePatterns(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index])
+}
+
+function BackgroundPopupFiltersSection({ filters, onChange }: BackgroundPopupFiltersSectionProps) {
+  const titlePrefixes = filters?.titlePrefixes ?? []
+  const agents = filters?.agents ?? []
+  const metadataKeys = filters?.metadataKeys ?? []
+  const ruleCount = titlePrefixes.length + agents.length + metadataKeys.length
+  const titleKey = titlePrefixes.join(', ')
+  const agentKey = agents.join(', ')
+  const metadataKey = metadataKeys.join(', ')
+  const [titleDraft, setTitleDraft] = useState(titleKey)
+  const [agentDraft, setAgentDraft] = useState(agentKey)
+  const [metadataDraft, setMetadataDraft] = useState(metadataKey)
+
+  useEffect(() => {
+    setTitleDraft(titleKey)
+  }, [titleKey])
+
+  useEffect(() => {
+    setAgentDraft(agentKey)
+  }, [agentKey])
+
+  useEffect(() => {
+    setMetadataDraft(metadataKey)
+  }, [metadataKey])
+
+  const commit = (
+    field: 'titlePrefixes' | 'agents' | 'metadataKeys',
+    draft: string,
+    saved: readonly string[],
+    setDraft: (value: string) => void,
+  ) => {
+    const parsed = parsePopupFilterPatterns(draft)
+    setDraft(parsed.join(', '))
+    if (samePatterns(parsed, saved)) return
+    onChange({
+      titlePrefixes: field === 'titlePrefixes' ? parsed : titlePrefixes,
+      agents: field === 'agents' ? parsed : agents,
+      metadataKeys: field === 'metadataKeys' ? parsed : metadataKeys,
+    })
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>, commitField: () => void) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    commitField()
+  }
+
+  return (
+    <SettingsDisclosure
+      title="Ignored finished sessions"
+      contentClassName="pb-3"
+      meta={
+        ruleCount > 0 ? (
+          <Badge variant="outline" className="text-xs">
+            {ruleCount} {ruleCount === 1 ? 'rule' : 'rules'}
+          </Badge>
+        ) : undefined
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Hidden agents, subagents, and automated sessions are always skipped. Add custom rules separated by commas (* matches any characters).
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="popupIgnoreTitlePrefixes">Title prefixes</Label>
+            <Input
+              id="popupIgnoreTitlePrefixes"
+              value={titleDraft}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onBlur={() => commit('titlePrefixes', titleDraft, titlePrefixes, setTitleDraft)}
+              onKeyDown={(event) =>
+                handleKeyDown(event, () =>
+                  commit('titlePrefixes', titleDraft, titlePrefixes, setTitleDraft),
+                )
+              }
+              placeholder="Loop:, audit:, Scheduled:"
+              className="text-[16px] sm:text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="popupIgnoreAgents">Agents</Label>
+            <Input
+              id="popupIgnoreAgents"
+              value={agentDraft}
+              onChange={(event) => setAgentDraft(event.target.value)}
+              onBlur={() => commit('agents', agentDraft, agents, setAgentDraft)}
+              onKeyDown={(event) =>
+                handleKeyDown(event, () => commit('agents', agentDraft, agents, setAgentDraft))
+              }
+              placeholder="pmd-*, *-loop"
+              className="text-[16px] sm:text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="popupIgnoreMetadataKeys">Metadata keys</Label>
+            <Input
+              id="popupIgnoreMetadataKeys"
+              value={metadataDraft}
+              onChange={(event) => setMetadataDraft(event.target.value)}
+              onBlur={() => commit('metadataKeys', metadataDraft, metadataKeys, setMetadataDraft)}
+              onKeyDown={(event) =>
+                handleKeyDown(event, () =>
+                  commit('metadataKeys', metadataDraft, metadataKeys, setMetadataDraft),
+                )
+              }
+              placeholder="projectmd.*, myplugin.*"
+              className="text-[16px] sm:text-sm"
+            />
+          </div>
+        </div>
+      </div>
+    </SettingsDisclosure>
   )
 }

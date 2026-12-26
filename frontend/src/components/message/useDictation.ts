@@ -1,9 +1,11 @@
-import { useCallback, useContext, useEffect, useRef } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { TTSContext } from '@/contexts/tts-context'
 import { useSTT } from '@/hooks/useSTT'
 import { showToast } from '@/lib/toast'
+import { dictationGesture, initialDictationGesture, type DictationGestureEvent, type DictationPhase } from './dictationGesture'
 
 const FINISH_TIMEOUT_MS = 30_000
+const MIN_HOLD_RECORDING_MS = 150
 
 export function useDictation(userId = 'default') {
   const {
@@ -79,12 +81,12 @@ export function useDictation(userId = 'default') {
     }
   }, [isRecording])
 
-  const start = useCallback(async () => {
+  const start = useCallback((): Promise<boolean> => {
     stopTts?.()
     clear()
     textRef.current = ''
     startedHereRef.current = true
-    await startRecording()
+    return startRecording()
   }, [clear, startRecording, stopTts])
 
   const finish = useCallback((): Promise<string> => {
@@ -124,5 +126,134 @@ export function useDictation(userId = 'default') {
     finish,
     cancel,
     reset,
+  }
+}
+
+export interface UseDictationGestureOptions {
+  onInsert: (text: string) => void
+  onSend: (text: string) => void
+  disabled?: boolean
+  userId?: string
+}
+
+export function useDictationGesture({ onInsert, onSend, disabled, userId }: UseDictationGestureOptions) {
+  const [dictationPhase, setDictationPhase] = useState<DictationPhase>('idle')
+  const dictationGestureRef = useRef(initialDictationGesture)
+  const dictationRecordingStartedAtRef = useRef(0)
+  const {
+    start: startDictation,
+    finish: finishDictation,
+    cancel: abortDictation,
+    isProcessing,
+    isStarting,
+    isRecording,
+    isEnabled,
+    isSupported,
+  } = useDictation(userId)
+
+  useEffect(() => {
+    if (isRecording) {
+      if (dictationRecordingStartedAtRef.current === 0) {
+        dictationRecordingStartedAtRef.current = Date.now()
+      }
+    } else {
+      dictationRecordingStartedAtRef.current = 0
+    }
+  }, [isRecording])
+
+  const applyDictationGesture = useCallback((event: DictationGestureEvent) => {
+    const result = dictationGesture(dictationGestureRef.current, event)
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    return result.action
+  }, [])
+
+  const completeDictation = useCallback((mode: 'send' | 'insert') => {
+    applyDictationGesture({ type: 'stop' })
+    void finishDictation().then((text) => {
+      if (mode === 'send') onSend(text)
+      else onInsert(text)
+    }).catch(() => undefined)
+  }, [applyDictationGesture, finishDictation, onInsert, onSend])
+
+  const cancelDictation = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (disabled || isProcessing || isStarting) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const action = applyDictationGesture({ type: 'press', x: event.clientX, y: event.clientY, at: Date.now() })
+    if (action === 'start') {
+      void startDictation().then((started) => {
+        if (!started) applyDictationGesture({ type: 'reset' })
+      })
+    }
+  }, [applyDictationGesture, disabled, isProcessing, isStarting, startDictation])
+
+  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const action = applyDictationGesture({ type: 'move', x: event.clientX, y: event.clientY })
+    if (action === 'cancel') abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const result = dictationGesture(dictationGestureRef.current, {
+      type: 'release',
+      x: event.clientX,
+      y: event.clientY,
+      at: Date.now(),
+    })
+    if (
+      result.action === 'send' &&
+      (isStarting || !isRecording || Date.now() - dictationRecordingStartedAtRef.current < MIN_HOLD_RECORDING_MS)
+    ) {
+      applyDictationGesture({ type: 'lock' })
+      return
+    }
+    dictationGestureRef.current = result.state
+    setDictationPhase(result.state.phase)
+    if (result.action === 'send') completeDictation('send')
+    else if (result.action === 'cancel') abortDictation()
+  }, [applyDictationGesture, completeDictation, abortDictation, isRecording, isStarting])
+
+  const handlePointerCancel = useCallback(() => {
+    applyDictationGesture({ type: 'cancel' })
+    abortDictation()
+  }, [applyDictationGesture, abortDictation])
+
+  const handleLostPointerCapture = useCallback(() => {
+    const phase = dictationGestureRef.current.phase
+    if (phase === 'pressing' || phase === 'holding') {
+      applyDictationGesture({ type: 'lock' })
+    }
+  }, [applyDictationGesture])
+
+  const isActiveGesture = dictationPhase === 'pressing' || dictationPhase === 'holding'
+  const isListening = isRecording || isStarting || isActiveGesture
+  const isTranscribing = isProcessing && !isStarting && !isActiveGesture
+
+  return {
+    isLocked: dictationPhase === 'locked',
+    isProcessing: isTranscribing,
+    isListening,
+    isEnabled,
+    isSupported,
+    micProps: {
+      disabled: Boolean(disabled),
+      isProcessing: isTranscribing,
+      isListening,
+      onPointerDown: handlePointerDown,
+      onPointerMove: handlePointerMove,
+      onPointerUp: handlePointerUp,
+      onPointerCancel: handlePointerCancel,
+      onLostPointerCapture: handleLostPointerCapture,
+    },
+    scopeBarProps: {
+      onCancel: cancelDictation,
+      onStop: () => completeDictation('insert'),
+      onSend: () => completeDictation('send'),
+    },
   }
 }

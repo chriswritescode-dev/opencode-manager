@@ -6,6 +6,8 @@ import {
   createBackgroundSessionPopupQueue,
   isAutomatedBackgroundSession,
   isPopupSurfaceReady,
+  matchesWildcard,
+  parsePopupFilterPatterns,
   resolveRootSessionIdFromParents,
   type BackgroundPopupItem,
   type BackgroundPopupQueue,
@@ -186,42 +188,30 @@ describe('collectActiveRootSessionIds', () => {
   })
 })
 
+describe('matchesWildcard', () => {
+  it('matches case-insensitively with zero or more wildcard characters', () => {
+    expect(matchesWildcard('pmd-Validator', 'PMD-*')).toBe(true)
+    expect(matchesWildcard('build', 'pmd-*')).toBe(false)
+    expect(matchesWildcard('code-loop', '*-loop')).toBe(true)
+    expect(matchesWildcard('loop', '*')).toBe(true)
+    expect(matchesWildcard('', '*')).toBe(true)
+    expect(matchesWildcard('abc', 'a*c')).toBe(true)
+    expect(matchesWildcard('abc', 'a*b')).toBe(false)
+  })
+})
+
+describe('parsePopupFilterPatterns', () => {
+  it('splits on commas and newlines, trims, drops empties, and dedupes case-insensitively', () => {
+    expect(parsePopupFilterPatterns(' Loop: , audit:,\nLOOP:\n\nloop:, , plan')).toEqual([
+      'Loop:',
+      'audit:',
+      'plan',
+    ])
+    expect(parsePopupFilterPatterns('')).toEqual([])
+  })
+})
+
 describe('isAutomatedBackgroundSession', () => {
-  it('excludes Forge loop titles', () => {
-    expect(isAutomatedBackgroundSession({ title: 'Loop: ship-feature (1/3)' })).toBe(true)
-    expect(isAutomatedBackgroundSession({ title: 'audit: nightly check' })).toBe(true)
-    expect(isAutomatedBackgroundSession({ title: 'action: deploy' })).toBe(true)
-    expect(isAutomatedBackgroundSession({ title: '  Loop: indented loop' })).toBe(true)
-  })
-
-  it('excludes Forge loop agents', () => {
-    for (const agent of [
-      'code-loop',
-      'lead-loop',
-      'auditor-loop',
-      'opencode-code-loop',
-      'opencode-lead-loop',
-      'opencode-auditor-loop',
-    ]) {
-      expect(isAutomatedBackgroundSession({ agent })).toBe(true)
-    }
-  })
-
-  it('excludes pmd agents', () => {
-    expect(isAutomatedBackgroundSession({ agent: 'pmd-planner' })).toBe(true)
-    expect(isAutomatedBackgroundSession({ agent: 'pmd-validator' })).toBe(true)
-    expect(isAutomatedBackgroundSession({ agent: 'pmd-closer' })).toBe(true)
-  })
-
-  it('excludes projectmd metadata keys', () => {
-    expect(
-      isAutomatedBackgroundSession({ metadata: { 'projectmd.modelChain': 'default' } }),
-    ).toBe(true)
-    expect(
-      isAutomatedBackgroundSession({ metadata: { 'projectmd.closer': { taskId: 't1' } } }),
-    ).toBe(true)
-  })
-
   it('excludes generic automation metadata', () => {
     expect(isAutomatedBackgroundSession({ metadata: { automation: 'nightly' } })).toBe(true)
     expect(isAutomatedBackgroundSession({ metadata: { unattended: true } })).toBe(true)
@@ -230,6 +220,102 @@ describe('isAutomatedBackgroundSession', () => {
 
   it('excludes walkthrough helper titles', () => {
     expect(isAutomatedBackgroundSession({ title: 'Walkthrough · refactor' })).toBe(true)
+  })
+
+  it('excludes sessions using collected hidden agent and subagent ids', () => {
+    const excluded = collectExcludedAutomatedAgentIds([
+      { id: 'internal', name: 'Internal', mode: 'primary', hidden: true },
+      { id: 'helper', name: 'Helper', mode: 'subagent', hidden: false },
+    ])
+    const options = { excludedAgentIds: excluded }
+    expect(isAutomatedBackgroundSession({ agent: 'internal' }, options)).toBe(true)
+    expect(isAutomatedBackgroundSession({ agent: 'helper' }, options)).toBe(true)
+    expect(isAutomatedBackgroundSession({ agent: 'build' }, options)).toBe(false)
+  })
+
+  it('does not exclude third-party plugin sessions without custom filters', () => {
+    expect(isAutomatedBackgroundSession({ title: 'Loop: ship-feature (1/3)' })).toBe(false)
+    expect(isAutomatedBackgroundSession({ title: 'audit: nightly check' })).toBe(false)
+    expect(isAutomatedBackgroundSession({ agent: 'pmd-validator' })).toBe(false)
+    expect(isAutomatedBackgroundSession({ agent: 'code-loop' })).toBe(false)
+    expect(
+      isAutomatedBackgroundSession({ metadata: { 'projectmd.closer': { taskId: 't1' } } }),
+    ).toBe(false)
+  })
+
+  it('applies custom title prefix filters with plain and wildcard patterns', () => {
+    expect(
+      isAutomatedBackgroundSession(
+        { title: '  audit: nightly check' },
+        { filters: { titlePrefixes: ['AUDIT:'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { title: 'Loop: ship-feature (1/3)' },
+        { filters: { titlePrefixes: ['Loop:*'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { title: 'Regular work' },
+        { filters: { titlePrefixes: ['Loop:*'] } },
+      ),
+    ).toBe(false)
+  })
+
+  it('applies custom agent filters with exact and wildcard patterns', () => {
+    expect(
+      isAutomatedBackgroundSession(
+        { agent: 'pmd-validator' },
+        { filters: { agents: ['pmd-validator'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { agent: 'pmd-closer' },
+        { filters: { agents: ['pmd-*'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { agent: 'code-loop' },
+        { filters: { agents: ['*-loop'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { agent: 'build' },
+        { filters: { agents: ['pmd-*', '*-loop'] } },
+      ),
+    ).toBe(false)
+  })
+
+  it('applies custom metadata key filters with exact, trailing dot, and wildcard patterns', () => {
+    expect(
+      isAutomatedBackgroundSession(
+        { metadata: { 'projectmd.closer': { taskId: 't1' } } },
+        { filters: { metadataKeys: ['projectmd.closer'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { metadata: { 'projectmd.modelChain': 'default' } },
+        { filters: { metadataKeys: ['projectmd.'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { metadata: { 'myplugin.task': '1' } },
+        { filters: { metadataKeys: ['myplugin.*'] } },
+      ),
+    ).toBe(true)
+    expect(
+      isAutomatedBackgroundSession(
+        { metadata: { source: 'web' } },
+        { filters: { metadataKeys: ['projectmd.*', 'myplugin.*'] } },
+      ),
+    ).toBe(false)
   })
 
   it('keeps regular interactive sessions', () => {
@@ -258,14 +344,6 @@ describe('collectExcludedAutomatedAgentIds', () => {
   it('handles empty input', () => {
     expect(collectExcludedAutomatedAgentIds(undefined).size).toBe(0)
     expect(collectExcludedAutomatedAgentIds([]).size).toBe(0)
-  })
-
-  it('excludes sessions using collected agent ids', () => {
-    const excluded = collectExcludedAutomatedAgentIds([
-      { id: 'internal', name: 'Internal', mode: 'primary', hidden: true },
-    ])
-    expect(isAutomatedBackgroundSession({ agent: 'internal' }, excluded)).toBe(true)
-    expect(isAutomatedBackgroundSession({ agent: 'build' }, excluded)).toBe(false)
   })
 })
 

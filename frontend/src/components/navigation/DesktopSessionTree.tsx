@@ -10,8 +10,10 @@ import { useSessionSearch } from '@/hooks/useSessionSearch'
 import { useSessionPins } from '@/hooks/useSessionPins'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { RemoteProjectNavList } from '@/components/navigation/RemoteProjectNav'
-import { CrossServerRecentSection } from '@/components/navigation/CrossServerRecentSection'
-import type { CrossServerRecentEntry } from '@/hooks/useAllServerRecentSessions'
+import {
+  useAllServerRecentSessions,
+  type CrossServerRecentEntry,
+} from '@/hooks/useAllServerRecentSessions'
 import {
   LocalRepoNewSessionButton,
   RepoNavGroup,
@@ -26,6 +28,7 @@ import {
   getActiveRepoId,
   isCurrentSessionItem,
   isRepoReady,
+  type SidebarSessionItem,
 } from '@/components/navigation/sidebar-session-tree'
 import { getRepoPath, parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
 import { getRepoDisplayName } from '@/lib/utils'
@@ -66,6 +69,50 @@ function isCurrentCrossServerEntry(entry: CrossServerRecentEntry, pathname: stri
   }
   const route = parseServerSessionRoute(pathname)
   return route?.serverId === entry.serverId && route.sessionId === entry.session.id
+}
+
+function toSidebarItem(entry: CrossServerRecentEntry): SidebarSessionItem {
+  return {
+    key: entry.key,
+    session: entry.session,
+    repoId: entry.repo?.id ?? 0,
+    serverId: entry.serverId === LOCAL_OPENCODE_SERVER_ID ? undefined : entry.serverId,
+    repoLabel: `${entry.projectName} · ${entry.serverName}`,
+    branchLabel: null,
+    isWorktree: false,
+    isPinned: entry.isPinned,
+    path: entry.path,
+  }
+}
+
+function RecentAcrossServersRows({
+  enabled,
+  isCurrent,
+  onSelectSession,
+}: {
+  enabled: boolean
+  isCurrent: (entry: CrossServerRecentEntry) => boolean
+  onSelectSession: (path: string) => void
+}) {
+  const { hasMultipleServers, entries } = useAllServerRecentSessions({ enabled })
+
+  if (!hasMultipleServers || entries.length === 0) return null
+
+  return (
+    <div role="region" aria-label="Recent sessions" className="border-b border-border">
+      {entries.map((entry) => (
+        <SessionNavRow
+          key={entry.key}
+          item={toSidebarItem(entry)}
+          isCurrent={isCurrent(entry)}
+          onSelect={onSelectSession}
+          repoLabel={entry.projectName}
+          serverLabel={entry.serverName}
+          stackRepoLabel
+        />
+      ))}
+    </div>
+  )
 }
 
 function SessionTreeLayout({
@@ -194,8 +241,7 @@ function LocalSessionTree() {
       draft={draft}
       onDraftChange={handleSearchChange}
       topSection={
-        <CrossServerRecentSection
-          variant="sidebar"
+        <RecentAcrossServersRows
           enabled={!trimmedDraft}
           isCurrent={(entry) => isCurrentCrossServerEntry(entry, location.pathname)}
           onSelectSession={navigate}
@@ -239,8 +285,7 @@ function RemoteSessionTree({ serverId }: { serverId: string }) {
       draft={draft}
       onDraftChange={setDraft}
       topSection={
-        <CrossServerRecentSection
-          variant="sidebar"
+        <RecentAcrossServersRows
           enabled={!trimmedDraft}
           isCurrent={(entry) => isCurrentCrossServerEntry(entry, location.pathname)}
           onSelectSession={navigate}
