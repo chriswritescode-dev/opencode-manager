@@ -5,7 +5,7 @@ import {
 } from '@opencode-manager/shared/schemas'
 import type { CreatePreviewSessionResponse, PreviewPortsResponse } from '@opencode-manager/shared/types'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 
 function previewPortsQueryKey(directory: string | undefined) {
   return ['previewPorts', directory ?? null] as const
@@ -18,11 +18,7 @@ function listPreviewPorts(directory?: string): Promise<PreviewPortsResponse> {
 }
 
 export function createPreviewSession(port: number): Promise<CreatePreviewSessionResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/preview/sessions`, CreatePreviewSessionResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ port }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/preview/sessions`, CreatePreviewSessionResponseSchema, jsonRequestOptions('POST', { port }))
 }
 
 export interface UsePreviewPortsOptions {

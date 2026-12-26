@@ -3,7 +3,7 @@ import { z } from "zod";
 import { JsonValueSchema, type JsonValue } from "@opencode-manager/shared/utils";
 import { CredentialStatusResponseSchema } from "@opencode-manager/shared/schemas";
 import { decodeModelPreference, toModelPreference } from "@opencode-manager/shared/opencode";
-import { fetchWrapper } from "./fetchWrapper";
+import { fetchWrapper, jsonRequestOptions } from "./fetchWrapper";
 import { callOpenCode } from "./opencodeApi";
 import {
   compareCatalogModels,
@@ -139,11 +139,7 @@ export async function saveOpenCodeModelVariant(
   model: ModelSelection,
   value?: string | null,
 ): Promise<OpenCodeModelState> {
-  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ variant: { model, value: value ?? null } }),
-  });
+  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, jsonRequestOptions('POST', { variant: { model, value: value ?? null } }));
   return modelStateFromDocument(document);
 }
 
@@ -153,29 +149,17 @@ export async function getOpenCodeModelState(): Promise<OpenCodeModelState> {
 }
 
 export async function addOpenCodeRecentModel(model: ModelSelection): Promise<OpenCodeModelState> {
-  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ recent: model }),
-  });
+  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, jsonRequestOptions('POST', { recent: model }));
   return modelStateFromDocument(document);
 }
 
 export async function removeOpenCodeRecentModel(model: ModelSelection): Promise<OpenCodeModelState> {
-  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ removeRecent: model }),
-  });
+  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, jsonRequestOptions('POST', { removeRecent: model }));
   return modelStateFromDocument(document);
 }
 
 export async function toggleOpenCodeFavoriteModel(model: ModelSelection): Promise<OpenCodeModelState> {
-  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ favorite: model }),
-  });
+  const document = await fetchWrapper(`${API_BASE_URL}/api/providers/model-state`, JsonValueSchema, jsonRequestOptions('POST', { favorite: model }));
   return modelStateFromDocument(document);
 }
 
@@ -205,11 +189,7 @@ export const providerCredentialsApi = {
   },
 
   set: async (providerId: string, apiKey: string, answer?: FormAnswer): Promise<void> => {
-    await fetchWrapper(`${API_BASE_URL}/api/providers/${providerId}/credentials`, successResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey, answer }),
-    });
+    await fetchWrapper(`${API_BASE_URL}/api/providers/${providerId}/credentials`, successResponseSchema, jsonRequestOptions('POST', { apiKey, answer }));
   },
 
   delete: async (providerId: string): Promise<void> => {

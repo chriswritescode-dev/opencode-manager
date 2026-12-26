@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper, fetchWrapperBlob } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperBlob, jsonRequestOptions } from './fetchWrapper'
 
 const ttsModelsResponseSchema = z.object({ models: z.array(z.string()), cached: z.boolean() })
 const ttsVoicesResponseSchema = z.object({ voices: z.array(z.string()), cached: z.boolean() })
@@ -51,12 +51,6 @@ export const ttsApi = {
   },
 
   synthesize: async (text: string, userId = 'default', signal?: AbortSignal): Promise<Blob> => {
-    return fetchWrapperBlob(`${API_BASE_URL}/api/tts/synthesize`, {
-      method: 'POST',
-      params: { userId },
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal,
-    })
+    return fetchWrapperBlob(`${API_BASE_URL}/api/tts/synthesize`, jsonRequestOptions('POST', { text }, { params: { userId }, signal }))
   },
 }

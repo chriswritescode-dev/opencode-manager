@@ -19,7 +19,7 @@ import type {
 } from '@opencode-manager/shared/schemas'
 import { API_BASE_URL } from '@/config'
 import { getAuthBaseUrl } from '@/lib/auth-client'
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 
 const REMOTE_ACCESS_HEADERS_URL = `${API_BASE_URL}/api/settings/remote-access-headers`
 
@@ -29,11 +29,7 @@ export async function redeemDevicePairingCode(
   return fetchWrapper(
     `${getAuthBaseUrl()}/device-pairing/redeem`,
     RedeemDevicePairingCodeResponseSchema,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
+    jsonRequestOptions('POST', body),
   )
 }
 
@@ -44,11 +40,7 @@ export async function getRemoteAccessHeaders(): Promise<RemoteAccessHeadersRespo
 export async function replaceRemoteAccessHeaders(
   body: ReplaceRemoteAccessHeadersRequest,
 ): Promise<RemoteAccessHeadersResponse> {
-  return fetchWrapper(REMOTE_ACCESS_HEADERS_URL, RemoteAccessHeadersResponseSchema, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchWrapper(REMOTE_ACCESS_HEADERS_URL, RemoteAccessHeadersResponseSchema, jsonRequestOptions('PUT', body))
 }
 
 export async function clearRemoteAccessHeaders(): Promise<RemoteAccessHeadersResponse> {
@@ -60,11 +52,7 @@ export async function clearRemoteAccessHeaders(): Promise<RemoteAccessHeadersRes
 export async function createDevicePairingLinks(
   body: CreateDevicePairingLinksRequest = {},
 ): Promise<DevicePairingLinksResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/device-pairing/links`, DevicePairingLinksResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/device-pairing/links`, DevicePairingLinksResponseSchema, jsonRequestOptions('POST', body))
 }
 
 export async function getDevicePairingCodeStatus(
@@ -95,9 +83,5 @@ export async function listPairedDevices(): Promise<PairedDevice[]> {
 }
 
 export async function revokePairedDevice(id: string): Promise<void> {
-  return fetchWrapperVoid(`${getAuthBaseUrl()}/device-pairing/devices/revoke`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }),
-  })
+  return fetchWrapperVoid(`${getAuthBaseUrl()}/device-pairing/devices/revoke`, jsonRequestOptions('POST', { id }))
 }

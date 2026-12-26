@@ -11,7 +11,7 @@ import type {
   TrustRepoConfigRequest,
 } from '@opencode-manager/shared/types'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 
 function projectConfigQueryKey(repoId: number, directory: string | undefined) {
   return ['projectConfig', repoId, directory ?? null] as const
@@ -28,12 +28,7 @@ function updateProjectActions(
   actions: ProjectAction[],
   directory?: string,
 ): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/actions`, ProjectConfigResponseSchema, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ actions }),
-    params: { directory },
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/actions`, ProjectConfigResponseSchema, jsonRequestOptions('PUT', { actions }, { params: { directory } }))
 }
 
 function updateWorktreeSetup(
@@ -41,28 +36,15 @@ function updateWorktreeSetup(
   commands: string[],
   directory?: string,
 ): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/worktree-setup`, ProjectConfigResponseSchema, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ commands }),
-    params: { directory },
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/worktree-setup`, ProjectConfigResponseSchema, jsonRequestOptions('PUT', { commands }, { params: { directory } }))
 }
 
 function trustRepoConfig(repoId: number, request: TrustRepoConfigRequest): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/trust`, ProjectConfigResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/trust`, ProjectConfigResponseSchema, jsonRequestOptions('POST', request))
 }
 
 function moveProjectItem(repoId: number, request: MoveProjectItemRequest): Promise<ProjectConfigResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/move`, ProjectConfigResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/project-config/move`, ProjectConfigResponseSchema, jsonRequestOptions('POST', request))
 }
 
 function runProjectAction(
@@ -73,11 +55,7 @@ function runProjectAction(
   return fetchWrapper(
     `${API_BASE_URL}/api/repos/${repoId}/project-config/actions/${encodeURIComponent(actionId)}/run`,
     RunProjectActionResponseSchema,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ directory }),
-    },
+    jsonRequestOptions('POST', { directory }),
   )
 }
 

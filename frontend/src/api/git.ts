@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { fetchWrapper, FetchError } from './fetchWrapper'
+import { fetchWrapper, FetchError, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import {
   DeleteBranchResultSchema,
@@ -75,11 +75,7 @@ export async function fetchGitStatus(repoId: number): Promise<GitStatusResponse>
 }
 
 export async function fetchReposGitStatus(repoIds: number[]): Promise<Map<number, GitStatusResponse>> {
-  const data = await fetchWrapper(`${API_BASE_URL}/api/repos/git-status-batch`, z.record(z.string(), gitStatusResponseSchema), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ repoIds })
-  })
+  const data = await fetchWrapper(`${API_BASE_URL}/api/repos/git-status-batch`, z.record(z.string(), gitStatusResponseSchema), jsonRequestOptions('POST', { repoIds }))
   return new Map(Object.entries(data).map(([id, status]) => [Number(id), status]))
 }
 
@@ -125,19 +121,11 @@ export async function gitPull(repoId: number): Promise<GitStatusResponse> {
 }
 
 export async function gitPush(repoId: number, setUpstream: boolean = false): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/push`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ setUpstream }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/push`, gitStatusResponseSchema, jsonRequestOptions('POST', { setUpstream }))
 }
 
 export async function gitCommit(repoId: number, message: string, stagedPaths?: string[]): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/commit`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, stagedPaths }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/commit`, gitStatusResponseSchema, jsonRequestOptions('POST', { message, stagedPaths }))
 }
 
 export async function gitGenerateCommitMessage(repoId: number): Promise<{ message: string }> {
@@ -147,54 +135,30 @@ export async function gitGenerateCommitMessage(repoId: number): Promise<{ messag
 }
 
 export async function gitStageFiles(repoId: number, paths: string[]): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stage`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ paths }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stage`, gitStatusResponseSchema, jsonRequestOptions('POST', { paths }))
 }
 
 export async function gitUnstageFiles(repoId: number, paths: string[]): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/unstage`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ paths }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/unstage`, gitStatusResponseSchema, jsonRequestOptions('POST', { paths }))
 }
 
 export async function gitDiscardFiles(repoId: number, paths: string[], staged: boolean): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/discard`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ paths, staged }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/discard`, gitStatusResponseSchema, jsonRequestOptions('POST', { paths, staged }))
 }
 
 export async function gitReset(repoId: number, commitHash: string): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/reset`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ commitHash }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/reset`, gitStatusResponseSchema, jsonRequestOptions('POST', { commitHash }))
 }
 
 export async function gitRenameBranch(repoId: number, request: RenameBranchRequest): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/branches/rename`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/branches/rename`, gitStatusResponseSchema, jsonRequestOptions('POST', request))
 }
 
 export async function gitDeleteBranch(
   repoId: number,
   request: DeleteBranchRequest
 ): Promise<DeleteBranchResult & { status: GitStatusResponse }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/branches`, deleteBranchResponseSchema, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/branches`, deleteBranchResponseSchema, jsonRequestOptions('DELETE', request))
 }
 
 async function fetchGitStashes(repoId: number): Promise<{ stashes: GitStashEntry[] }> {
@@ -202,27 +166,15 @@ async function fetchGitStashes(repoId: number): Promise<{ stashes: GitStashEntry
 }
 
 export async function gitStashPush(repoId: number, request: StashPushRequest): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash`, gitStatusResponseSchema, jsonRequestOptions('POST', request))
 }
 
 export async function gitStashApply(repoId: number, index: number, request: StashApplyRequest): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash/${index}/apply`, gitStatusResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash/${index}/apply`, gitStatusResponseSchema, jsonRequestOptions('POST', request))
 }
 
 export async function gitStashDrop(repoId: number, index: number, request: StashDropRequest): Promise<GitStatusResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash/${index}`, gitStatusResponseSchema, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/stash/${index}`, gitStatusResponseSchema, jsonRequestOptions('DELETE', request))
 }
 
 export async function gitContinueOperation(repoId: number): Promise<GitStatusResponse> {
@@ -241,11 +193,7 @@ export async function gitIntegrateBranch(
   repoId: number,
   request: IntegrateBranchRequest
 ): Promise<IntegrateBranchResult & { targetStatus: GitStatusResponse }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/integrate`, integrateBranchResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/git/integrate`, integrateBranchResponseSchema, jsonRequestOptions('POST', request))
 }
 
 interface GitStatusQueryOptions {

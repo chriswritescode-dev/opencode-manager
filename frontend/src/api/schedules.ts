@@ -7,7 +7,7 @@ import {
   ScheduleWorktreeSchema,
   UnreadScheduleRunsResponseSchema,
 } from '@opencode-manager/shared/schemas'
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import type {
   CreateScheduleJobRequest,
@@ -98,19 +98,11 @@ export async function getRepoSchedule(repoId: number, jobId: number): Promise<{ 
 }
 
 export async function createRepoSchedule(repoId: number, data: CreateScheduleJobRequest): Promise<{ job: ScheduleJob }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules`, scheduleJobResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules`, scheduleJobResponseSchema, jsonRequestOptions('POST', data))
 }
 
 export async function updateRepoSchedule(repoId: number, jobId: number, data: UpdateScheduleJobRequest): Promise<{ job: ScheduleJob }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules/${jobId}`, scheduleJobResponseSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules/${jobId}`, scheduleJobResponseSchema, jsonRequestOptions('PATCH', data))
 }
 
 export async function deleteRepoSchedule(repoId: number, jobId: number): Promise<void> {
@@ -151,11 +143,7 @@ export async function listScheduleWorktrees(repoId: number, jobId: number): Prom
 }
 
 export async function removeScheduleWorktrees(repoId: number, jobId: number, request: RemoveScheduleWorktreesRequest = {}): Promise<{ removed: number }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules/${jobId}/worktrees`, removedCountResponseSchema, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/schedules/${jobId}/worktrees`, removedCountResponseSchema, jsonRequestOptions('DELETE', request))
 }
 
 export async function deleteRepoScheduleRun(repoId: number, jobId: number, runId: number, worktrees?: ScheduleRunWorktreesMode): Promise<void> {
@@ -174,19 +162,11 @@ export async function getServerSchedule(serverId: string, jobId: number): Promis
 }
 
 export async function createServerSchedule(serverId: string, data: CreateScheduleJobRequest): Promise<{ job: ScheduleJob }> {
-  return fetchWrapper(serverSchedulesPath(serverId), scheduleJobResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(serverSchedulesPath(serverId), scheduleJobResponseSchema, jsonRequestOptions('POST', data))
 }
 
 export async function updateServerSchedule(serverId: string, jobId: number, data: UpdateScheduleJobRequest): Promise<{ job: ScheduleJob }> {
-  return fetchWrapper(`${serverSchedulesPath(serverId)}/${jobId}`, scheduleJobResponseSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(`${serverSchedulesPath(serverId)}/${jobId}`, scheduleJobResponseSchema, jsonRequestOptions('PATCH', data))
 }
 
 export async function deleteServerSchedule(serverId: string, jobId: number): Promise<void> {

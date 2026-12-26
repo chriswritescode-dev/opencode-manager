@@ -180,4 +180,22 @@ async function fetchWrapperBlob(
   return response.blob()
 }
 
+type JsonRequestMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+
+export function jsonRequestOptions<T>(
+  method: JsonRequestMethod,
+  body?: T,
+  options: Omit<FetchWrapperOptions, 'method' | 'headers' | 'body'> = {},
+): FetchWrapperOptions {
+  const requestOptions: FetchWrapperOptions = {
+    ...options,
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  }
+  if (body !== undefined) {
+    requestOptions.body = JSON.stringify(body)
+  }
+  return requestOptions
+}
+
 export { fetchWrapper, fetchWrapperVoid, fetchWrapperBlob, subscribeUnauthorized }

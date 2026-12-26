@@ -6,7 +6,7 @@ import type { CreateTerminalRequest, ResizeTerminalRequest, TerminalInfo } from 
 const terminalListResponseSchema = z.object({ terminals: z.array(TerminalInfoSchema) })
 import { API_BASE_URL } from '@/config'
 import { terminalCollectionPath, terminalItemPath, terminalTargetScope, type TerminalTarget } from '@/lib/terminal-target'
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 
 function terminalsQueryKey(target: TerminalTarget, directory: string | undefined) {
   return ['terminals', terminalTargetScope(target), directory ?? null] as const
@@ -26,11 +26,7 @@ async function listTerminals(target: TerminalTarget, directory?: string): Promis
 }
 
 async function createTerminal(target: TerminalTarget, body: CreateTerminalRequest): Promise<TerminalInfo> {
-  return fetchWrapper(`${API_BASE_URL}${terminalCollectionPath(target)}`, TerminalInfoSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchWrapper(`${API_BASE_URL}${terminalCollectionPath(target)}`, TerminalInfoSchema, jsonRequestOptions('POST', body))
 }
 
 export async function resizeTerminal(
@@ -38,11 +34,7 @@ export async function resizeTerminal(
   ptyID: string,
   body: ResizeTerminalRequest,
 ): Promise<void> {
-  return fetchWrapperVoid(`${API_BASE_URL}${terminalItemPath(target, ptyID)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchWrapperVoid(`${API_BASE_URL}${terminalItemPath(target, ptyID)}`, jsonRequestOptions('PATCH', body))
 }
 
 async function removeTerminal(target: TerminalTarget, ptyID: string, directory?: string): Promise<void> {

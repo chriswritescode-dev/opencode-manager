@@ -1,4 +1,4 @@
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import {
   SessionSandboxStateSchema,
@@ -20,10 +20,6 @@ export async function setSessionSandbox(
   return fetchWrapper(
     `${API_BASE_URL}/api/session-sandbox/${encodeURIComponent(sessionId)}`,
     SessionSandboxStateSchema,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    },
+    jsonRequestOptions('PUT', input),
   )
 }

@@ -1,4 +1,4 @@
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import { z } from 'zod'
 import { ChangeWalkthroughStateSchema, walkthroughSourceKey } from '@opencode-manager/shared/schemas'
@@ -35,22 +35,14 @@ export async function generateChangeWalkthrough(
   sessionId: string,
   request: GenerateChangeWalkthroughRequest,
 ): Promise<ChangeWalkthroughState> {
-  return fetchWrapper(walkthroughUrl(sessionId), ChangeWalkthroughStateSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(walkthroughUrl(sessionId), ChangeWalkthroughStateSchema, jsonRequestOptions('POST', request))
 }
 
 export async function refineChangeWalkthrough(
   sessionId: string,
   request: RefineChangeWalkthroughRequest,
 ): Promise<ChangeWalkthroughState> {
-  return fetchWrapper(`${walkthroughUrl(sessionId)}/refine`, ChangeWalkthroughStateSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${walkthroughUrl(sessionId)}/refine`, ChangeWalkthroughStateSchema, jsonRequestOptions('POST', request))
 }
 
 export async function cancelChangeWalkthrough(

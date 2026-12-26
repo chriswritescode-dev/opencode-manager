@@ -1,4 +1,4 @@
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import { z } from 'zod'
 import { PromptTemplateSchema } from '@opencode-manager/shared/schemas'
@@ -16,19 +16,11 @@ export async function listPromptTemplates(): Promise<{ templates: PromptTemplate
 }
 
 export async function createPromptTemplate(data: CreatePromptTemplateRequest): Promise<{ template: PromptTemplate }> {
-  return fetchWrapper(`${API_BASE_URL}/api/prompt-templates`, promptTemplateResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/prompt-templates`, promptTemplateResponseSchema, jsonRequestOptions('POST', data))
 }
 
 export async function updatePromptTemplate(id: number, data: UpdatePromptTemplateRequest): Promise<{ template: PromptTemplate }> {
-  return fetchWrapper(`${API_BASE_URL}/api/prompt-templates/${id}`, promptTemplateResponseSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/prompt-templates/${id}`, promptTemplateResponseSchema, jsonRequestOptions('PATCH', data))
 }
 
 export async function deletePromptTemplate(id: number): Promise<void> {

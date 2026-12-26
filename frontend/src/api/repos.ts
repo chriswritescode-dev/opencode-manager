@@ -1,5 +1,5 @@
 import type { Repo } from './types'
-import { FetchError, fetchWrapper, fetchWrapperVoid, fetchWrapperBlob } from './fetchWrapper'
+import { FetchError, fetchWrapper, fetchWrapperVoid, fetchWrapperBlob, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import { saveFile } from '@/lib/download'
 import { z } from 'zod'
@@ -73,11 +73,7 @@ export interface CreateRepoOptions {
 }
 
 export async function createRepo(options: CreateRepoOptions = {}): Promise<Repo> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos`, repoSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos`, repoSchema, jsonRequestOptions('POST', options))
 }
 
 export async function listRepos(): Promise<Repo[]> {
@@ -85,11 +81,7 @@ export async function listRepos(): Promise<Repo[]> {
 }
 
 export async function discoverRepos(rootPath: string, maxDepth?: number): Promise<DiscoverReposResponse> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/discover`, DiscoverReposResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rootPath, maxDepth }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/discover`, DiscoverReposResponseSchema, jsonRequestOptions('POST', { rootPath, maxDepth }))
 }
 
 export async function getRepo(id: number): Promise<Repo> {
@@ -118,19 +110,11 @@ export async function getRepoSiblings(id: number): Promise<RepoSibling[]> {
 }
 
 export async function deleteRepoWorkspace(repoId: number, directory: string): Promise<void> {
-  return fetchWrapperVoid(`${API_BASE_URL}/api/repos/${repoId}/workspaces`, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ directory }),
-  })
+  return fetchWrapperVoid(`${API_BASE_URL}/api/repos/${repoId}/workspaces`, jsonRequestOptions('DELETE', { directory }))
 }
 
 export async function createRepoWorkspace(repoId: number, request: CreateRepoWorkspaceRequest = {}): Promise<RepoWorktree & { worktreeSetup?: WorktreeSetupResult }> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/workspaces`, repoWorktreeSetupResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${repoId}/workspaces`, repoWorktreeSetupResponseSchema, jsonRequestOptions('POST', request))
 }
 
 export type DeleteBranchChoice = NonNullable<DeleteRepoRequest['deleteBranch']>
@@ -140,20 +124,15 @@ export interface DeleteRepoOptions {
 }
 
 export async function deleteRepo(id: number, options?: DeleteRepoOptions): Promise<DeleteRepoResult> {
-  const request: RequestInit = { method: 'DELETE' }
-  if (options) {
-    request.headers = { 'Content-Type': 'application/json' }
-    request.body = JSON.stringify(options)
-  }
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}`, DeleteRepoResultSchema, request)
+  return fetchWrapper(
+    `${API_BASE_URL}/api/repos/${id}`,
+    DeleteRepoResultSchema,
+    options ? jsonRequestOptions('DELETE', options) : { method: 'DELETE' },
+  )
 }
 
 export async function updateRepoGitCredential(id: number, credentialId?: string): Promise<Repo> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/git-credential`, repoSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credentialId }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/git-credential`, repoSchema, jsonRequestOptions('PATCH', { credentialId }))
 }
 
 export async function getRepoGitIdentity(id: number): Promise<RepoGitIdentity> {
@@ -161,19 +140,11 @@ export async function getRepoGitIdentity(id: number): Promise<RepoGitIdentity> {
 }
 
 export async function updateRepoGitIdentity(id: number, identityId: string | null): Promise<RepoGitIdentity> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/git-identity`, RepoGitIdentitySchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identityId }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/git-identity`, RepoGitIdentitySchema, jsonRequestOptions('PATCH', { identityId }))
 }
 
 export async function renameRepo(id: number, name: string | null): Promise<Repo> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}`, repoSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: name ?? '' }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}`, repoSchema, jsonRequestOptions('PATCH', { name: name ?? '' }))
 }
 
 export class GitAuthError extends Error {
@@ -187,11 +158,7 @@ export class GitAuthError extends Error {
 
 export async function switchBranch(id: number, branch: string): Promise<Repo> {
   try {
-    return await fetchWrapper(`${API_BASE_URL}/api/repos/${id}/branch/switch`, repoSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ branch }),
-    })
+    return await fetchWrapper(`${API_BASE_URL}/api/repos/${id}/branch/switch`, repoSchema, jsonRequestOptions('POST', { branch }))
   } catch (error) {
     if (error instanceof FetchError && error.code === 'AUTH_FAILED') {
       throw new GitAuthError(error.message, error.code)
@@ -206,11 +173,7 @@ export async function listBranches(id: number): Promise<{ branches: GitBranch[],
 
 export async function createBranch(id: number, branch: string): Promise<Repo> {
   try {
-    return await fetchWrapper(`${API_BASE_URL}/api/repos/${id}/branch/create`, repoSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ branch }),
-    })
+    return await fetchWrapper(`${API_BASE_URL}/api/repos/${id}/branch/create`, repoSchema, jsonRequestOptions('POST', { branch }))
   } catch (error) {
     if (error instanceof FetchError && error.code === 'AUTH_FAILED') {
       throw new GitAuthError(error.message, error.code)
@@ -236,11 +199,7 @@ export async function downloadRepo(id: number, repoName: string, options?: Downl
 }
 
 export async function updateRepoOrder(order: number[]): Promise<void> {
-  return fetchWrapperVoid(`${API_BASE_URL}/api/repos/order`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ order }),
-  })
+  return fetchWrapperVoid(`${API_BASE_URL}/api/repos/order`, jsonRequestOptions('PUT', { order }))
 }
 
 export async function resetRepoPermissions(id: number): Promise<void> {
@@ -265,9 +224,5 @@ export async function initializeAssistantMode(
   id: number,
   options?: AssistantModeInitRequest
 ): Promise<AssistantModeStatus> {
-  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/assistant-mode`, AssistantModeStatusSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options ?? {}),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/repos/${id}/assistant-mode`, AssistantModeStatusSchema, jsonRequestOptions('POST', options ?? {}))
 }

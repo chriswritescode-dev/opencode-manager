@@ -3,7 +3,7 @@ import { z } from "zod"
 import type { FormAnswer, IntegrationInfo, IntegrationMethod } from "@opencode-manager/shared/opencode"
 import { OAuthAttemptStatusSchema, OAuthAuthorizeResponseSchema } from "@opencode-manager/shared/schemas"
 import type { OAuthAttemptStatus, OAuthAuthorizeResponse } from "@opencode-manager/shared/schemas"
-import { fetchWrapper, fetchWrapperVoid } from "./fetchWrapper"
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from "./fetchWrapper"
 import { callOpenCode } from "./opencodeApi"
 
 export type {
@@ -117,21 +117,13 @@ const providerAuthMethodsSchema = z.record(z.string(), z.array(integrationMethod
 
 export const oauthApi = {
   authorize: async (providerId: string, methodID: string, answer?: FormAnswer): Promise<OAuthAuthorizeResponse> =>
-    fetchWrapper(`${API_BASE_URL}/api/oauth/${providerId}/oauth/authorize`, OAuthAuthorizeResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ methodID, answer }),
-    }),
+    fetchWrapper(`${API_BASE_URL}/api/oauth/${providerId}/oauth/authorize`, OAuthAuthorizeResponseSchema, jsonRequestOptions('POST', { methodID, answer })),
 
   getStatus: async (providerId: string, attemptID: string): Promise<OAuthAttemptStatus> =>
     fetchWrapper(`${API_BASE_URL}/api/oauth/${providerId}/oauth/${attemptID}`, OAuthAttemptStatusSchema),
 
   callback: async (providerId: string, attemptID: string, code?: string): Promise<void> =>
-    fetchWrapperVoid(`${API_BASE_URL}/api/oauth/${providerId}/oauth/callback`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ attemptID, code }),
-    }),
+    fetchWrapperVoid(`${API_BASE_URL}/api/oauth/${providerId}/oauth/callback`, jsonRequestOptions('POST', { attemptID, code })),
 
   cancel: async (providerId: string, attemptID: string): Promise<void> =>
     fetchWrapperVoid(`${API_BASE_URL}/api/oauth/${providerId}/oauth/${attemptID}`, {

@@ -1,4 +1,4 @@
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import { z } from 'zod'
 import { MultiRunSchema } from '@opencode-manager/shared/schemas'
@@ -26,11 +26,7 @@ export async function listMultiRuns(target: MultiRunTarget): Promise<MultiRun[]>
 }
 
 export async function launchMultiRun(request: LaunchMultiRunRequest): Promise<MultiRun> {
-  const res = await fetchWrapper(`${API_BASE_URL}/api/multi-runs`, multiRunResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  const res = await fetchWrapper(`${API_BASE_URL}/api/multi-runs`, multiRunResponseSchema, jsonRequestOptions('POST', request))
   return res.run
 }
 
@@ -38,11 +34,7 @@ export async function fuseMultiRun(runId: number, request: FuseMultiRunRequest):
   const res = await fetchWrapper(
     `${API_BASE_URL}/api/multi-runs/${encodeURIComponent(runId)}/fusions`,
     multiRunResponseSchema,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    },
+    jsonRequestOptions('POST', request),
   )
   return res.run
 }

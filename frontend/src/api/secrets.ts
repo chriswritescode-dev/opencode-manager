@@ -5,7 +5,7 @@ import {
   type SecretListResponse,
   type SetSecretRequest,
 } from '@opencode-manager/shared/schemas'
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 
 export type SecretScope = { scope: 'global' } | { scope: 'repo'; repoId: number }
 
@@ -31,11 +31,7 @@ export async function setSecret(
   name: string,
   request: SetSecretRequest,
 ): Promise<void> {
-  return fetchWrapperVoid(`${secretsPath(scope, kind)}/${encodeURIComponent(name)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return fetchWrapperVoid(`${secretsPath(scope, kind)}/${encodeURIComponent(name)}`, jsonRequestOptions('PUT', request))
 }
 
 export async function deleteSecret(

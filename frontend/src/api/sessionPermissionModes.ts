@@ -1,4 +1,4 @@
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 import { API_BASE_URL } from '@/config'
 import {
   LOCAL_OPENCODE_SERVER_ID,
@@ -26,10 +26,6 @@ export async function setSessionPermissionMode(
   return fetchWrapper(
     `${API_BASE_URL}/api/session-permission-modes/${encodeURIComponent(sessionId)}`,
     SessionPermissionModeStateSchema,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, serverId }),
-    },
+    jsonRequestOptions('PUT', { ...input, serverId }),
   )
 }

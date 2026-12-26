@@ -40,7 +40,7 @@ import {
 } from '@opencode-manager/shared/schemas'
 import { OpenCodeManagedConfigSectionsSchema } from '@opencode-manager/shared/opencode'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 
 const DEFAULT_USER_ID = 'default'
 
@@ -158,12 +158,7 @@ export const settingsApi = {
     updates: UpdateSettingsRequest,
     userId = DEFAULT_USER_ID
   ): Promise<SettingsResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings`, SettingsResponseSchema, {
-      method: 'PATCH',
-      params: { userId },
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings`, SettingsResponseSchema, jsonRequestOptions('PATCH', updates, { params: { userId } }))
   },
 
   resetSettings: async (userId = DEFAULT_USER_ID): Promise<SettingsResponse> => {
@@ -180,11 +175,7 @@ export const settingsApi = {
   updateOpenCodeConfig: async (
     request: UpdateOpenCodeConfigRequest
   ): Promise<OpenCodeConfigSaveResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, jsonRequestOptions('PUT', request))
   },
 
   getManagedOpenCodeConfig: async (): Promise<ManagedOpenCodeConfig> => {
@@ -194,11 +185,7 @@ export const settingsApi = {
   patchOpenCodeConfig: async (
     request: UpdateOpenCodeConfigPatchRequest
   ): Promise<OpenCodeConfigSaveResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-config`, OpenCodeConfigSaveResponseSchema, jsonRequestOptions('PATCH', request))
   },
 
   discoverOpenCodeModels: async (
@@ -215,10 +202,7 @@ export const settingsApi = {
   },
 
   restartOpenCodeServer: async (): Promise<OpenCodeRestartResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-restart`, openCodeRestartResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-restart`, openCodeRestartResponseSchema, jsonRequestOptions('POST'))
   },
 
   getActiveOpenCodeSessions: async (): Promise<ActiveOpenCodeSessionsResponse> => {
@@ -230,11 +214,7 @@ export const settingsApi = {
   },
 
   syncOpenCodeImport: async (overwriteState = false): Promise<SyncOpenCodeImportResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import`, SyncOpenCodeImportResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ overwriteState }),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-import`, SyncOpenCodeImportResponseSchema, jsonRequestOptions('POST', { overwriteState }))
   },
 
   getOpenCodeVersions: async (): Promise<OpenCodeVersionsResponse> => {
@@ -242,26 +222,15 @@ export const settingsApi = {
   },
 
   installOpenCodeVersion: async (version: string): Promise<InstallOpenCodeVersionResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-install-version`, installOpenCodeVersionResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version }),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-install-version`, installOpenCodeVersionResponseSchema, jsonRequestOptions('POST', { version }))
   },
 
   upgradeOpenCode: async (): Promise<UpgradeOpenCodeResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-upgrade`, upgradeOpenCodeResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-upgrade`, upgradeOpenCodeResponseSchema, jsonRequestOptions('POST'))
   },
 
   testSSHConnection: async (host: string, sshPrivateKey: string, passphrase?: string): Promise<SshTestResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/test-ssh`, sshTestResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, sshPrivateKey, passphrase }),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/test-ssh`, sshTestResponseSchema, jsonRequestOptions('POST', { host, sshPrivateKey, passphrase }))
   },
 
   getAgentsMd: async (): Promise<AgentsMdResponse> => {
@@ -273,11 +242,7 @@ export const settingsApi = {
   },
 
   updateAgentsMd: async (content: string): Promise<AgentsMdUpdateResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/agents-md`, agentsMdUpdateResponseSchema, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/agents-md`, agentsMdUpdateResponseSchema, jsonRequestOptions('PUT', { content }))
   },
 
   getVersionInfo: async (): Promise<VersionInfo> => {
@@ -299,21 +264,13 @@ export const settingsApi = {
   },
 
   createSkill: async (data: CreateSkillRequest): Promise<SkillFileInfoResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/skills`, SkillFileInfoResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/skills`, SkillFileInfoResponseSchema, jsonRequestOptions('POST', data))
   },
 
   updateSkill: async (name: string, scope: SkillScope, data: UpdateSkillRequest, repoId?: number): Promise<SkillFileInfoResponse> => {
     const params = new URLSearchParams({ scope })
     if (repoId) params.set('repoId', String(repoId))
-    return fetchWrapper(`${API_BASE_URL}/api/settings/skills/${name}?${params}`, SkillFileInfoResponseSchema, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/skills/${name}?${params}`, SkillFileInfoResponseSchema, jsonRequestOptions('PUT', data))
   },
 
   deleteSkill: async (name: string, scope: SkillScope, repoId?: number): Promise<SkillDeleteResponse> => {
@@ -325,11 +282,7 @@ export const settingsApi = {
   },
 
   installSkillFromGithub: async (data: InstallSkillFromGithubRequest): Promise<InstallSkillResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/skills/install`, InstallSkillResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/skills/install`, InstallSkillResponseSchema, jsonRequestOptions('POST', data))
   },
 
   installSkillFromUpload: async (data: {
@@ -387,11 +340,7 @@ export const settingsApi = {
     relativePath: string
     content: string
   }): Promise<OpenCodeDirectoryFileInfoResponse> => {
-    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files`, OpenCodeDirectoryFileInfoResponseSchema, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-directory-files`, OpenCodeDirectoryFileInfoResponseSchema, jsonRequestOptions('PUT', data))
   },
 
   deleteOpenCodeDirectoryFile: async (
@@ -414,11 +363,7 @@ export async function getOpenCodeServerAuth(): Promise<OpenCodeServerAuthStatus>
 }
 
 export async function updateOpenCodeServerAuth(password: string | null): Promise<OpenCodeServerAuthStatus> {
-  return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-server-auth`, openCodeServerAuthStatusSchema, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
-  })
+  return fetchWrapper(`${API_BASE_URL}/api/settings/opencode-server-auth`, openCodeServerAuthStatusSchema, jsonRequestOptions('PATCH', { password }))
 }
 
 export type ManagerTokenResponse = z.infer<typeof managerTokenResponseSchema>

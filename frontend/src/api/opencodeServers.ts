@@ -11,7 +11,7 @@ import {
 } from '@opencode-manager/shared/schemas'
 import { z } from 'zod'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper, fetchWrapperVoid } from './fetchWrapper'
+import { fetchWrapper, fetchWrapperVoid, jsonRequestOptions } from './fetchWrapper'
 
 const OPENCODE_SERVERS_URL = `${API_BASE_URL}/api/opencode-servers`
 
@@ -45,11 +45,7 @@ export async function listOpenCodeServerStatuses(): Promise<OpenCodeServerStatus
 export async function createOpenCodeServer(
   input: CreateOpenCodeServerRequest,
 ): Promise<CreateOpenCodeServerResponse> {
-  return fetchWrapper(OPENCODE_SERVERS_URL, createServerResponseSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  })
+  return fetchWrapper(OPENCODE_SERVERS_URL, createServerResponseSchema, jsonRequestOptions('POST', input))
 }
 
 export async function updateOpenCodeServer(
@@ -59,11 +55,7 @@ export async function updateOpenCodeServer(
   const response = await fetchWrapper(
     `${OPENCODE_SERVERS_URL}/${encodeURIComponent(id)}`,
     serverResponseSchema,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    },
+    jsonRequestOptions('PATCH', input),
   )
   return response.server
 }
@@ -77,11 +69,7 @@ export async function deleteOpenCodeServer(id: string): Promise<void> {
 export async function testOpenCodeServer(
   input: TestOpenCodeServerRequest,
 ): Promise<OpenCodeServerTestResult> {
-  return fetchWrapper(`${OPENCODE_SERVERS_URL}/test`, OpenCodeServerTestResultSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  })
+  return fetchWrapper(`${OPENCODE_SERVERS_URL}/test`, OpenCodeServerTestResultSchema, jsonRequestOptions('POST', input))
 }
 
 export async function testOpenCodeServerById(id: string): Promise<OpenCodeServerTestResult> {

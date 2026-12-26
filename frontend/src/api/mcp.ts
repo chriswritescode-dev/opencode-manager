@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { API_BASE_URL } from '@/config'
-import { fetchWrapper } from './fetchWrapper'
+import { fetchWrapper, jsonRequestOptions } from './fetchWrapper'
 import { callOpenCode } from './opencodeApi'
 import {
   isMcpServerNotFoundError,
@@ -58,11 +58,7 @@ export const mcpApi = {
   },
 
   async startAuth(name: string, directory?: string): Promise<McpAuthStartResponse> {
-    return fetchWrapper(`${API_BASE_URL}/api/mcp-oauth-proxy/start`, mcpAuthStartResponseSchema, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serverName: name, directory }),
-    })
+    return fetchWrapper(`${API_BASE_URL}/api/mcp-oauth-proxy/start`, mcpAuthStartResponseSchema, jsonRequestOptions('POST', { serverName: name, directory }))
   },
 
   async checkFlowStatus(flowId: string): Promise<McpOAuthFlowStatus> {
