@@ -266,8 +266,7 @@ export class ManagerApi {
     return fallback
   }
 
-  async mirrorBegin(repoId: number, opts: MirrorBeginOpts): Promise<MirrorBeginResult> {
-    const url = `${this.baseUrl}/api/internal/repos/${repoId}/mirror/begin`
+  mirrorBegin(repoId: number, opts: MirrorBeginOpts): Promise<MirrorBeginResult> {
     const body: MirrorBeginPayload = { force: opts.force === true }
     if (opts.create) {
       body.create = true
@@ -275,13 +274,12 @@ export class ManagerApi {
       if (opts.create.originUrl) body.originUrl = opts.create.originUrl
       if (opts.create.branch) body.branch = opts.create.branch
     }
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror begin')
-    return MirrorBeginResultSchema.parse(await res.json())
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/begin`,
+      'mirror begin',
+      (response) => MirrorBeginResultSchema.parse(response),
+      { method: 'POST', body: JSON.stringify(body) },
+    )
   }
 
   async mirrorUploadPart(repoId: number, uploadId: string, index: number, chunk: Buffer): Promise<void> {
@@ -294,15 +292,13 @@ export class ManagerApi {
     if (!res.ok) throw await formatErrorResponse(res, `mirror part ${index}`)
   }
 
-  async mirrorCommit(repoId: number, uploadId: string, totalParts: number, gzip: boolean): Promise<MirrorCommitResult> {
-    const url = `${this.baseUrl}/api/internal/repos/${repoId}/mirror/commit`
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uploadId, totalParts, gzip }),
-    })
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror commit')
-    return MirrorCommitResultSchema.parse(await res.json())
+  mirrorCommit(repoId: number, uploadId: string, totalParts: number, gzip: boolean): Promise<MirrorCommitResult> {
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/commit`,
+      'mirror commit',
+      (response) => MirrorCommitResultSchema.parse(response),
+      { method: 'POST', body: JSON.stringify({ uploadId, totalParts, gzip }) },
+    )
   }
 
   async mirrorAbort(repoId: number, uploadId: string): Promise<void> {
@@ -320,20 +316,18 @@ export class ManagerApi {
     return res.body!
   }
 
-  async mirrorPatch(
+  mirrorPatch(
     repoId: number,
     body: { baseHead: string | null; patch: string; force?: boolean; directory?: string },
   ): Promise<MirrorPatchResult> {
     const payload: MirrorPatchPayload = { baseHead: body.baseHead, patch: body.patch, force: body.force === true }
     if (body.directory) payload.directory = body.directory
-    const res = await fetch(`${this.baseUrl}/api/internal/repos/${repoId}/mirror/patch`, {
-      method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror patch')
-    return MirrorPatchResultSchema.parse(await res.json())
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/patch`,
+      'mirror patch',
+      (response) => MirrorPatchResultSchema.parse(response),
+      { method: 'POST', body: JSON.stringify(payload) },
+    )
   }
 
   async mirrorUploadBundle(
@@ -369,23 +363,22 @@ export class ManagerApi {
     return MirrorBundleResultSchema.parse(await res.json())
   }
 
-  async mirrorHead(repoId: number, directory?: string): Promise<MirrorHead> {
-    const res = await fetch(`${this.baseUrl}/api/internal/repos/${repoId}/mirror/head${directoryQuery(directory)}`, {
-      headers: this.headers(),
-    })
-
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror head')
-    return MirrorHeadSchema.parse(await res.json())
+  mirrorHead(repoId: number, directory?: string): Promise<MirrorHead> {
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/head${directoryQuery(directory)}`,
+      'mirror head',
+      (response) => MirrorHeadSchema.parse(response),
+    )
   }
 
-  async mirrorCheckouts(repoId: number, branch: string): Promise<MirrorCheckoutsResponse> {
+  mirrorCheckouts(repoId: number, branch: string): Promise<MirrorCheckoutsResponse> {
     const params = new URLSearchParams({ branch })
-    const res = await fetch(`${this.baseUrl}/api/internal/repos/${repoId}/mirror/checkouts?${params.toString()}`, {
-      headers: this.headers(),
-    })
-
-    if (!res.ok) throw await this.handleErrorResponse(res, 'mirror checkouts', MOVE_FEATURE_NAME)
-    return MirrorCheckoutsResponseSchema.parse(await res.json())
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/checkouts?${params.toString()}`,
+      'mirror checkouts',
+      (response) => MirrorCheckoutsResponseSchema.parse(response),
+      { feature: true, featureName: MOVE_FEATURE_NAME },
+    )
   }
 
   async mirrorCreateWorktree(
@@ -420,13 +413,12 @@ export class ManagerApi {
     return MirrorWorktreeCreateResponseSchema.parse(await res.json())
   }
 
-  async mirrorContains(repoId: number, sha: string, directory?: string): Promise<MirrorContainsResult> {
-    const res = await fetch(`${this.baseUrl}/api/internal/repos/${repoId}/mirror/contains/${sha}${directoryQuery(directory)}`, {
-      headers: this.headers(),
-    })
-
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror contains')
-    return MirrorContainsResultSchema.parse(await res.json())
+  mirrorContains(repoId: number, sha: string, directory?: string): Promise<MirrorContainsResult> {
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/contains/${sha}${directoryQuery(directory)}`,
+      'mirror contains',
+      (response) => MirrorContainsResultSchema.parse(response),
+    )
   }
 
   async mirrorDownloadBundle(repoId: number, directory?: string): Promise<ReadableStream<Uint8Array>> {
@@ -438,13 +430,12 @@ export class ManagerApi {
     return res.body!
   }
 
-  async mirrorPatchSnapshot(repoId: number, directory?: string): Promise<MirrorPatchSnapshot> {
-    const res = await fetch(`${this.baseUrl}/api/internal/repos/${repoId}/mirror/patch${directoryQuery(directory)}`, {
-      headers: this.headers(),
-    })
-
-    if (!res.ok) throw await formatErrorResponse(res, 'mirror patch snapshot')
-    return MirrorPatchSnapshotSchema.parse(await res.json())
+  mirrorPatchSnapshot(repoId: number, directory?: string): Promise<MirrorPatchSnapshot> {
+    return this.requestJson(
+      `/api/internal/repos/${repoId}/mirror/patch${directoryQuery(directory)}`,
+      'mirror patch snapshot',
+      (response) => MirrorPatchSnapshotSchema.parse(response),
+    )
   }
 
   listMultiRuns(repoId: number): Promise<MultiRun[]> {

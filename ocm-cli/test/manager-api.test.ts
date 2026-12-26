@@ -249,6 +249,64 @@ describe('ManagerApi mirror routes', () => {
     expect(parsed).toEqual(checkouts)
     expect(JsonObjectSchema.safeParse(checkouts).success).toBe(true)
   })
+
+  it('sends and parses the mirror JSON requests through requestJson', async () => {
+    const fetchMock = stubFetch(async (input) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/mirror/begin')) return okResponse({ uploadId: 'up1', repoId: 1, chunkSize: 1024, created: true })
+      if (path.endsWith('/mirror/commit')) return okResponse({ repoId: 1, fullPath: '/repos/repo', branch: 'main', head: 'abc', created: true })
+      if (path.endsWith('/mirror/patch') && String(input).includes('directory=')) {
+        return okResponse({ repoId: 1, branch: 'main', head: 'abc', patch: 'diff' })
+      }
+      return okResponse({ repoId: 1, fullPath: '/repos/repo', branch: 'main', head: 'abc', created: false, applied: true })
+    })
+
+    await expect(
+      api.mirrorBegin(1, { force: true, create: { name: 'repo', originUrl: 'https://example.com/repo.git', branch: 'main' } }),
+    ).resolves.toEqual({ uploadId: 'up1', repoId: 1, chunkSize: 1024, created: true })
+    await expect(api.mirrorCommit(1, 'up1', 2, true)).resolves.toEqual({
+      repoId: 1,
+      fullPath: '/repos/repo',
+      branch: 'main',
+      head: 'abc',
+      created: true,
+    })
+    await expect(api.mirrorPatch(1, { baseHead: 'abc', patch: 'diff', force: true, directory: '/repos/work trees/repo' })).resolves.toEqual({
+      repoId: 1,
+      fullPath: '/repos/repo',
+      branch: 'main',
+      head: 'abc',
+      created: false,
+      applied: true,
+    })
+    await expect(api.mirrorPatchSnapshot(1, '/repos/work trees/repo')).resolves.toEqual({
+      repoId: 1,
+      branch: 'main',
+      head: 'abc',
+      patch: 'diff',
+    })
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, `${BASE_URL}/api/internal/repos/1/mirror/begin`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true, create: true, name: 'repo', originUrl: 'https://example.com/repo.git', branch: 'main' }),
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, `${BASE_URL}/api/internal/repos/1/mirror/commit`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uploadId: 'up1', totalParts: 2, gzip: true }),
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(3, `${BASE_URL}/api/internal/repos/1/mirror/patch`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseHead: 'abc', patch: 'diff', force: true, directory: '/repos/work trees/repo' }),
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      `${BASE_URL}/api/internal/repos/1/mirror/patch?${new URLSearchParams({ directory: '/repos/work trees/repo' }).toString()}`,
+      { headers: { Authorization: 'Bearer tok' } },
+    )
+  })
 })
 
 describe('isManagerRouteMissing', () => {
