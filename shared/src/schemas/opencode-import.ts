@@ -32,3 +32,4 @@ export const SyncOpenCodeImportResponseSchema = OpenCodeImportStatusSchema.exten
 export type OpenCodeImportStatus = z.infer<typeof OpenCodeImportStatusSchema>;
 export type RelinkedRepos = z.infer<typeof RelinkedReposSchema>;
 export type SyncOpenCodeImportResponse = z.infer<typeof SyncOpenCodeImportResponseSchema>;
+export type SyncOpenCodeImportResult = OpenCodeImportStatus & Pick<SyncOpenCodeImportResponse, 'configImported' | 'stateImported'>;

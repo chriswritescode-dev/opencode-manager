@@ -1,7 +1,12 @@
 import path from 'path'
 import { promises as fs } from 'fs'
 import { getWorkspacePath } from '@opencode-manager/shared/config/env'
-import type { OpenCodeDirectoryFileInfo, OpenCodeDirectoryFileKind } from '@opencode-manager/shared/types'
+import type {
+  InstallOpenCodeDirectoryFilesResult,
+  OpenCodeDirectoryFileContent,
+  OpenCodeDirectoryFileInfo,
+  OpenCodeDirectoryFileKind,
+} from '@opencode-manager/shared/types'
 import { normalizeUploadRelativePath, resolveWithinDirectory } from './file-operations'
 import { mkdirSafe, writeFileAtomicPreservingMode } from '../utils/fs-safe'
 import { getErrorCode } from './error-code'
@@ -9,11 +14,6 @@ import { getErrorCode } from './error-code'
 interface UploadedOpenCodeFile {
   relativePath: string
   content: Buffer
-}
-
-export interface InstallOpenCodeDirectoryFilesResult {
-  kind: OpenCodeDirectoryFileKind
-  filesInstalled: string[]
 }
 
 function getOpenCodeDirectoryRoot(kind: OpenCodeDirectoryFileKind): string {
@@ -113,7 +113,7 @@ function resolveDirectoryFilePath(kind: OpenCodeDirectoryFileKind, relativePath:
 export async function getOpenCodeDirectoryFile(
   kind: OpenCodeDirectoryFileKind,
   relativePath: string,
-): Promise<OpenCodeDirectoryFileInfo & { content: string }> {
+): Promise<OpenCodeDirectoryFileContent> {
   const filePath = resolveDirectoryFilePath(kind, relativePath)
   const content = await fs.readFile(filePath, 'utf8')
 

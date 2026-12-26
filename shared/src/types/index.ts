@@ -49,6 +49,10 @@ import {
   FilePatchRequestSchema,
   OpenCodeDirectoryFileKindSchema,
   OpenCodeDirectoryFileInfoSchema,
+  OpenCodeDirectoryFileContentSchema,
+  OpenCodeDirectoryFileInfoResponseSchema,
+  OpenCodeDirectoryFileRefResponseSchema,
+  InstallOpenCodeDirectoryFilesResultSchema,
 } from '../schemas/files'
 import {
   DirectoryEntrySchema,
@@ -116,6 +120,10 @@ export type PatchOperation = z.infer<typeof PatchOperationSchema>
 export type FilePatchRequest = z.infer<typeof FilePatchRequestSchema>
 export type OpenCodeDirectoryFileKind = z.infer<typeof OpenCodeDirectoryFileKindSchema>
 export type OpenCodeDirectoryFileInfo = z.infer<typeof OpenCodeDirectoryFileInfoSchema>
+export type OpenCodeDirectoryFileContent = z.infer<typeof OpenCodeDirectoryFileContentSchema>
+export type OpenCodeDirectoryFileInfoResponse = z.infer<typeof OpenCodeDirectoryFileInfoResponseSchema>
+export type OpenCodeDirectoryFileRefResponse = z.infer<typeof OpenCodeDirectoryFileRefResponseSchema>
+export type InstallOpenCodeDirectoryFilesResult = z.infer<typeof InstallOpenCodeDirectoryFilesResultSchema>
 
 export type DirectoryEntry = z.infer<typeof DirectoryEntrySchema>
 export type BrowseDirectoryResponse = z.infer<typeof BrowseDirectoryResponseSchema>
@@ -170,6 +178,7 @@ export type {
   CreateSkillRequest,
   UpdateSkillRequest,
   SkillFileInfo,
+  SkillFileInfoResponse,
   InstallSkillFromGithubRequest,
   InstallSkillUploadRequest,
   InstallSkillUploadManifestEntry,
@@ -182,9 +191,12 @@ export {
   SkillFrontmatterSchema,
   CreateSkillRequestSchema,
   UpdateSkillRequestSchema,
+  SkillFileInfoSchema,
+  SkillFileInfoResponseSchema,
   InstallSkillFromGithubRequestSchema,
   InstallSkillUploadRequestSchema,
   InstallSkillUploadManifestEntrySchema,
+  InstallSkillResponseSchema,
 } from '../schemas/skills'
 
 export type {

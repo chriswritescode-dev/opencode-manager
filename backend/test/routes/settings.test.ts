@@ -7,8 +7,16 @@ import { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from 'bun:sqlite'
 import { JsonValueSchema } from '@opencode-manager/shared/utils'
 import {
-  OpenCodeImportStatusSchema as ImportStatusSchema,
-  SyncOpenCodeImportResponseSchema as ImportResultSchema,
+  InstallOpenCodeDirectoryFilesResultSchema,
+  InstallSkillResponseSchema,
+  OpenCodeDirectoryFileContentSchema,
+  OpenCodeDirectoryFileInfoResponseSchema,
+  OpenCodeDirectoryFileInfoSchema,
+  OpenCodeDirectoryFileRefResponseSchema,
+  OpenCodeImportStatusSchema,
+  SkillFileInfoResponseSchema,
+  SkillFileInfoSchema,
+  SyncOpenCodeImportResponseSchema,
 } from '@opencode-manager/shared/schemas'
 import type { GitCredential } from '@opencode-manager/shared'
 import { ClientError, type OpenCodeApi } from '@opencode-manager/shared/opencode'
@@ -60,25 +68,6 @@ const UpgradeResultSchema = z.object({
   error: z.string().optional(),
   details: z.string().optional(),
 })
-const DirectoryFilesSchema = z.array(z.object({ kind: z.string(), name: z.string(), relativePath: z.string() }))
-const DirectoryFileSchema = z.object({
-  kind: z.string(),
-  name: z.string(),
-  relativePath: z.string(),
-  content: z.string().optional(),
-  restartRequired: z.boolean().optional(),
-  filesInstalled: z.array(z.string()).optional(),
-})
-const SkillSchema = z.object({
-  name: z.string(),
-  description: z.string(),
-  body: z.string(),
-  scope: z.string(),
-  location: z.string(),
-  repoId: z.number().optional(),
-  restartRequired: z.boolean().optional(),
-})
-const SkillListSchema = z.array(SkillSchema)
 const AuthStatusSchema = z.object({ isSet: z.boolean(), source: z.string() })
 const TokenSchema = z.object({ token: z.string() })
 const SessionsSchema = z.object({ count: z.number(), sessions: z.array(z.object({ sessionID: z.string(), directory: z.string() })) })
@@ -464,7 +453,7 @@ describe('Settings routes', () => {
       const res = await settingsApp.request('/opencode-import/status')
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, ImportStatusSchema)).resolves.toMatchObject({
+      await expect(readJson(res, OpenCodeImportStatusSchema)).resolves.toMatchObject({
         configSourcePath: join(home, '.config', 'opencode', 'opencode.json'),
         stateSourcePath: join(home, '.local', 'share', 'opencode'),
         workspaceConfigPath: configPath('opencode.json'),
@@ -483,7 +472,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      const body = await readJson(res, ImportResultSchema)
+      const body = await readJson(res, SyncOpenCodeImportResponseSchema)
       expect(body).toMatchObject({
         success: true,
         serverRestarted: true,
@@ -506,7 +495,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      const body = await readJson(res, ImportResultSchema)
+      const body = await readJson(res, SyncOpenCodeImportResponseSchema)
       expect(body).toMatchObject({ success: true, configImported: true, stateImported: false })
       await expect(readFile(join(workspace.path, '.opencode', 'state', 'opencode', 'opencode.db'))).rejects.toThrow()
     })
@@ -1189,7 +1178,7 @@ describe('Settings routes', () => {
       const res = await settingsApp.request('/opencode-directory-files?kind=agents')
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, DirectoryFilesSchema)).resolves.toEqual([
+      await expect(readJson(res, z.array(OpenCodeDirectoryFileInfoSchema))).resolves.toEqual([
         { kind: 'agents', name: 'assistant', relativePath: 'assistant.md' },
       ])
     })
@@ -1207,7 +1196,7 @@ describe('Settings routes', () => {
       const res = await settingsApp.request('/opencode-directory-files/content?kind=commands&relativePath=review.md')
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, DirectoryFileSchema)).resolves.toEqual({
+      await expect(readJson(res, OpenCodeDirectoryFileContentSchema)).resolves.toEqual({
         kind: 'commands',
         name: 'review',
         relativePath: 'review.md',
@@ -1239,7 +1228,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, DirectoryFileSchema)).resolves.toEqual({
+      await expect(readJson(res, OpenCodeDirectoryFileInfoResponseSchema)).resolves.toEqual({
         kind: 'commands',
         name: 'review',
         relativePath: 'review.md',
@@ -1269,11 +1258,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, z.object({
-        kind: z.string(),
-        relativePath: z.string(),
-        restartRequired: z.boolean(),
-      }))).resolves.toEqual({
+      await expect(readJson(res, OpenCodeDirectoryFileRefResponseSchema)).resolves.toEqual({
         kind: 'agents',
         relativePath: 'assistant.md',
         restartRequired: false,
@@ -1307,11 +1292,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, z.object({
-        kind: z.string(),
-        filesInstalled: z.array(z.string()),
-        restartRequired: z.boolean(),
-      }))).resolves.toEqual({
+      await expect(readJson(res, InstallOpenCodeDirectoryFilesResultSchema)).resolves.toEqual({
         kind: 'agents',
         filesInstalled: ['assistant.md'],
         restartRequired: false,
@@ -1347,7 +1328,7 @@ describe('Settings routes', () => {
       })
 
       expect(createRes.status).toBe(200)
-      await expect(readJson(createRes, SkillSchema)).resolves.toMatchObject({
+      await expect(readJson(createRes, SkillFileInfoResponseSchema)).resolves.toMatchObject({
         name: 'review',
         description: 'Review changes',
         scope: 'global',
@@ -1356,12 +1337,12 @@ describe('Settings routes', () => {
       await expect(readFile(configPath('skills', 'review', 'SKILL.md'), 'utf-8')).resolves.toContain('name: review')
 
       const listRes = await settingsApp.request('/skills')
-      await expect(readJson(listRes, SkillListSchema)).resolves.toEqual([
+      await expect(readJson(listRes, z.array(SkillFileInfoSchema))).resolves.toEqual([
         expect.objectContaining({ name: 'review', description: 'Review changes', scope: 'global' }),
       ])
 
       const getRes = await settingsApp.request('/skills/review?scope=global')
-      await expect(readJson(getRes, SkillSchema)).resolves.toMatchObject({ name: 'review', body: 'Body' })
+      await expect(readJson(getRes, SkillFileInfoSchema)).resolves.toMatchObject({ name: 'review', body: 'Body' })
 
       const deleteRes = await settingsApp.request('/skills/review?scope=global', { method: 'DELETE' })
       expect(deleteRes.status).toBe(200)
@@ -1388,7 +1369,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, SkillSchema)).resolves.toMatchObject({ description: 'Updated', restartRequired: false })
+      await expect(readJson(res, SkillFileInfoResponseSchema)).resolves.toMatchObject({ description: 'Updated', restartRequired: false })
       await expect(readFile(configPath('skills', 'review', 'SKILL.md'), 'utf-8')).resolves.toContain('description: Updated')
     })
 
@@ -1481,13 +1462,7 @@ describe('Settings routes', () => {
       })
 
       expect(res.status).toBe(200)
-      await expect(readJson(res, z.object({
-        skill: SkillSchema,
-        filesInstalled: z.array(z.string()),
-        overwritten: z.boolean(),
-        sourceType: z.string(),
-        restartRequired: z.boolean(),
-      }))).resolves.toMatchObject({
+      await expect(readJson(res, InstallSkillResponseSchema)).resolves.toMatchObject({
         skill: { name: 'review' },
         filesInstalled: ['SKILL.md'],
         overwritten: false,

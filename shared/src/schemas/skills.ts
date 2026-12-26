@@ -34,15 +34,23 @@ export const UpdateSkillRequestSchema = z.object({
 
 export type UpdateSkillRequest = z.infer<typeof UpdateSkillRequestSchema>
 
-export interface SkillFileInfo {
-  name: string
-  description: string
-  body: string
-  scope: SkillScope
-  location: string
-  repoId?: number
-  repoName?: string
-}
+export const SkillFileInfoSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  body: z.string(),
+  scope: SkillScopeSchema,
+  location: z.string(),
+  repoId: z.number().optional(),
+  repoName: z.string().optional(),
+})
+
+export type SkillFileInfo = z.infer<typeof SkillFileInfoSchema>
+
+export const SkillFileInfoResponseSchema = SkillFileInfoSchema.extend({
+  restartRequired: z.boolean().optional(),
+})
+
+export type SkillFileInfoResponse = z.infer<typeof SkillFileInfoResponseSchema>
 
 export const InstallSkillFromGithubRequestSchema = z.object({
   sourceType: z.literal('github'),
@@ -67,9 +75,12 @@ export const InstallSkillUploadRequestSchema = z.object({
 })
 export type InstallSkillUploadRequest = z.infer<typeof InstallSkillUploadRequestSchema>
 
-export interface InstallSkillResponse {
-  skill: SkillFileInfo
-  overwritten: boolean
-  sourceType: 'github' | 'upload'
-  filesInstalled: string[]
-}
+export const InstallSkillResponseSchema = z.object({
+  skill: SkillFileInfoSchema,
+  overwritten: z.boolean(),
+  sourceType: z.enum(['github', 'upload']),
+  filesInstalled: z.array(z.string()),
+  restartRequired: z.boolean().optional(),
+})
+
+export type InstallSkillResponse = z.infer<typeof InstallSkillResponseSchema>

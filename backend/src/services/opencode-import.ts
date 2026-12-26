@@ -11,6 +11,7 @@ import {
   OPENCODE_CONFIG_SOURCE_NAMES,
   selectPreferredOpenCodeConfigSourceName,
   type OpenCodeImportStatus,
+  type SyncOpenCodeImportResult,
 } from '@opencode-manager/shared'
 import {
   parseOpenCodeConfigContent,
@@ -45,11 +46,6 @@ export interface SyncOpenCodeImportOptions {
   importConfig?: boolean
   status?: OpenCodeImportStatus
   settingsService?: Pick<SettingsService, 'saveLastKnownGoodConfig'>
-}
-
-export interface SyncOpenCodeImportResult extends OpenCodeImportStatus {
-  configImported: boolean
-  stateImported: boolean
 }
 
 export class OpenCodeImportProtectionError extends Error {
