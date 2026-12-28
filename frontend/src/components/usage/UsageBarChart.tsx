@@ -66,7 +66,10 @@ export function UsageBarChart({ buckets, providers, bucketUnit, timezone, metric
         aria-valuenow={activeIndex}
         aria-valuetext={activeTooltipText}
         onKeyDown={handleKeyDown}
-        className="flex h-36 items-end gap-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          'flex h-36 items-end rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          buckets.length > 31 ? 'gap-px' : 'gap-1',
+        )}
       >
         {buckets.map((bucket, index) => {
           const value = metricValue(bucket, metric)
@@ -78,6 +81,8 @@ export function UsageBarChart({ buckets, providers, bucketUnit, timezone, metric
             return segmentValue > 0 ? sum + segmentValue : sum
           }, 0)
           const remainder = value - providerSum
+          const drawnRemainder = remainder > 1e-9
+          const drawnTotal = providerSum + (drawnRemainder ? remainder : 0)
           return (
             <div
               key={bucket.start}
@@ -100,15 +105,15 @@ export function UsageBarChart({ buckets, providers, bucketUnit, timezone, metric
                       key={`${provider.providerId}-${segmentIndex}`}
                       data-usage-bar-segment={provider.providerId}
                       className={cn('min-h-0 w-full', providerColorClass(rank))}
-                      style={{ flexGrow: segmentValue, flexBasis: 0 }}
+                      style={{ flexGrow: segmentValue / drawnTotal, flexBasis: 0 }}
                     />
                   )
                 })}
-                {remainder > 1e-9 && (
+                {drawnRemainder && (
                   <div
                     data-usage-bar-segment="other"
                     className="min-h-0 w-full bg-muted-foreground"
-                    style={{ flexGrow: remainder, flexBasis: 0 }}
+                    style={{ flexGrow: remainder / drawnTotal, flexBasis: 0 }}
                   />
                 )}
               </div>

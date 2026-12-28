@@ -462,14 +462,49 @@ export class UsageService {
 
   async getSessionUsage(request: SessionUsageRequest): Promise<SessionUsageResponse> {
     const target = this.resolveSessionTarget(request.serverId)
-    const runtime = this.sessionUsageRuntime(target)
-    return loadSessionTotals(runtime, request.sessionId)
+    return this.withSessionDeadline(
+      target,
+      (runtime) => loadSessionTotals(runtime, request.sessionId),
+      (runtime) => ({
+        status: 'unavailable',
+        serverId: runtime.serverId,
+        servers: [runtime.describeFailure(new UsageTimeoutError())],
+      }),
+    )
   }
 
   async getSessionUsageBreakdown(request: SessionUsageRequest): Promise<SessionUsageBreakdownResponse> {
     const target = this.resolveSessionTarget(request.serverId)
-    const runtime = this.sessionUsageRuntime(target)
-    return loadSessionBreakdown(runtime, request.sessionId)
+    return this.withSessionDeadline(
+      target,
+      (runtime) => loadSessionBreakdown(runtime, request.sessionId),
+      (runtime) => ({
+        status: 'unavailable',
+        serverId: runtime.serverId,
+        servers: [runtime.describeFailure(new UsageTimeoutError())],
+      }),
+    )
+  }
+
+  private async withSessionDeadline<Result>(
+    target: UsageTarget,
+    load: (runtime: SessionUsageRuntime) => Promise<Result>,
+    unavailable: (runtime: SessionUsageRuntime) => Result,
+  ): Promise<Result> {
+    const controller = new AbortController()
+    const runtime = this.sessionUsageRuntime(target, controller.signal)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<Result>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort()
+        resolve(unavailable(runtime))
+      }, SERVER_DEADLINE_MS)
+    })
+    try {
+      return await Promise.race([load(runtime), deadline])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
   }
 
   private resolveSessionTarget(serverId: string): UsageTarget {
@@ -487,12 +522,13 @@ export class UsageService {
     return target
   }
 
-  private sessionUsageRuntime(target: UsageTarget): SessionUsageRuntime {
-    const signal = new AbortController().signal
+  private sessionUsageRuntime(target: UsageTarget, signal: AbortSignal): SessionUsageRuntime {
     const state = stateForClient(target.client)
     return {
       client: target.client,
       serverId: target.serverId,
+      signal,
+      timeoutError: () => new UsageTimeoutError(),
       acquireSlot: () => acquireSlot(state, signal),
       loadCatalog: (directory) => this.loadCatalog(target.client, target.name, signal, directory),
       describeFailure: (cause) => describeServerFailure(cause, target.serverId, target.name),

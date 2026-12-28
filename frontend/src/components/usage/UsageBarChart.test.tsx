@@ -247,4 +247,59 @@ describe('UsageBarChart', () => {
     expect(segments[4]).toHaveClass('bg-muted-foreground')
     expect(segments[5]).toHaveClass('bg-muted-foreground')
   })
+
+  it('normalizes segment flexGrow values to the drawn total for sub-dollar cost buckets', () => {
+    const buckets: UsageBucket[] = [
+      makeUsageBucket({
+        start: Date.UTC(2026, 11, 21, 12, 0, 0),
+        tokens: 100,
+        cost: 0.05,
+        providers: [
+          { providerId: 'anthropic', tokens: 60, cost: 0.03 },
+          { providerId: 'openai', tokens: 20, cost: 0.01 },
+        ],
+      }),
+    ]
+
+    renderChart({ buckets, metric: 'cost' })
+    const bar = document.querySelector('[data-usage-bar-index="0"]')
+    if (!(bar instanceof HTMLElement)) {
+      throw new Error('Missing bar')
+    }
+    const segments = Array.from(bar.querySelectorAll<HTMLElement>('[data-usage-bar-segment]'))
+    const grows = segments.map((segment) => Number(segment.style.flexGrow))
+    expect(grows).toHaveLength(3)
+    expect(grows[0]).toBeCloseTo(0.6)
+    expect(grows[1]).toBeCloseTo(0.2)
+    expect(grows[2]).toBeCloseTo(0.2)
+    expect(grows.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1)
+  })
+
+  it('uses tighter bar gaps when there are more than 31 buckets', () => {
+    const makeBuckets = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        makeUsageBucket({
+          start: Date.UTC(2026, 11, 1, 0, 0, 0) + index * 86_400_000,
+          tokens: 1000,
+          cost: 1,
+          providers: [{ providerId: 'anthropic', tokens: 1000, cost: 1 }],
+        }),
+      )
+
+    const { rerender } = renderChart({ buckets: makeBuckets(90), bucketUnit: 'day' })
+    const slider = screen.getByRole('slider', { name: 'Usage chart' })
+    expect(slider).toHaveClass('gap-px')
+    expect(slider).not.toHaveClass('gap-1')
+
+    rerender(
+      <UsageBarChart
+        buckets={makeBuckets(30)}
+        providers={providers}
+        bucketUnit="day"
+        timezone="UTC"
+        metric="tokens"
+      />,
+    )
+    expect(slider).toHaveClass('gap-1')
+  })
 })

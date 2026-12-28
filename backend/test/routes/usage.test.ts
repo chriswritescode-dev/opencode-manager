@@ -333,7 +333,7 @@ describe('usage routes', () => {
       cost: 2.5,
       tokens: { input: 10, output: 5, reasoning: 2, cacheRead: 4, cacheWrite: 1, total: 22 },
     })
-    expect(sessionGet).toHaveBeenCalledWith({ sessionID: 'ses_123' })
+    expect(sessionGet).toHaveBeenCalledWith({ sessionID: 'ses_123' }, { signal: expect.any(AbortSignal) })
   })
 
   it('serves session usage breakdown', async () => {

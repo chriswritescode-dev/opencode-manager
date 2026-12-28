@@ -11,6 +11,7 @@ import type {
   SessionUsageResponse,
   UsageFigures,
   UsageServerResult,
+  UsageUnavailable,
 } from '@opencode-manager/shared/schemas'
 import type { OpenCodeClient } from '../opencode/client'
 import {
@@ -46,6 +47,8 @@ export interface SessionFiguresEntry {
 export interface SessionUsageRuntime {
   client: OpenCodeClient
   serverId: string
+  signal: AbortSignal
+  timeoutError: () => Error
   acquireSlot: () => Promise<() => void>
   loadCatalog: (directory: string | undefined) => Promise<UsageCatalog>
   describeFailure: (cause: unknown) => UsageServerResult
@@ -85,17 +88,30 @@ function addTokenInfo(left: TokenUsageInfo, right: TokenUsageInfo): TokenUsageIn
   }
 }
 
+function failureResult(runtime: SessionUsageRuntime, cause: unknown): UsageUnavailable {
+  const effective = runtime.signal.aborted ? runtime.timeoutError() : cause
+  return {
+    status: 'unavailable',
+    serverId: runtime.serverId,
+    servers: [runtime.describeFailure(effective)],
+  }
+}
+
 async function withSlot<Value>(runtime: SessionUsageRuntime, action: () => Promise<Value>): Promise<Value> {
   const release = await runtime.acquireSlot()
   try {
-    return await action()
+    const value = await action()
+    if (runtime.signal.aborted) throw runtime.timeoutError()
+    return value
   } finally {
     release()
   }
 }
 
 async function loadSessionTree(runtime: SessionUsageRuntime, rootSessionId: string): Promise<SessionTree> {
-  const root = await withSlot(runtime, () => runtime.client.api.session.get({ sessionID: rootSessionId }))
+  const root = await withSlot(runtime, () =>
+    runtime.client.api.session.get({ sessionID: rootSessionId }, { signal: runtime.signal }),
+  )
   const sessions: SessionInfo[] = [root]
   const seen = new Set<string>([root.id])
   let frontier: SessionInfo[] = [root]
@@ -106,8 +122,14 @@ async function loadSessionTree(runtime: SessionUsageRuntime, rootSessionId: stri
       for (;;) {
         const page = await withSlot(runtime, () =>
           cursor === undefined
-            ? runtime.client.api.session.list({ parentID: parent.id, limit: SESSION_LIST_LIMIT })
-            : runtime.client.api.session.list({ parentID: parent.id, limit: SESSION_LIST_LIMIT, cursor }),
+            ? runtime.client.api.session.list(
+                { parentID: parent.id, limit: SESSION_LIST_LIMIT },
+                { signal: runtime.signal },
+              )
+            : runtime.client.api.session.list(
+                { parentID: parent.id, limit: SESSION_LIST_LIMIT, cursor },
+                { signal: runtime.signal },
+              ),
         )
         for (const child of page.data) {
           if (seen.has(child.id)) continue
@@ -160,18 +182,24 @@ async function readSessionFigures(
   for (;;) {
     const page = await withSlot(runtime, () =>
       cursor === undefined
-        ? runtime.client.api.message.list({
-            sessionID: session.id,
-            type: 'assistant',
-            limit: MESSAGE_LIST_LIMIT,
-            order: 'desc',
-          })
-        : runtime.client.api.message.list({
-            sessionID: session.id,
-            type: 'assistant',
-            limit: MESSAGE_LIST_LIMIT,
-            cursor,
-          }),
+        ? runtime.client.api.message.list(
+            {
+              sessionID: session.id,
+              type: 'assistant',
+              limit: MESSAGE_LIST_LIMIT,
+              order: 'desc',
+            },
+            { signal: runtime.signal },
+          )
+        : runtime.client.api.message.list(
+            {
+              sessionID: session.id,
+              type: 'assistant',
+              limit: MESSAGE_LIST_LIMIT,
+              cursor,
+            },
+            { signal: runtime.signal },
+          ),
     )
     for (const message of page.data) {
       if (message.type !== 'assistant') continue
@@ -253,12 +281,8 @@ export async function loadSessionTotals(
       tokens,
     }
   } catch (cause) {
-    if (isSessionNotFoundError(cause)) throw cause
-    return {
-      status: 'unavailable',
-      serverId: runtime.serverId,
-      servers: [runtime.describeFailure(cause)],
-    }
+    if (!runtime.signal.aborted && isSessionNotFoundError(cause)) throw cause
+    return failureResult(runtime, cause)
   }
 }
 
@@ -307,6 +331,7 @@ export async function loadSessionBreakdown(
       }
       if (cached !== undefined) runtime.sessionFigures.delete(session.id)
       const read = await readSessionFigures(runtime, session, countedSteps)
+      if (runtime.signal.aborted) throw runtime.timeoutError()
       appendFigures(read.figures)
       countedSteps += read.figures.steps
       if (read.truncated) {
@@ -317,6 +342,7 @@ export async function loadSessionBreakdown(
       trimKeptSessions(runtime.sessionFigures)
     }
     const catalog = await runtime.loadCatalog(tree.root.location.directory)
+    if (runtime.signal.aborted) throw runtime.timeoutError()
     const sources: UsageSource[] = [{ usages, catalog }]
     const summary = summarizeModels(sources)
     const cacheSavings = calculateCacheSavings(sources)
@@ -336,11 +362,7 @@ export async function loadSessionBreakdown(
       truncated,
     }
   } catch (cause) {
-    if (isSessionNotFoundError(cause)) throw cause
-    return {
-      status: 'unavailable',
-      serverId: runtime.serverId,
-      servers: [runtime.describeFailure(cause)],
-    }
+    if (!runtime.signal.aborted && isSessionNotFoundError(cause)) throw cause
+    return failureResult(runtime, cause)
   }
 }

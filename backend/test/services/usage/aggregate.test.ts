@@ -477,6 +477,44 @@ describe('remainderFigures', () => {
     ]
     expect(remainderFigures(totals, covered)).toBeNull()
   })
+
+  it('treats float rounding residue in cost as zero', () => {
+    const totals: UsageFigures = {
+      steps: 3,
+      cost: 0.1 + 0.2,
+      tokens: { input: 30, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 30 },
+    }
+    const usages = [
+      usage({
+        steps: 3,
+        cost: 0.3,
+        tokens: tokenInfo({ input: 30 }),
+      }),
+    ]
+
+    expect(remainderFigures(totals, usages)).toBeNull()
+  })
+
+  it('still returns a real cost difference', () => {
+    const totals: UsageFigures = {
+      steps: 1,
+      cost: 0.31,
+      tokens: { input: 10, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 10 },
+    }
+    const usages = [
+      usage({
+        steps: 1,
+        cost: 0.3,
+        tokens: tokenInfo({ input: 10 }),
+      }),
+    ]
+
+    const remainder = remainderFigures(totals, usages)
+    if (remainder === null) throw new Error('Expected a cost remainder')
+    expect(remainder.steps).toBe(0)
+    expect(remainder.cost).toBeCloseTo(0.01)
+    expect(remainder.tokens.total).toBe(0)
+  })
 })
 
 describe('matchesUsageFilter', () => {

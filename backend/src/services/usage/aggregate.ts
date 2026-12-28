@@ -282,7 +282,8 @@ export function calculateCacheSavings(sources: UsageSource[]): UsageCacheSavings
 export function remainderFigures(totals: UsageFigures, usages: SessionStatsModelUsage[]): UsageFigures | null {
   const sum = sumUsageFigures(usages)
   const steps = Math.max(0, totals.steps - sum.steps)
-  const cost = Math.max(0, totals.cost - sum.cost)
+  const rawCost = totals.cost - sum.cost
+  const cost = rawCost > 1e-9 ? rawCost : 0
   const input = Math.max(0, totals.tokens.input - sum.tokens.input)
   const output = Math.max(0, totals.tokens.output - sum.tokens.output)
   const reasoning = Math.max(0, totals.tokens.reasoning - sum.tokens.reasoning)

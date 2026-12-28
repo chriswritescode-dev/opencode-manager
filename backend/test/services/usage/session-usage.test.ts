@@ -227,6 +227,28 @@ function messageCallsFor(messageList: ReturnType<typeof vi.fn<MessageListFn>>, s
   return count
 }
 
+function timeoutResponse() {
+  return {
+    status: 'unavailable',
+    serverId: LOCAL_OPENCODE_SERVER_ID,
+    servers: [
+      {
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        name: LOCAL_NAME,
+        status: 'unavailable',
+        reason: 'timeout',
+        message: `${LOCAL_NAME} took too long to answer.`,
+      },
+    ],
+  }
+}
+
+function abortRejection(): ClientError {
+  return new ClientError('Transport', {
+    cause: Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }),
+  })
+}
+
 describe('session usage service', () => {
   it('sums root and descendants to depth three, paging session lists with cursor', async () => {
     const root = sessionRecord('root', { cost: 1, tokens: tokenInfo({ input: 10 }), time: { created: 0, updated: 1 } })
@@ -264,7 +286,7 @@ describe('session usage service', () => {
       cost: 15,
       tokens: { input: 150, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 150 },
     })
-    expect(sessionGet).toHaveBeenCalledWith({ sessionID: 'root' })
+    expect(sessionGet).toHaveBeenCalledWith({ sessionID: 'root' }, { signal: expect.any(AbortSignal) })
     expect(messageList).not.toHaveBeenCalled()
     expect(modelList).not.toHaveBeenCalled()
     expect(providerList).not.toHaveBeenCalled()
@@ -701,6 +723,116 @@ describe('session usage service', () => {
     expect(
       await service.getSessionUsageBreakdown({ serverId: LOCAL_OPENCODE_SERVER_ID, sessionId: 'root' }),
     ).toEqual(expected)
+  })
+
+  it('times out a hanging session get at the server deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      const sessionGet = vi.fn<SessionGetFn>(() => new Promise<SessionInfo>(() => undefined))
+      const client = makeClient({ sessionGet })
+      const { registry } = createFixture(client)
+      const service = new UsageService(registry, () => 0)
+      let settled = false
+      const request = service
+        .getSessionUsage({ serverId: LOCAL_OPENCODE_SERVER_ID, sessionId: 'hanging' })
+        .then((response) => {
+          settled = true
+          return response
+        })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sessionGet).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await request).toEqual(timeoutResponse())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports aborted hanging calls as timeout and frees limiter slots', async () => {
+    vi.useFakeTimers()
+    try {
+      const sessionGet = vi.fn<SessionGetFn>((input, options) => {
+        if (input.sessionID === 'next') {
+          return Promise.resolve(sessionRecord('next', { time: { created: 0, updated: 1 } }))
+        }
+        return new Promise<SessionInfo>((_, reject) => {
+          options?.signal?.addEventListener('abort', () => {
+            reject(abortRejection())
+          })
+        })
+      })
+      const client = makeClient({ sessionGet })
+      const { registry } = createFixture(client)
+      const service = new UsageService(registry, () => 0)
+      const first = service.getSessionUsage({ serverId: LOCAL_OPENCODE_SERVER_ID, sessionId: 'one' })
+      const second = service.getSessionUsage({ serverId: LOCAL_OPENCODE_SERVER_ID, sessionId: 'two' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sessionGet).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await first).toEqual(timeoutResponse())
+      expect(await second).toEqual(timeoutResponse())
+      const third = availableUsage(
+        await service.getSessionUsage({ serverId: LOCAL_OPENCODE_SERVER_ID, sessionId: 'next' }),
+      )
+      expect(third.sessionId).toBe('next')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('times out a breakdown when message list hangs', async () => {
+    vi.useFakeTimers()
+    try {
+      const root = sessionRecord('root', { time: { created: 0, updated: 1 } })
+      const sessionGet = vi.fn<SessionGetFn>(async () => root)
+      const messageList = vi.fn<MessageListFn>(() => new Promise<never>(() => undefined))
+      const client = makeClient({ sessionGet, messageList })
+      const { registry } = createFixture(client)
+      const service = new UsageService(registry, () => 0)
+      const request = service.getSessionUsageBreakdown({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        sessionId: 'root',
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(messageList).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await request).toEqual(timeoutResponse())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('times out when the deadline fires during catalog loading', async () => {
+    vi.useFakeTimers()
+    try {
+      const root = sessionRecord('root', { time: { created: 0, updated: 1 } })
+      const sessionGet = vi.fn<SessionGetFn>(
+        () =>
+          new Promise<SessionInfo>((resolve) => {
+            setTimeout(() => resolve(root), 16_000)
+          }),
+      )
+      const messageList = vi.fn<MessageListFn>(async () => ({ data: [], cursor: { next: null } }))
+      const modelList = vi.fn<ModelListFn>(() => new Promise<never>(() => undefined))
+      const providerList = vi.fn<ProviderListFn>(() => new Promise<never>(() => undefined))
+      const client = makeClient({ sessionGet, messageList, modelList, providerList })
+      const { registry } = createFixture(client)
+      const service = new UsageService(registry, () => 0)
+      const request = service.getSessionUsageBreakdown({
+        serverId: LOCAL_OPENCODE_SERVER_ID,
+        sessionId: 'root',
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(16_000)
+      expect(modelList).toHaveBeenCalledTimes(1)
+      expect(providerList).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(await request).toEqual(timeoutResponse())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reads a linked server through its own client without touching the local client', async () => {
