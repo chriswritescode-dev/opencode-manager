@@ -115,11 +115,12 @@ describe('SessionUsageContent', () => {
 
     expect(await screen.findByText('$12.84')).toBeInTheDocument()
     expect(screen.getByText('38.2M tokens · includes 3 subagents')).toBeInTheDocument()
+    expect(screen.getByText('Processed tokens')).toBeInTheDocument()
     expect(screen.getByText('Cached input')).toBeInTheDocument()
     expect(screen.getByText('Uncached input')).toBeInTheDocument()
     expect(screen.getByText('Output')).toBeInTheDocument()
     expect(screen.getByText('Reasoning')).toBeInTheDocument()
-    expect(screen.queryByText('Processed tokens')).not.toBeInTheDocument()
+    expect(screen.queryByText(/per active/)).not.toBeInTheDocument()
     expect(fetchFake.findRequests('GET', USAGE_PATH)).toHaveLength(1)
     expect(fetchFake.findRequests('GET', BREAKDOWN_PATH)).toHaveLength(0)
   })
@@ -155,6 +156,7 @@ describe('SessionUsageContent', () => {
     })
 
     expect(await screen.findByText('Cache savings')).toBeInTheDocument()
+    expect(screen.getByText('$2.10')).toBeInTheDocument()
     expect(screen.getByText('1.8x')).toBeInTheDocument()
     expect(screen.getByText('Speed')).toBeInTheDocument()
     expect(screen.getByText('64 tokens/s')).toBeInTheDocument()
@@ -188,6 +190,8 @@ describe('SessionUsageContent', () => {
     await user.click(screen.getByRole('button', { name: 'Details' }))
 
     expect(await screen.findByText('Details could not be loaded.')).toBeInTheDocument()
+    expect(screen.getAllByText('Details could not be loaded.')).toHaveLength(1)
+    expect(screen.queryByText('Usage unavailable')).not.toBeInTheDocument()
     expect(screen.getByText('$12.84')).toBeInTheDocument()
     expect(fetchFake.findRequests('GET', BREAKDOWN_PATH)).toHaveLength(1)
 
@@ -221,7 +225,8 @@ describe('SessionUsageContent', () => {
     expect(await screen.findByText('$12.84')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Details' }))
 
-    expect(await screen.findByText('OC Manager: Timed out')).toBeInTheDocument()
+    expect(await screen.findByText('Timed out')).toBeInTheDocument()
+    expect(screen.queryByText('OC Manager: Timed out')).not.toBeInTheDocument()
     expect(screen.getByText('$12.84')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -336,7 +341,8 @@ describe('SessionUsageContent', () => {
     })
 
     expect(await screen.findByText('Usage unavailable')).toBeInTheDocument()
-    expect(screen.getByText('OC Manager: Timed out')).toBeInTheDocument()
+    expect(screen.getByText('Timed out')).toBeInTheDocument()
+    expect(screen.queryByText('OC Manager: Timed out')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('$12.84')).toBeInTheDocument()

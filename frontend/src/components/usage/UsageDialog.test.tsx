@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
@@ -154,7 +154,7 @@ describe('UsageDialog', () => {
     expect(screen.getByRole('radio', { name: 'Tokens' })).toBeChecked()
     expect(screen.getByRole('radio', { name: '24h' })).toBeChecked()
 
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('5 sessions')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Totals' })).toBeInTheDocument()
     expect(screen.getByText('OpenAI')).toBeInTheDocument()
@@ -224,7 +224,7 @@ describe('UsageDialog', () => {
     expect(screen.getByText('Dec 23')).toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: 'Tokens' }))
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('Dec 21')).toBeInTheDocument()
     expect(screen.getByText('Dec 23')).toBeInTheDocument()
   })
@@ -303,7 +303,7 @@ describe('UsageDialog', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: 'Usage' })
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(await within(dialog).findByText('OC Manager')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Filter usage' }))
@@ -349,7 +349,7 @@ describe('UsageDialog', () => {
       })
     })
 
-    expect(await screen.findByText('45k')).toBeInTheDocument()
+    expect(await screen.findByText('45k', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('2 sessions')).toBeInTheDocument()
     expect(document.querySelector('[aria-busy="true"]')).toBeNull()
   })
@@ -375,7 +375,7 @@ describe('UsageDialog', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: 'Usage' })
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(await within(dialog).findByText('OC Manager')).toBeInTheDocument()
 
     const before = readStoredValue(SIDEBAR_SERVER_STORAGE_KEY)
@@ -422,7 +422,7 @@ describe('UsageDialog', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: 'Usage' })
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(await within(dialog).findByText('OC Manager')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Filter usage' }))
@@ -458,7 +458,7 @@ describe('UsageDialog', () => {
   it('hides the server section when no linked servers are enabled', async () => {
     const user = userEvent.setup()
     renderUsage()
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Filter usage' }))
     expect(await screen.findByText('Providers and models')).toBeInTheDocument()
@@ -479,8 +479,8 @@ describe('UsageDialog', () => {
     expect(await screen.findByText('118 sessions · 2 of 3 servers')).toBeInTheDocument()
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent('Totals are partial.')
-    expect(status).toHaveTextContent('Kitchen')
     expect(status).toHaveTextContent('Connection refused')
+    expect(status).not.toHaveTextContent('Kitchen: Connection refused')
 
     await user.click(within(status).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(fetchFake.findRequests('GET', USAGE_PATH)).toHaveLength(2))
@@ -501,7 +501,8 @@ describe('UsageDialog', () => {
     expect(screen.getByText('Choose a longer range or start a session.')).toBeInTheDocument()
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('Totals are partial.')
-    expect(status).toHaveTextContent('Kitchen: Connection refused')
+    expect(status).toHaveTextContent('Connection refused')
+    expect(status).not.toHaveTextContent('Kitchen: Connection refused')
     expect(status.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -549,6 +550,8 @@ describe('UsageDialog', () => {
     const { fetchFake } = renderUsage({ usageRespond: () => pending.promise })
 
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull())
+    const skeleton = document.querySelector('[aria-busy="true"]')
+    expect(skeleton?.children).toHaveLength(2)
     expect(screen.getByRole('radiogroup', { name: 'Metric' })).toBeInTheDocument()
     expect(screen.getByRole('radiogroup', { name: 'Range' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Tokens' })).toBeChecked()
@@ -561,8 +564,80 @@ describe('UsageDialog', () => {
     await act(async () => {
       pending.resolve({ json: makeUsageReport() })
     })
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+
+  it('renders the hero headline, chart, and breakdown in one card above a separate Totals card', async () => {
+    renderUsage()
+    const dialog = await screen.findByRole('dialog', { name: 'Usage' })
+    await screen.findByText('4k', { selector: 'p' })
+
+    const hero = dialog.querySelector('section')
+    if (!(hero instanceof HTMLElement)) throw new Error('Missing hero card')
+    expect(hero).toHaveClass('rounded-xl', 'border', 'border-border', 'bg-card', 'p-4')
+    expect(within(hero).getByText('4k', { selector: 'p' })).toBeInTheDocument()
+    expect(within(hero).getByRole('slider', { name: 'Usage chart' })).toBeInTheDocument()
+    expect(within(hero).getByRole('region', { name: 'Breakdown' })).toBeInTheDocument()
+
+    const totals = screen.getByRole('heading', { name: 'Totals' }).closest('div')
+    expect(totals).toHaveClass('rounded-xl', 'border', 'border-border', 'bg-card', 'p-4')
+    expect(hero.contains(totals)).toBe(false)
+  })
+
+  it('shows processed tokens total and per-active-bucket rate alongside cache savings', async () => {
+    renderUsage()
+    await screen.findByText('4k', { selector: 'p' })
+
+    expect(screen.getByText('Processed tokens')).toBeInTheDocument()
+    expect(screen.getByText('1k per active hour')).toBeInTheDocument()
+    expect(screen.getByText('Cache savings')).toBeInTheDocument()
+    expect(screen.getByText('$2.10')).toBeInTheDocument()
+    expect(screen.getByText('1.8x')).toBeInTheDocument()
+  })
+
+  it('resets bar selection when the range changes', async () => {
+    const user = userEvent.setup()
+    renderUsage({
+      usageRespond: (request) =>
+        request.searchParams.get('range') === '7d'
+          ? { json: makeUsageReport({ range: '7d', totals: makeUsageTotals({ sessions: 8 }) }) }
+          : { json: makeUsageReport() },
+    })
+    await screen.findByText('4k', { selector: 'p' })
+    const slider = screen.getByRole('slider', { name: 'Usage chart' })
+    fireEvent.keyDown(slider, { key: 'Home' })
+    expect(document.querySelector('[data-usage-tooltip]')).not.toBeNull()
+
+    await user.click(screen.getByRole('radio', { name: '7d' }))
+    expect(await screen.findByText('8 sessions')).toBeInTheDocument()
+    expect(document.querySelector('[data-usage-tooltip]')).toBeNull()
+    expect(screen.getByRole('slider', { name: 'Usage chart' })).toHaveAttribute(
+      'aria-valuetext',
+      '2 PM – 3 PM · 2k tokens · $1.45',
+    )
+  })
+
+  it('uses singular step labels for one step in rows and the subtitle', async () => {
+    const report = makeUsageReport({
+      totals: makeUsageTotals({ steps: 1, sessions: null }),
+      providers: [
+        makeUsageProvider({
+          providerId: 'anthropic',
+          name: 'Anthropic',
+          steps: 1,
+          models: [makeUsageModel({ steps: 1 })],
+        }),
+      ],
+    })
+    renderUsage({ usageRespond: () => ({ json: report }) })
+
+    await screen.findByText('4k', { selector: 'p' })
+    expect(screen.getByText('1 step')).toBeInTheDocument()
+    const row = screen.getByText('Anthropic').closest('button')
+    if (!(row instanceof HTMLButtonElement)) throw new Error('Missing Anthropic row')
+    expect(row).toHaveTextContent('100.0% · 1 step')
+    expect(screen.queryByText(/1 steps/)).not.toBeInTheDocument()
   })
 
   it('shows the request error banner and retries on Try again', async () => {
@@ -581,7 +656,7 @@ describe('UsageDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(fetchFake.findRequests('GET', USAGE_PATH)).toHaveLength(2))
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
   })
 
   it('shows every server message for an unavailable response and retries', async () => {
@@ -615,11 +690,12 @@ describe('UsageDialog', () => {
     })
 
     expect(await screen.findByText('Usage unavailable')).toBeInTheDocument()
-    expect(screen.getByText('OC Manager: Timed out · Kitchen: Connection refused')).toBeInTheDocument()
+    expect(screen.getByText('Timed out Connection refused')).toBeInTheDocument()
+    expect(screen.queryByText('OC Manager: Timed out · Kitchen: Connection refused')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(fetchFake.findRequests('GET', USAGE_PATH)).toHaveLength(2))
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
   })
 
   it('shows unpriced cost placeholders and the full unpriced note', async () => {
@@ -683,8 +759,8 @@ describe('UsageDialog', () => {
         '98% of tokens come from models without a price, so spend and savings are partial.',
       ),
     ).toBeInTheDocument()
-    expect(screen.getByText('10.0x')).toBeInTheDocument()
-    expect(screen.getByText('Excludes 12% unpriced')).toBeInTheDocument()
+    expect(screen.getByText('$1.20')).toBeInTheDocument()
+    expect(screen.getByText('10.0x · Excludes 12% unpriced')).toBeInTheDocument()
     expect(screen.getByText('2k written')).toBeInTheDocument()
   })
 
@@ -704,7 +780,7 @@ describe('UsageDialog', () => {
         request.searchParams.get('range') === '7d' ? pending.promise : { json: firstReport },
     })
 
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('5 sessions')).toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: '7d' }))
@@ -722,7 +798,7 @@ describe('UsageDialog', () => {
       pending.resolve({ json: secondReport })
     })
 
-    expect(await screen.findByText('45k')).toBeInTheDocument()
+    expect(await screen.findByText('45k', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('8 sessions')).toBeInTheDocument()
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull())
     await waitFor(() => expect(document.querySelector('.opacity-60')).toBeNull())
@@ -734,6 +810,6 @@ describe('UsageDialog', () => {
     expect(dialog).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('size-11')
     expect(screen.getByRole('button', { name: 'Filter usage' })).toHaveClass('size-11')
-    expect(await screen.findByText('4k')).toBeInTheDocument()
+    expect(await screen.findByText('4k', { selector: 'p' })).toBeInTheDocument()
   })
 })

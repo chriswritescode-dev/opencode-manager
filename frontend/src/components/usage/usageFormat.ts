@@ -1,4 +1,4 @@
-import type { UsageRange } from '@opencode-manager/shared/schemas'
+import type { UsageRange, UsageServerResult } from '@opencode-manager/shared/schemas'
 
 const countFormatter = new Intl.NumberFormat('en-US')
 const RANGE_EMPTY_TITLES: Record<UsageRange, string> = {
@@ -10,6 +10,10 @@ const RANGE_EMPTY_TITLES: Record<UsageRange, string> = {
 
 export function formatCount(value: number): string {
   return countFormatter.format(value)
+}
+
+export function formatSteps(count: number): string {
+  return `${formatCount(count)} ${count === 1 ? 'step' : 'steps'}`
 }
 
 export function formatPercent(share: number): string {
@@ -33,6 +37,12 @@ export function formatBucketLabel(timestamp: number, bucketUnit: 'hour' | 'day',
     ? { hour: 'numeric', timeZone: timezone }
     : { month: 'short', day: 'numeric', timeZone: timezone }
   return new Intl.DateTimeFormat('en-US', options).format(timestamp)
+}
+
+export function unavailableSummary(servers: readonly UsageServerResult[]): string {
+  return servers
+    .map((server) => (server.status === 'unavailable' ? server.message : server.name))
+    .join(' ')
 }
 
 export function providerColorClass(rank: number): string {

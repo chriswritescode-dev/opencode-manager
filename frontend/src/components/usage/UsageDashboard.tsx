@@ -18,7 +18,7 @@ import { UsageBreakdown } from './UsageBreakdown'
 import { UsagePartialNotice } from './UsagePartialNotice'
 import { UsageTotalsGrid } from './UsageTotalsGrid'
 import { hasActiveUsageFilter, type UsageFilterSelection } from './usageFilterState'
-import { formatCount, formatWholePercent, rangeEmptyTitle } from './usageFormat'
+import { formatCount, formatSteps, formatWholePercent, rangeEmptyTitle, unavailableSummary } from './usageFormat'
 
 export interface UsageDashboardProps {
   metric: UsageMetric
@@ -53,18 +53,15 @@ function UsageDashboardSkeleton() {
       <div className="rounded-xl border border-border bg-card p-4">
         <div className="h-9 w-32 animate-pulse rounded-md bg-accent" />
         <div className="mt-2 h-4 w-40 animate-pulse rounded bg-accent" />
-      </div>
-      <div className="rounded-xl border border-border bg-card p-4">
-        <div className="min-h-12">
-          <div className="h-6 w-36 animate-pulse rounded bg-accent" />
-        </div>
-        <div className="h-36 animate-pulse rounded-md bg-accent" />
-      </div>
-      <div className="rounded-xl border border-border bg-card p-4">
-        <div className="h-5 w-24 animate-pulse rounded bg-accent" />
-        <div className="mt-3 flex flex-col gap-3">
-          <div className="h-10 animate-pulse rounded bg-accent" />
-          <div className="h-10 animate-pulse rounded bg-accent" />
+        <div className="mt-2">
+          <div className="min-h-12">
+            <div className="h-6 w-36 animate-pulse rounded bg-accent" />
+          </div>
+          <div className="h-36 animate-pulse rounded-md bg-accent" />
+          <div className="mt-3 flex flex-col gap-3 border-t border-border pt-2">
+            <div className="h-10 animate-pulse rounded bg-accent" />
+            <div className="h-10 animate-pulse rounded bg-accent" />
+          </div>
         </div>
       </div>
       <div className="rounded-xl border border-border bg-card p-4">
@@ -120,12 +117,9 @@ export function UsageDashboard({
       </div>
     )
   } else if (report?.status === 'unavailable') {
-    const summary = report.servers
-      .map((server) => (server.status === 'unavailable' ? `${server.name}: ${server.message}` : server.name))
-      .join(' · ')
     body = (
       <div className="flex flex-col gap-3">
-        <ErrorBanner title="Usage unavailable" summary={summary} />
+        <ErrorBanner title="Usage unavailable" summary={unavailableSummary(report.servers)} />
         <RetryButton onRetry={onRetry} />
       </div>
     )
@@ -145,10 +139,10 @@ export function UsageDashboard({
         : ` · ${availableCount} of ${totalCount} ${totalCount === 1 ? 'server' : 'servers'}`
       : ''
     const baseSubtitle = filtered
-      ? `${formatCount(totals.steps)} steps · filtered`
+      ? `${formatSteps(totals.steps)} · filtered`
       : totals.sessions !== null
         ? `${formatCount(totals.sessions)} ${totals.sessions === 1 ? 'session' : 'sessions'}`
-        : `${formatCount(totals.steps)} steps`
+        : formatSteps(totals.steps)
     const subtitle = `${baseSubtitle}${scopeSuffix}`
     const headline = metric === 'tokens'
       ? formatCompactTokens(totals.tokens.total)
@@ -201,20 +195,21 @@ export function UsageDashboard({
             {missingServers.length > 0 && (
               <UsagePartialNotice servers={missingServers} onRetry={onRetry} />
             )}
+            <UsageBarChart
+              key={report.range}
+              buckets={report.buckets}
+              providers={report.providers}
+              bucketUnit={report.bucketUnit}
+              timezone={report.timezone}
+              metric={metric}
+            />
+            <UsageBreakdown
+              providers={report.providers}
+              other={report.other}
+              metric={metric}
+              totals={report.totals}
+            />
           </section>
-          <UsageBarChart
-            buckets={report.buckets}
-            providers={report.providers}
-            bucketUnit={report.bucketUnit}
-            timezone={report.timezone}
-            metric={metric}
-          />
-          <UsageBreakdown
-            providers={report.providers}
-            other={report.other}
-            metric={metric}
-            totals={report.totals}
-          />
           <UsageTotalsGrid
             tokens={report.totals.tokens}
             summary={{

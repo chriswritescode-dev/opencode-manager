@@ -2,6 +2,7 @@ import { TriangleAlert } from 'lucide-react'
 import type { UsageServerResult } from '@opencode-manager/shared/schemas'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { unavailableSummary } from './usageFormat'
 
 export interface UsagePartialNoticeProps {
   servers: UsageServerResult[]
@@ -20,12 +21,7 @@ export function UsagePartialNotice({ servers, onRetry }: UsagePartialNoticeProps
         <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
         <div className="min-w-0 flex-1 text-sm text-foreground">
           <span>Totals are partial.</span>{' '}
-          {unavailable.map((server, index) => (
-            <span key={server.serverId}>
-              {index > 0 && ' · '}
-              {`${server.name}: ${server.message}`}
-            </span>
-          ))}
+          <span>{unavailableSummary(unavailable)}</span>
           <div className="mt-2">
             <Button
               type="button"

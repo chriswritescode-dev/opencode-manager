@@ -5,7 +5,7 @@ import { formatCompactTokens } from '@/lib/contextUsage'
 import { formatSessionCost } from '@/components/session/details/useSessionCost'
 import { cn } from '@/lib/utils'
 import type { UsageMetric } from '@/hooks/useUsagePreferences'
-import { formatCount, formatPercent, providerColorClass } from './usageFormat'
+import { formatPercent, formatSteps, providerColorClass } from './usageFormat'
 
 export interface UsageBreakdownProps {
   providers: UsageProvider[]
@@ -28,8 +28,8 @@ function displayFigures(figures: UsageFigures, priced: boolean, metric: UsageMet
   const shareValue = activeIsCost ? figures.cost : figures.tokens.total
   const share = shareBase > 0 ? shareValue / shareBase : 0
   const meta = activeIsCost && !priced
-    ? `No price · ${formatCount(figures.steps)} steps`
-    : `${formatPercent(share)} · ${formatCount(figures.steps)} steps`
+    ? `No price · ${formatSteps(figures.steps)}`
+    : `${formatPercent(share)} · ${formatSteps(figures.steps)}`
   return {
     meta,
     activeValue: activeIsCost ? costValue : tokenValue,
@@ -92,7 +92,7 @@ export function UsageBreakdown({ providers, other, metric, totals }: UsageBreakd
   const [expandedProviderId, setExpandedProviderId] = useState<string | null>(null)
 
   return (
-    <section aria-label="Breakdown" className="rounded-xl border border-border bg-card p-4">
+    <section aria-label="Breakdown" className="mt-3 border-t border-border pt-2">
       <div className="flex flex-col">
         {providers.map((provider, rank) => {
           const expanded = expandedProviderId === provider.providerId

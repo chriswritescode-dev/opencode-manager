@@ -1,9 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type {
-  UsageCacheSavings,
-  UsageServerResult,
-} from '@opencode-manager/shared/schemas'
+import type { UsageServerResult } from '@opencode-manager/shared/schemas'
 import { useOpenCodeServerId } from '@/contexts/opencode-server-context'
 import { useSessionUsage, useSessionUsageBreakdown } from '@/hooks/useUsage'
 import { formatCompactTokens } from '@/lib/contextUsage'
@@ -13,49 +10,13 @@ import { formatSessionCost } from '@/components/session/details/useSessionCost'
 import { Button } from '@/components/ui/button'
 import { ErrorBanner } from '@/components/ui/error-banner'
 import { UsageModelRow, UsageOtherRow } from './UsageBreakdown'
+import { UsageStatCell } from './UsageStatCell'
 import { UsageTotalsGrid } from './UsageTotalsGrid'
-import { formatCount, formatMultiplier, formatWholePercent } from './usageFormat'
+import { cacheSavingsItem } from './usageCacheSavings'
+import { formatCount, formatWholePercent, unavailableSummary } from './usageFormat'
 
 export interface SessionUsageContentProps {
   sessionId: string
-}
-
-interface StatItem {
-  label: string
-  value: string
-  subtitle?: string
-}
-
-function unavailableSummary(servers: readonly UsageServerResult[]): string {
-  return servers
-    .map((server) => (server.status === 'unavailable' ? `${server.name}: ${server.message}` : server.name))
-    .join(' · ')
-}
-
-function cacheSavingsItem(cacheSavings: UsageCacheSavings): StatItem {
-  const value = cacheSavings.usd === null
-    ? '—'
-    : cacheSavings.multiplier !== null
-      ? formatMultiplier(cacheSavings.multiplier)
-      : '—'
-  const subtitle = cacheSavings.usd === null
-    ? 'No prices for cached models'
-    : cacheSavings.unpricedShare > 0
-      ? `Excludes ${formatWholePercent(cacheSavings.unpricedShare)} unpriced`
-      : undefined
-  return { label: 'Cache savings', value, subtitle }
-}
-
-function StatCell({ label, value, subtitle }: StatItem) {
-  return (
-    <div className="min-w-0">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-sm font-semibold text-foreground tabular-nums break-words">{value}</div>
-      {subtitle !== undefined && (
-        <div className="text-xs text-muted-foreground">{subtitle}</div>
-      )}
-    </div>
-  )
 }
 
 function RetryButton({ onRetry }: { onRetry: () => void }) {
@@ -187,11 +148,12 @@ export function SessionUsageContent({ sessionId }: SessionUsageContentProps) {
         if (breakdownIsLoading) {
           detailsBody = <SessionUsageDetailsSkeleton />
         } else if (breakdownIsError) {
+          const errorMessage = getOpenCodeApiErrorMessage(breakdownError, 'Details could not be loaded.')
           detailsBody = (
             <div className="flex flex-col gap-3">
               <ErrorBanner
-                title="Usage unavailable"
-                summary={getOpenCodeApiErrorMessage(breakdownError, 'Details could not be loaded.')}
+                title="Details could not be loaded."
+                summary={errorMessage === 'Details could not be loaded.' ? '' : errorMessage}
               />
               <RetryButton
                 onRetry={() => {
@@ -216,14 +178,14 @@ export function SessionUsageContent({ sessionId }: SessionUsageContentProps) {
               className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
             >
               <div className="grid grid-cols-3 gap-3">
-                <StatCell {...cacheSavingsItem(availableBreakdown.cacheSavings)} />
-                <StatCell
+                <UsageStatCell {...cacheSavingsItem(availableBreakdown.cacheSavings)} />
+                <UsageStatCell
                   label="Speed"
                   value={availableBreakdown.tokensPerSecond === null
                     ? '—'
                     : `${Math.round(availableBreakdown.tokensPerSecond)} tokens/s`}
                 />
-                <StatCell label="Steps" value={formatCount(availableBreakdown.steps)} />
+                <UsageStatCell label="Steps" value={formatCount(availableBreakdown.steps)} />
               </div>
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-semibold text-foreground">Models</h3>

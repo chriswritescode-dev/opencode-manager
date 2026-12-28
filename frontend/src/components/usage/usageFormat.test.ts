@@ -1,18 +1,45 @@
 import { describe, expect, it } from 'vitest'
+import { makeUsageServerResult } from '@/test/fixtures/usage'
 import {
   formatBucketLabel,
   formatCount,
   formatMultiplier,
   formatPercent,
+  formatSteps,
   formatWholePercent,
   providerColorClass,
   rangeEmptyTitle,
+  unavailableSummary,
 } from './usageFormat'
 
 describe('usageFormat', () => {
   it('formats counts with thousands separators', () => {
     expect(formatCount(3012)).toBe('3,012')
     expect(formatCount(0)).toBe('0')
+  })
+
+  it('formats step counts with singular and plural labels', () => {
+    expect(formatSteps(0)).toBe('0 steps')
+    expect(formatSteps(1)).toBe('1 step')
+    expect(formatSteps(3012)).toBe('3,012 steps')
+  })
+
+  it('joins unavailable server messages without repeating server names', () => {
+    expect(
+      unavailableSummary([
+        makeUsageServerResult({
+          name: 'Build box',
+          status: 'unavailable',
+          message: 'Build box could not be reached.',
+        }),
+        makeUsageServerResult({
+          serverId: 'srv_kitchen',
+          name: 'Kitchen',
+          status: 'unavailable',
+          message: 'Kitchen took too long to answer.',
+        }),
+      ]),
+    ).toBe('Build box could not be reached. Kitchen took too long to answer.')
   })
 
   it('formats percentage shares', () => {
