@@ -36,7 +36,11 @@ export function formatCompactTokens(tokens: number): string {
     const thousands = Math.round(tokens / 1000)
     if (thousands < 1000) return `${thousands}k`
   }
-  return `${Number((tokens / 1000000).toFixed(1))}M`
+  if (tokens < 1000000000) {
+    const millions = Number((tokens / 1000000).toFixed(1))
+    if (millions < 1000) return `${millions}M`
+  }
+  return `${Number((tokens / 1000000000).toFixed(1))}B`
 }
 
 export function formatContextUsage(usage: ContextUsage): string {

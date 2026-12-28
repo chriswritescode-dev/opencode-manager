@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound, Layers } from 'lucide-react'
+import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound, Layers, ChartColumn } from 'lucide-react'
 import { ASSISTANT_REPO_ID } from '@opencode-manager/shared/utils'
 import { getAssistantPath, isAssistantPath } from '@/lib/navigation'
 
@@ -43,6 +43,7 @@ function getHomeItem(): NavItem {
 
 function getBaseItems(): NavItem[] {
   return [
+    { key: 'usage', label: 'Usage', icon: ChartColumn },
     { key: 'settings', label: 'Settings', icon: Settings },
     { key: 'logout', label: 'Logout', icon: LogOut },
   ]
@@ -52,7 +53,7 @@ const SESSION_DETAIL_PATH = /^\/repos\/(\d+)\/sessions\/[^/]+$/
 const SERVER_SESSION_DETAIL_PATH = /^\/servers\/[^/]+\/sessions\/[^/]+$/
 const SERVER_PROJECT_PATH = /^\/servers\/[^/]+\/projects$/
 
-const NON_TOOL_ITEM_KEYS = new Set(['home', 'settings', 'logout'])
+const NON_TOOL_ITEM_KEYS = new Set(['home', 'usage', 'settings', 'logout'])
 
 const MANAGER_ONLY_ITEM_KEYS: ReadonlySet<string> = new Set([
   'preview',

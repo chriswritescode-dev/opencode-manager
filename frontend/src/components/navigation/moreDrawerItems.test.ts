@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { ChartColumn } from 'lucide-react'
 import { buildNavModel, buildToolItems } from './moreDrawerItems'
 
 describe('buildToolItems', () => {
@@ -101,6 +102,13 @@ describe('buildToolItems', () => {
   it.each(['/schedules', '/repos/42/schedules'])('returns only the Sessions tool on %s', (path) => {
     expect(buildToolItems(path).map((item) => item.key)).toEqual(['sessions'])
   })
+
+  it.each(['/', '/repos/42', '/repos/42/sessions/abc', '/servers/srv_kitchen/sessions/abc'])(
+    'never exposes usage as a tool on %s',
+    (path) => {
+      expect(buildToolItems(path).map((item) => item.key)).not.toContain('usage')
+    },
+  )
 })
 
 describe('buildNavModel', () => {
@@ -126,5 +134,16 @@ describe('buildNavModel', () => {
     expect(model.items[0].key).toBe('home')
     expect(model.items[0].label).toBe('Home')
     expect(model.items[0].to).toBe('/')
+  })
+
+  it('places Usage with the ChartColumn icon before Settings in the base items', () => {
+    const model = buildNavModel('/repos/42')
+    const tail = model.items.slice(-3)
+    expect(tail.map((item) => item.key)).toEqual(['usage', 'settings', 'logout'])
+    expect(tail[0].label).toBe('Usage')
+    expect(tail[0].icon).toBe(ChartColumn)
+    expect(tail[0].to).toBeUndefined()
+    expect(tail[0].dialog).toBeUndefined()
+    expect(tail[0].panelTool).toBeUndefined()
   })
 })
