@@ -108,7 +108,7 @@ describe('UsageBarChart', () => {
     await user.hover(barAt(1))
     const box = tooltip()
     if (box === null) throw new Error('Missing tooltip')
-    expect(box).toHaveClass('absolute', 'bg-popover', 'border-border', 'shadow-md')
+    expect(box).toHaveClass('absolute', 'whitespace-nowrap', 'bg-popover', 'border-border', 'shadow-md')
 
     const period = within(box).getByText('1 PM – 2 PM')
     expect(period).toHaveClass('font-medium')

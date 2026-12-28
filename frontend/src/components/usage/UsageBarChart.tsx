@@ -75,7 +75,7 @@ export function UsageBarChart({ buckets, providers, bucketUnit, timezone, metric
         {activeBucket !== null && (
           <div
             data-usage-tooltip
-            className="absolute bottom-0 max-w-full rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md"
+            className="absolute bottom-0 max-w-full whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md"
             style={{ left: `${centerPercent}%`, transform: `translateX(-${centerPercent}%)` }}
           >
             <div className="font-medium">{bucketPeriod(activeBucket, bucketUnit, timezone)}</div>
