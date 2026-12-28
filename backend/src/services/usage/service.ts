@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   ClientError,
+  openCodeLocation,
   type ModelRef,
   type SessionStatsInfo,
   type SessionStatsModelUsage,
@@ -8,6 +9,8 @@ import {
 import {
   LOCAL_OPENCODE_SERVER_ID,
   USAGE_ALL_SERVERS_ID,
+  type SessionUsageBreakdownResponse,
+  type SessionUsageResponse,
   type UsageBucket,
   type UsageFigures,
   type UsageFilterOption,
@@ -17,6 +20,7 @@ import {
   type UsageServerResult,
 } from '@opencode-manager/shared/schemas'
 import { logger } from '../../utils/logger'
+import { ServiceError } from '../../utils/service-error'
 import type { OpenCodeClient } from '../opencode/client'
 import { OpenCodeServerNotFoundError, type OpenCodeServerRegistry } from '../opencode-server-registry'
 import {
@@ -33,6 +37,12 @@ import {
   type UsageFilter,
   type UsageSource,
 } from './aggregate'
+import {
+  loadSessionBreakdown,
+  loadSessionTotals,
+  type SessionFiguresEntry,
+  type SessionUsageRuntime,
+} from './session-usage'
 import { buildUsageWindows, formatLocalDate, type UsageWindows } from './windows'
 
 const INFO_TIMEOUT_MS = 5_000
@@ -54,6 +64,11 @@ export interface UsageReportRequest {
   serverId: string
   providers?: string[]
   models?: ModelRef[]
+}
+
+export interface SessionUsageRequest {
+  serverId: string
+  sessionId: string
 }
 
 interface UsageTarget {
@@ -87,6 +102,7 @@ interface ClientState {
   activeCalls: number
   waiters: LimiterWaiter[]
   cache: Map<string, CacheEntry>
+  sessionFigures: Map<string, SessionFiguresEntry>
 }
 
 const clientStates = new WeakMap<OpenCodeClient, ClientState>()
@@ -161,7 +177,7 @@ function describeServerFailure(cause: unknown, serverId: string, name: string): 
 function stateForClient(client: OpenCodeClient): ClientState {
   const existing = clientStates.get(client)
   if (existing !== undefined) return existing
-  const created: ClientState = { activeCalls: 0, waiters: [], cache: new Map() }
+  const created: ClientState = { activeCalls: 0, waiters: [], cache: new Map(), sessionFigures: new Map() }
   clientStates.set(client, created)
   return created
 }
@@ -444,6 +460,46 @@ export class UsageService {
     return report
   }
 
+  async getSessionUsage(request: SessionUsageRequest): Promise<SessionUsageResponse> {
+    const target = this.resolveSessionTarget(request.serverId)
+    const runtime = this.sessionUsageRuntime(target)
+    return loadSessionTotals(runtime, request.sessionId)
+  }
+
+  async getSessionUsageBreakdown(request: SessionUsageRequest): Promise<SessionUsageBreakdownResponse> {
+    const target = this.resolveSessionTarget(request.serverId)
+    const runtime = this.sessionUsageRuntime(target)
+    return loadSessionBreakdown(runtime, request.sessionId)
+  }
+
+  private resolveSessionTarget(serverId: string): UsageTarget {
+    if (serverId === USAGE_ALL_SERVERS_ID) {
+      throw new ServiceError('A session belongs to one server', 400)
+    }
+    const targets = this.resolveTargets(serverId)
+    if (targets.length !== 1) {
+      throw new ServiceError('A session belongs to one server', 400)
+    }
+    const target = targets[0]
+    if (target === undefined) {
+      throw new ServiceError('A session belongs to one server', 400)
+    }
+    return target
+  }
+
+  private sessionUsageRuntime(target: UsageTarget): SessionUsageRuntime {
+    const signal = new AbortController().signal
+    const state = stateForClient(target.client)
+    return {
+      client: target.client,
+      serverId: target.serverId,
+      acquireSlot: () => acquireSlot(state, signal),
+      loadCatalog: (directory) => this.loadCatalog(target.client, target.name, signal, directory),
+      describeFailure: (cause) => describeServerFailure(cause, target.serverId, target.name),
+      sessionFigures: state.sessionFigures,
+    }
+  }
+
   private resolveTargets(serverId: string): UsageTarget[] {
     if (serverId === USAGE_ALL_SERVERS_ID) {
       const targets: UsageTarget[] = [
@@ -626,10 +682,16 @@ export class UsageService {
     perWindow[index] = stats
   }
 
-  private async loadCatalog(client: OpenCodeClient, name: string, signal: AbortSignal): Promise<UsageCatalog> {
+  private async loadCatalog(
+    client: OpenCodeClient,
+    name: string,
+    signal: AbortSignal,
+    directory?: string,
+  ): Promise<UsageCatalog> {
+    const location = openCodeLocation(directory)
     const request = Promise.all([
-      client.api.model.list(undefined, { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) }),
-      client.api.provider.list(undefined, { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) }),
+      client.api.model.list(location, { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) }),
+      client.api.provider.list(location, { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) }),
     ])
     try {
       const [models, providers] = await raceWithTimeoutAndSignal(request, CATALOG_TIMEOUT_MS, signal)

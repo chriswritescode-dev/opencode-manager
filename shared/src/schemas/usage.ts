@@ -125,3 +125,33 @@ export type UsageReport = z.infer<typeof UsageReportSchema>
 
 export const UsageReportResponseSchema = z.discriminatedUnion('status', [UsageReportSchema, UsageUnavailableSchema])
 export type UsageReportResponse = z.infer<typeof UsageReportResponseSchema>
+
+export const SessionUsageSchema = z.object({
+  status: z.literal('available'),
+  serverId: z.string(),
+  sessionId: z.string(),
+  subagents: z.number(),
+  cost: z.number(),
+  tokens: UsageTokensSchema,
+})
+export type SessionUsage = z.infer<typeof SessionUsageSchema>
+
+export const SessionUsageBreakdownSchema = z.object({
+  status: z.literal('available'),
+  serverId: z.string(),
+  sessionId: z.string(),
+  steps: z.number(),
+  cacheSavings: UsageCacheSavingsSchema,
+  unpricedTokenShare: z.number(),
+  tokensPerSecond: z.number().nullable(),
+  providers: z.array(UsageProviderSchema),
+  other: UsageFiguresSchema.nullable(),
+  truncated: z.boolean(),
+})
+export type SessionUsageBreakdown = z.infer<typeof SessionUsageBreakdownSchema>
+
+export const SessionUsageResponseSchema = z.discriminatedUnion('status', [SessionUsageSchema, UsageUnavailableSchema])
+export type SessionUsageResponse = z.infer<typeof SessionUsageResponseSchema>
+
+export const SessionUsageBreakdownResponseSchema = z.discriminatedUnion('status', [SessionUsageBreakdownSchema, UsageUnavailableSchema])
+export type SessionUsageBreakdownResponse = z.infer<typeof SessionUsageBreakdownResponseSchema>
