@@ -15,8 +15,14 @@ export function sessionInfo(overrides: Partial<SessionInfo> = {}): SessionInfo {
   }
 }
 
+type ExperimentalOverrides = Partial<Omit<OpenCodeApi['experimental'], 'session'>> & {
+  session?: Partial<OpenCodeApi['experimental']['session']>
+}
+
 export type OpenCodeApiOverrides = {
-  [Namespace in keyof OpenCodeApi]?: Partial<OpenCodeApi[Namespace]>
+  [Namespace in keyof OpenCodeApi]?: Namespace extends 'experimental'
+    ? ExperimentalOverrides
+    : Partial<OpenCodeApi[Namespace]>
 }
 
 export interface StubOpenCodeClientOptions {
@@ -127,6 +133,14 @@ export function createStubOpenCodeApi(overrides: OpenCodeApiOverrides = {}): Ope
   applyNamespace(api.event, overrides.event)
   applyNamespace(api.form, overrides.form)
   applyNamespace(api.generate, overrides.generate)
+  applyNamespace(api.provider, overrides.provider)
+  if (overrides.experimental !== undefined) {
+    const { session, ...rest } = overrides.experimental
+    applyNamespace(api.experimental, rest)
+    if (session !== undefined) {
+      applyNamespace(api.experimental.session, session)
+    }
+  }
 
   return api
 }
