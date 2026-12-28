@@ -1,6 +1,10 @@
 import { formatOpenCodeModelRef, type ModelRef } from '@opencode-manager/shared/opencode'
 import {
+  SessionUsageBreakdownResponseSchema,
+  SessionUsageResponseSchema,
   UsageReportResponseSchema,
+  type SessionUsageBreakdownResponse,
+  type SessionUsageResponse,
   type UsageRange,
   type UsageReportResponse,
 } from '@opencode-manager/shared/schemas'
@@ -32,4 +36,30 @@ export async function getUsageReport(request: UsageReportRequest): Promise<Usage
     })
   }
   return fetchWrapper(`/api/usage?${params.toString()}`, UsageReportResponseSchema, { timeout: 60_000 })
+}
+
+export async function getSessionUsage(
+  sessionId: string,
+  serverId: string,
+): Promise<SessionUsageResponse> {
+  const params = new URLSearchParams()
+  params.set('serverId', serverId)
+  return fetchWrapper(
+    `/api/usage/sessions/${encodeURIComponent(sessionId)}?${params.toString()}`,
+    SessionUsageResponseSchema,
+    { timeout: 60_000 },
+  )
+}
+
+export async function getSessionUsageBreakdown(
+  sessionId: string,
+  serverId: string,
+): Promise<SessionUsageBreakdownResponse> {
+  const params = new URLSearchParams()
+  params.set('serverId', serverId)
+  return fetchWrapper(
+    `/api/usage/sessions/${encodeURIComponent(sessionId)}/breakdown?${params.toString()}`,
+    SessionUsageBreakdownResponseSchema,
+    { timeout: 60_000 },
+  )
 }

@@ -3,11 +3,17 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { UsageRange, UsageReportResponse } from '@opencode-manager/shared/schemas'
-import { getUsageReport, type UsageReportFilter } from '@/api/usage'
+import {
+  getSessionUsage,
+  getSessionUsageBreakdown,
+  getUsageReport,
+  type UsageReportFilter,
+} from '@/api/usage'
 import { serverScopedKey } from '@/lib/serverScope'
 import { createFetchFake, type FetchRoute, type FetchRouteResult } from '@/test/fetchFake'
+import { makeSessionUsage, makeSessionUsageBreakdown } from '@/test/fixtures/usage'
 import { renderHookWithProviders } from '@/test/render'
-import { useUsageReport } from './useUsage'
+import { useSessionUsage, useSessionUsageBreakdown, useUsageReport } from './useUsage'
 
 const hookProviders = {
   auth: false,
@@ -294,5 +300,152 @@ describe('useUsageReport', () => {
     expect(queryClient.getQueryData(serverScopedKey(['usage', 'report', '24h', timezone, emptyFilter], 'local'))).toEqual(localReport)
     expect(queryClient.getQueryData(serverScopedKey(['usage', 'report', '24h', timezone, emptyFilter], 'srv_remote'))).toEqual(remoteReport)
     expect(queryClient.getQueryData(serverScopedKey(['usage', 'report', '24h', timezone, emptyFilter], 'srv_remote'))).not.toEqual(localReport)
+  })
+})
+
+describe('getSessionUsage', () => {
+  it('requests the encoded session path with serverId and returns the parsed fixture', async () => {
+    const usage = makeSessionUsage({ sessionId: 'ses/one', serverId: 'srv/one' })
+    const fetchFake = createFetchFake([
+      { method: 'GET', path: '/api/usage/sessions/:sessionId', respond: () => ({ json: usage }) },
+    ])
+    fetchFake.install()
+
+    const result = await getSessionUsage('ses/one', 'srv/one')
+
+    expect(result).toEqual(usage)
+    const request = fetchFake.lastRequest('GET', '/api/usage/sessions/:sessionId')
+    expect(request?.path).toBe('/api/usage/sessions/ses%2Fone')
+    expect(request?.searchParams.get('serverId')).toBe('srv/one')
+  })
+})
+
+describe('getSessionUsageBreakdown', () => {
+  it('requests the breakdown path with serverId and returns the parsed fixture', async () => {
+    const breakdown = makeSessionUsageBreakdown({ serverId: 'srv_kitchen' })
+    const fetchFake = createFetchFake([
+      { method: 'GET', path: '/api/usage/sessions/ses_1/breakdown', respond: () => ({ json: breakdown }) },
+    ])
+    fetchFake.install()
+
+    const result = await getSessionUsageBreakdown('ses_1', 'srv_kitchen')
+
+    expect(result).toEqual(breakdown)
+    const request = fetchFake.lastRequest('GET', '/api/usage/sessions/ses_1/breakdown')
+    expect(request?.path).toBe('/api/usage/sessions/ses_1/breakdown')
+    expect(request?.searchParams.get('serverId')).toBe('srv_kitchen')
+  })
+})
+
+describe('useSessionUsage', () => {
+  it('fetches once with sessionId and serverId and stores the usage under the scoped key', async () => {
+    const usage = makeSessionUsage({ sessionId: 'ses_1', serverId: 'srv_kitchen' })
+    const { result, fetchFake, queryClient } = renderHookWithProviders(
+      () => useSessionUsage('ses_1', 'srv_kitchen'),
+      {
+        ...hookProviders,
+        fetchRoutes: [
+          { method: 'GET', path: '/api/usage/sessions/:sessionId', respond: () => ({ json: usage }) },
+        ],
+      },
+    )
+
+    await waitFor(() => expect(result.current.usage).toEqual(usage))
+
+    const requests = fetchFake.findRequests('GET', '/api/usage/sessions/:sessionId')
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.searchParams.get('serverId')).toBe('srv_kitchen')
+    expect(fetchFake.findRequests('GET', '/api/usage/sessions/ses_1/breakdown')).toHaveLength(0)
+    expect(queryClient.getQueryData(serverScopedKey(['usage', 'session', 'ses_1'], 'srv_kitchen'))).toEqual(usage)
+  })
+
+  it('requests once when the request fails even if the client retries by default', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: 2, retryDelay: 0, refetchOnWindowFocus: false },
+        mutations: { retry: false },
+      },
+    })
+    const { result, fetchFake } = renderHookWithProviders(
+      () => useSessionUsage('ses_1', 'srv_kitchen'),
+      {
+        ...hookProviders,
+        queryClient,
+        fetchRoutes: [
+          {
+            method: 'GET',
+            path: '/api/usage/sessions/:sessionId',
+            respond: () => ({ status: 500, json: { error: 'Failed to load session usage' } }),
+          },
+        ],
+      },
+    )
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+
+    expect(result.current.error).toMatchObject({ message: 'Failed to load session usage' })
+    expect(fetchFake.findRequests('GET', '/api/usage/sessions/:sessionId')).toHaveLength(1)
+  })
+
+  it('refetch requests the session usage again', async () => {
+    const usage = makeSessionUsage({ sessionId: 'ses_1', serverId: 'srv_kitchen' })
+    const { result, fetchFake } = renderHookWithProviders(
+      () => useSessionUsage('ses_1', 'srv_kitchen'),
+      {
+        ...hookProviders,
+        fetchRoutes: [
+          { method: 'GET', path: '/api/usage/sessions/:sessionId', respond: () => ({ json: usage }) },
+        ],
+      },
+    )
+
+    await waitFor(() => expect(result.current.usage).toEqual(usage))
+
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    expect(fetchFake.findRequests('GET', '/api/usage/sessions/:sessionId')).toHaveLength(2)
+  })
+})
+
+describe('useSessionUsageBreakdown', () => {
+  it('does not fetch while disabled and fetches once when toggled on', async () => {
+    const breakdown = makeSessionUsageBreakdown({ sessionId: 'ses_1', serverId: 'srv_kitchen' })
+    const { result, fetchFake, queryClient } = renderHookWithProviders(
+      () => {
+        const [enabled, setEnabled] = useState(false)
+        return { setEnabled, usage: useSessionUsageBreakdown('ses_1', 'srv_kitchen', { enabled }) }
+      },
+      {
+        ...hookProviders,
+        fetchRoutes: [
+          {
+            method: 'GET',
+            path: '/api/usage/sessions/ses_1/breakdown',
+            respond: () => ({ json: breakdown }),
+          },
+        ],
+      },
+    )
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(fetchFake.findRequests('GET', '/api/usage/sessions/ses_1/breakdown')).toHaveLength(0)
+    expect(result.current.usage.breakdown).toBeUndefined()
+    expect(result.current.usage.isLoading).toBe(false)
+
+    act(() => {
+      result.current.setEnabled(true)
+    })
+
+    await waitFor(() => expect(result.current.usage.breakdown).toEqual(breakdown))
+
+    const requests = fetchFake.findRequests('GET', '/api/usage/sessions/ses_1/breakdown')
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.searchParams.get('serverId')).toBe('srv_kitchen')
+    expect(queryClient.getQueryData(serverScopedKey(['usage', 'session', 'ses_1', 'breakdown'], 'srv_kitchen'))).toEqual(breakdown)
   })
 })

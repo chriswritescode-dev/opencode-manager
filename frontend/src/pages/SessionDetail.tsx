@@ -79,6 +79,7 @@ import { ReconnectingBanner } from "@/components/session/ReconnectingBanner";
 import { SessionDetailsSheet } from "@/components/session/SessionDetailsSheet";
 import { SessionWorkspaceTools } from "@/components/session/details/SessionWorkspaceTools";
 import { SessionMediaSheet } from "@/components/session/media/SessionMediaSheet";
+import { SessionUsageSheet } from "@/components/usage/SessionUsageSheet";
 import { applyRevertBoundary } from "@/lib/sessionRevert";
 import { MultiRunSheet } from "@/components/repo/MultiRunSheet";
 import { RemoteMultiRun } from "@/components/repo/RemoteMultiRunButton";
@@ -158,6 +159,7 @@ export function SessionDetail() {
   const [resetPermissionsOpen, setResetPermissionsOpen] = useDialogParam('resetPermissions');
   const [walkthroughOpen, setWalkthroughOpen] = useDialogParam('walkthrough');
   const [mediaOpen, setMediaOpen] = useDialogParam('media');
+  const [usageOpen, setUsageOpen] = useDialogParam('usage');
   const [multiRunsOpen, setMultiRunsOpen] = useDialogParam('multiRuns');
   const [secretsOpen, setSecretsOpen] = useDialogParam('secrets');
   const [serverSchedulesOpen, setServerSchedulesOpen] = useDialogParam('serverSchedules');
@@ -1263,6 +1265,7 @@ export function SessionDetail() {
         }
         toolsSlot={<SessionWorkspaceTools onClose={() => setSessionDetailsOpen(false)} />}
         onOpenModelPicker={handleOpenModelDialog}
+        onOpenUsage={() => setUsageOpen(true)}
         onDeleted={() => navigate('/')}
       />
 
@@ -1274,6 +1277,14 @@ export function SessionDetail() {
           directory={sessionDirectory ?? ''}
           revertMessageID={revertMessageID}
           onOpenPath={isRemoteServer && !sessionDirectory ? undefined : handleFileClick}
+        />
+      )}
+
+      {isMobile && sessionId && usageOpen && (
+        <SessionUsageSheet
+          open
+          onClose={() => setUsageOpen(false)}
+          sessionId={sessionId}
         />
       )}
 

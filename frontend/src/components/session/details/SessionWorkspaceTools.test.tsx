@@ -95,7 +95,7 @@ function renderLinked(onClose = vi.fn()) {
 }
 
 describe('SessionWorkspaceTools', () => {
-  it('shows eight local session tiles and expands Repo Settings to five items', async () => {
+  it('shows nine local session tiles and expands Repo Settings to five items', async () => {
     const user = userEvent.setup()
     renderLocal()
 
@@ -110,6 +110,7 @@ describe('SessionWorkspaceTools', () => {
       'Preview',
       'Multi-Runs',
       'Schedules',
+      'Session usage',
       'Repo Settings',
     ])
 
@@ -171,7 +172,7 @@ describe('SessionWorkspaceTools', () => {
     const tools = screen.getByRole('group', { name: 'Workspace tools' })
     expect(
       within(tools).getAllByRole('button').map((button) => button.textContent?.trim()),
-    ).toEqual(['Files', 'Git', 'Terminal', 'Multi-Runs', 'Schedules', 'Repo Settings'])
+    ).toEqual(['Files', 'Git', 'Terminal', 'Multi-Runs', 'Schedules', 'Session usage', 'Repo Settings'])
 
     for (const hidden of ['Preview', 'Walkthrough', 'Actions', 'Reset Permissions']) {
       expect(screen.queryByRole('button', { name: hidden })).not.toBeInTheDocument()
@@ -200,5 +201,15 @@ describe('SessionWorkspaceTools', () => {
     await waitFor(() => expect(panelSearch().get('dialog')).toBe('serverSchedules'))
     const dialog = await screen.findByRole('dialog', { name: 'Schedules' })
     expect(within(dialog).getByText('/home/me/app')).toBeInTheDocument()
+  })
+
+  it('closes the sheet and opens the Session usage dialog from the Session usage tile', async () => {
+    const user = userEvent.setup()
+    const { onClose } = renderLocal()
+
+    await user.click(screen.getByRole('button', { name: 'Session usage' }))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(panelSearch().get('dialog')).toBe('usage'))
   })
 })

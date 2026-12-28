@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ChartColumn } from 'lucide-react'
+import { ChartColumn, Gauge } from 'lucide-react'
 import { buildNavModel, buildToolItems } from './moreDrawerItems'
 
 describe('buildToolItems', () => {
@@ -25,6 +25,7 @@ describe('buildToolItems', () => {
       'walkthrough',
       'actions',
       'preview',
+      'session-usage',
       'multi-runs',
       'secrets',
     ])
@@ -38,6 +39,7 @@ describe('buildToolItems', () => {
       'skills',
       'source-control',
       'terminal',
+      'session-usage',
       'multi-runs',
       'server-schedules',
     ])
@@ -84,6 +86,24 @@ describe('buildToolItems', () => {
   it('does not add mobile session tools to the assistant session', () => {
     expect(buildToolItems('/repos/0/sessions/abc').map((item) => item.key)).not.toContain('multi-runs')
   })
+
+  it.each(['/repos/42/sessions/abc', '/repos/0/sessions/abc', '/servers/srv_kitchen/sessions/abc'])(
+    'exposes Session usage through the shared dialog param on %s',
+    (path) => {
+      const usage = buildToolItems(path).find((item) => item.key === 'session-usage')
+      expect(usage?.label).toBe('Session usage')
+      expect(usage?.icon).toBe(Gauge)
+      expect(usage?.dialog).toBe('usage')
+      expect(usage?.panelTool).toBeUndefined()
+    },
+  )
+
+  it.each(['/', '/repos/42', '/schedules', '/repos/42/schedules', '/servers/srv_kitchen/projects', '/assistant'])(
+    'does not add Session usage to %s',
+    (path) => {
+      expect(buildToolItems(path).map((item) => item.key)).not.toContain('session-usage')
+    },
+  )
 
   it('does not add mobile session tools to project routes', () => {
     expect(buildToolItems('/repos/42').map((item) => item.key)).not.toContain('multi-runs')

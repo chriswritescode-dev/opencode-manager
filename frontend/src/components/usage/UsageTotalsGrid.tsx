@@ -1,10 +1,16 @@
-import type { UsageTotals } from '@opencode-manager/shared/schemas'
+import type { UsageCacheSavings, UsageTokens } from '@opencode-manager/shared/schemas'
 import { formatCompactTokens } from '@/lib/contextUsage'
 import { formatMultiplier, formatWholePercent } from './usageFormat'
 
-export interface UsageTotalsGridProps {
-  totals: UsageTotals
+export interface UsageTotalsSummary {
+  tokensPerActiveBucket: number | null
   bucketUnit: 'hour' | 'day'
+  cacheSavings: UsageCacheSavings
+}
+
+export interface UsageTotalsGridProps {
+  tokens: UsageTokens
+  summary?: UsageTotalsSummary
 }
 
 interface TotalsItem {
@@ -25,36 +31,44 @@ function TotalsCell({ label, value, subtitle }: TotalsItem) {
   )
 }
 
-export function UsageTotalsGrid({ totals, bucketUnit }: UsageTotalsGridProps) {
-  const processedValue = totals.tokensPerActiveBucket === null
-    ? '—'
-    : `${formatCompactTokens(totals.tokensPerActiveBucket)} per active ${bucketUnit}`
+export function UsageTotalsGrid({ tokens, summary }: UsageTotalsGridProps) {
+  const summaryItems: TotalsItem[] = []
 
-  const cacheSavings = totals.cacheSavings
-  const cacheSavingsValue = cacheSavings.usd === null
-    ? '—'
-    : cacheSavings.multiplier !== null
-      ? formatMultiplier(cacheSavings.multiplier)
-      : '—'
-  const cacheSavingsSubtitle = cacheSavings.usd === null
-    ? 'No prices for cached models'
-    : cacheSavings.unpricedShare > 0
-      ? `Excludes ${formatWholePercent(cacheSavings.unpricedShare)} unpriced`
-      : undefined
+  if (summary !== undefined) {
+    const processedValue = summary.tokensPerActiveBucket === null
+      ? '—'
+      : `${formatCompactTokens(summary.tokensPerActiveBucket)} per active ${summary.bucketUnit}`
+
+    const cacheSavings = summary.cacheSavings
+    const cacheSavingsValue = cacheSavings.usd === null
+      ? '—'
+      : cacheSavings.multiplier !== null
+        ? formatMultiplier(cacheSavings.multiplier)
+        : '—'
+    const cacheSavingsSubtitle = cacheSavings.usd === null
+      ? 'No prices for cached models'
+      : cacheSavings.unpricedShare > 0
+        ? `Excludes ${formatWholePercent(cacheSavings.unpricedShare)} unpriced`
+        : undefined
+
+    summaryItems.push(
+      { label: 'Processed tokens', value: processedValue },
+      { label: 'Cache savings', value: cacheSavingsValue, subtitle: cacheSavingsSubtitle },
+    )
+  }
 
   const items: TotalsItem[] = [
-    { label: 'Processed tokens', value: processedValue },
-    { label: 'Cache savings', value: cacheSavingsValue, subtitle: cacheSavingsSubtitle },
+    ...summaryItems,
     {
       label: 'Cached input',
-      value: formatCompactTokens(totals.tokens.cacheRead),
-      subtitle: totals.tokens.cacheWrite > 0
-        ? `${formatCompactTokens(totals.tokens.cacheWrite)} written`
+      value: formatCompactTokens(tokens.cacheRead),
+      subtitle: tokens.cacheWrite > 0
+        ? `${formatCompactTokens(tokens.cacheWrite)} written`
         : undefined,
     },
-    { label: 'Uncached input', value: formatCompactTokens(totals.tokens.input) },
-    { label: 'Output', value: formatCompactTokens(totals.tokens.output) },
-    { label: 'Reasoning', value: formatCompactTokens(totals.tokens.reasoning) },
+    { label: 'Uncached input', value: formatCompactTokens(tokens.input) },
+    { label: 'Output', value: formatCompactTokens(tokens.output) },
+    { label: 'Reasoning', value: formatCompactTokens(tokens.reasoning) },
   ]
 
   return (

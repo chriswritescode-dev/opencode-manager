@@ -1,4 +1,6 @@
 import type {
+  SessionUsage,
+  SessionUsageBreakdown,
   UsageBucket,
   UsageFigures,
   UsageFilterOption,
@@ -272,5 +274,35 @@ export function makeUsageReport(overrides: Partial<UsageReport> = {}): UsageRepo
     buckets,
     providers,
     filterOptions,
+  }
+}
+
+export function makeSessionUsage(overrides: Partial<SessionUsage> = {}): SessionUsage {
+  return {
+    status: 'available',
+    serverId: 'local',
+    sessionId: 'ses_1',
+    subagents: 0,
+    cost: 1.25,
+    tokens: makeUsageTokens(),
+    ...overrides,
+  }
+}
+
+export function makeSessionUsageBreakdown(
+  overrides: Partial<SessionUsageBreakdown> = {},
+): SessionUsageBreakdown {
+  return {
+    status: 'available',
+    serverId: 'local',
+    sessionId: 'ses_1',
+    steps: 42,
+    cacheSavings: { usd: 2.1, multiplier: 1.8, unpricedShare: 0 },
+    unpricedTokenShare: 0,
+    tokensPerSecond: 64,
+    providers: [makeUsageProvider()],
+    other: null,
+    truncated: false,
+    ...overrides,
   }
 }

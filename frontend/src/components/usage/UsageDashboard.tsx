@@ -215,7 +215,14 @@ export function UsageDashboard({
             metric={metric}
             totals={report.totals}
           />
-          <UsageTotalsGrid totals={report.totals} bucketUnit={report.bucketUnit} />
+          <UsageTotalsGrid
+            tokens={report.totals.tokens}
+            summary={{
+              tokensPerActiveBucket: report.totals.tokensPerActiveBucket,
+              bucketUnit: report.bucketUnit,
+              cacheSavings: report.totals.cacheSavings,
+            }}
+          />
         </>
       )
     }

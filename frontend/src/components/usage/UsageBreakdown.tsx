@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
-import type { UsageFigures, UsageProvider } from '@opencode-manager/shared/schemas'
+import type { UsageFigures, UsageModel, UsageProvider } from '@opencode-manager/shared/schemas'
 import { formatCompactTokens } from '@/lib/contextUsage'
 import { formatSessionCost } from '@/components/session/details/useSessionCost'
 import { cn } from '@/lib/utils'
@@ -46,9 +46,50 @@ function MetricStack({ activeValue, otherValue }: { activeValue: string; otherVa
   )
 }
 
+export interface UsageModelRowProps {
+  model: UsageModel
+  metric: UsageMetric
+  totals: UsageFigures
+  className?: string
+  trailing?: ReactNode
+}
+
+export function UsageModelRow({ model, metric, totals, className, trailing }: UsageModelRowProps) {
+  const modelFigures = displayFigures(model, model.priced, metric, totals)
+  return (
+    <div className={cn('flex min-h-9 items-center gap-2 px-1', className)}>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm text-foreground">{model.name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{modelFigures.meta}</span>
+      </span>
+      <MetricStack activeValue={modelFigures.activeValue} otherValue={modelFigures.otherValue} />
+      {trailing}
+    </div>
+  )
+}
+
+export interface UsageOtherRowProps {
+  other: UsageFigures
+  metric: UsageMetric
+  totals: UsageFigures
+}
+
+export function UsageOtherRow({ other, metric, totals }: UsageOtherRowProps) {
+  const otherFigures = displayFigures(other, other.cost > 0, metric, totals)
+  return (
+    <div className="flex min-h-11 items-center gap-2 px-1">
+      <span className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">Other</span>
+        <span className="block truncate text-xs text-muted-foreground">{otherFigures.meta}</span>
+      </span>
+      <MetricStack activeValue={otherFigures.activeValue} otherValue={otherFigures.otherValue} />
+    </div>
+  )
+}
+
 export function UsageBreakdown({ providers, other, metric, totals }: UsageBreakdownProps) {
   const [expandedProviderId, setExpandedProviderId] = useState<string | null>(null)
-  const otherFigures = other === null ? null : displayFigures(other, other.cost > 0, metric, totals)
 
   return (
     <section aria-label="Breakdown" className="rounded-xl border border-border bg-card p-4">
@@ -80,34 +121,22 @@ export function UsageBreakdown({ providers, other, metric, totals }: UsageBreakd
               </button>
               {expanded && (
                 <div className="flex flex-col">
-                  {provider.models.map((model) => {
-                    const modelFigures = displayFigures(model, model.priced, metric, totals)
-                    return (
-                      <div key={`${model.providerId}-${model.modelId}`} className="flex min-h-9 items-center gap-2 pl-6 pr-1">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm text-foreground">{model.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">{modelFigures.meta}</span>
-                        </span>
-                        <MetricStack activeValue={modelFigures.activeValue} otherValue={modelFigures.otherValue} />
-                        <span className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      </div>
-                    )
-                  })}
+                  {provider.models.map((model) => (
+                    <UsageModelRow
+                      key={`${model.providerId}-${model.modelId}`}
+                      model={model}
+                      metric={metric}
+                      totals={totals}
+                      className="pl-6 pr-1"
+                      trailing={<span className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                    />
+                  ))}
                 </div>
               )}
             </div>
           )
         })}
-        {otherFigures !== null && (
-          <div className="flex min-h-11 items-center gap-2 px-1">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-foreground">Other</span>
-              <span className="block truncate text-xs text-muted-foreground">{otherFigures.meta}</span>
-            </span>
-            <MetricStack activeValue={otherFigures.activeValue} otherValue={otherFigures.otherValue} />
-          </div>
-        )}
+        {other !== null && <UsageOtherRow other={other} metric={metric} totals={totals} />}
       </div>
     </section>
   )
