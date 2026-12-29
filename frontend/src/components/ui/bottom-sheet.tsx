@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Content as DialogContent,
   Overlay as DialogOverlay,
@@ -10,6 +10,9 @@ import { cn } from '@/lib/utils'
 import { MODAL_TRANSITION_MS } from '@/lib/utils'
 import { useSwipeDismiss } from '@/hooks/useMobile'
 import { useOverlayReturnFocus } from '@/hooks/useOverlayReturnFocus'
+import { isTtsChromeEvent } from '@/lib/domTargets'
+import { SpeechToggleButton } from '@/components/message/SpeechToggleButton'
+import { useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 
 export interface BottomSheetProps {
   isOpen: boolean
@@ -19,6 +22,7 @@ export interface BottomSheetProps {
   children: React.ReactNode
   ariaLabel?: string
   dismissible?: boolean
+  disableSpeech?: boolean
 }
 
 export function BottomSheet({
@@ -29,6 +33,7 @@ export function BottomSheet({
   children,
   ariaLabel,
   dismissible = true,
+  disableSpeech = false,
 }: BottomSheetProps) {
   const [shouldRender, setShouldRender] = useState(false)
   const { handleCloseAutoFocus } = useOverlayReturnFocus(isOpen)
@@ -38,6 +43,17 @@ export function BottomSheet({
     panelRef.current = node
     setPanelElement(node)
   }, [])
+  const speechSurfaceId = `bottom-sheet-${useId()}`
+  const inSession = useSpeechSurfaceStore((state) => state.inSessionCount > 0)
+
+  useSpeechSurface({
+    id: speechSurfaceId,
+    getElement: () => panelElement,
+    mode: 'overlay',
+    priority: 80,
+    modal: true,
+    enabled: isOpen && !disableSpeech && inSession,
+  })
 
   const { bind, swipeStyles } = useSwipeDismiss(onClose, {
     enabled: isOpen && dismissible,
@@ -91,6 +107,15 @@ export function BottomSheet({
             tabIndex={-1}
             onOpenAutoFocus={handleOpenAutoFocus}
             onCloseAutoFocus={handleCloseAutoFocus}
+            onPointerDownOutside={(event) => {
+              if (isTtsChromeEvent(event)) event.preventDefault()
+            }}
+            onInteractOutside={(event) => {
+              if (isTtsChromeEvent(event)) event.preventDefault()
+            }}
+            onFocusOutside={(event) => {
+              if (isTtsChromeEvent(event)) event.preventDefault()
+            }}
             className={cn(
               'fixed inset-x-0 bottom-0 flex flex-col bg-background rounded-t-2xl border-t border-border focus:outline-none',
               heightClass,
@@ -99,8 +124,16 @@ export function BottomSheet({
             style={swipeStyles}
           >
             <DialogTitle className="sr-only">{ariaLabel}</DialogTitle>
-            <div className="w-full flex justify-center pt-3 pb-2">
+            <div className="relative flex w-full items-center justify-center pt-3 pb-2">
               <div className="w-9 h-1 rounded-full bg-muted-foreground/30" />
+              {!disableSpeech && (
+                <SpeechToggleButton
+                  surfaceId={speechSurfaceId}
+                  getContainer={() => panelElement}
+                  mode="overlay"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full"
+                />
+              )}
             </div>
             {children}
           </DialogContent>

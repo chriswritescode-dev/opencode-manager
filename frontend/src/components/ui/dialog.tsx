@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils"
 import { useSwipeBack } from '@/hooks/useMobile'
 import { useVisualViewport } from '@/hooks/useVisualViewport'
 import { useOverlayReturnFocus } from '@/hooks/useOverlayReturnFocus'
+import { isTtsChromeEvent } from '@/lib/domTargets'
+import { SpeechToggleButton } from '@/components/message/SpeechToggleButton'
+import { useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 
 const DialogOpenContext = React.createContext<boolean>(true)
 const DialogCloseAutoFocusContext = React.createContext<((event: Event) => void) | null>(null)
@@ -54,14 +57,17 @@ interface DialogContentProps
   onSwipeBack?: () => void
   onOpenChange?: (open: boolean) => void
   overlayClassName?: string
+  disableSpeech?: boolean
 }
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, hideCloseButton, fullscreen, mobileFullscreen, mobileSwipeToClose, keyboardAware, canSwipeBack, onSwipeBack, overlayClassName, style, onCloseAutoFocus, onEscapeKeyDown, ...props }, ref) => {
+>(({ className, children, hideCloseButton, fullscreen, mobileFullscreen, mobileSwipeToClose, keyboardAware, canSwipeBack, onSwipeBack, overlayClassName, style, onCloseAutoFocus, onEscapeKeyDown, disableSpeech, onPointerDownOutside, onInteractOutside, onFocusOutside, ...props }, ref) => {
   const isMobileFullscreenMode = fullscreen || mobileFullscreen
   const isDialogOpen = React.useContext(DialogOpenContext)
+  const speechSurfaceId = `dialog-${React.useId()}`
+  const inSession = useSpeechSurfaceStore((state) => state.inSessionCount > 0)
   const restoreFocusOnClose = React.useContext(DialogCloseAutoFocusContext)
   const handleCloseAutoFocus = (event: Event) => {
     onCloseAutoFocus?.(event)
@@ -80,6 +86,15 @@ const DialogContent = React.forwardRef<
   const { keyboardHeight } = useVisualViewport({ enabled: keyboardAware === true && isDialogOpen })
   const [swipeContainer, setSwipeContainer] = React.useState<HTMLDivElement | null>(null)
   const closeTriggerRef = React.useRef<HTMLButtonElement>(null)
+
+  useSpeechSurface({
+    id: speechSurfaceId,
+    getElement: () => swipeContainer,
+    mode: 'overlay',
+    priority: 80,
+    modal: true,
+    enabled: isDialogOpen && !disableSpeech && !fullscreen && inSession,
+  })
   
   const combinedRef = React.useCallback((node: HTMLDivElement | null) => {
     setSwipeContainer(node)
@@ -139,6 +154,27 @@ const DialogContent = React.forwardRef<
         {...props}
         onCloseAutoFocus={handleCloseAutoFocus}
         onEscapeKeyDown={handleEscapeKeyDown}
+        onPointerDownOutside={(event) => {
+          if (isTtsChromeEvent(event)) {
+            event.preventDefault()
+            return
+          }
+          onPointerDownOutside?.(event)
+        }}
+        onInteractOutside={(event) => {
+          if (isTtsChromeEvent(event)) {
+            event.preventDefault()
+            return
+          }
+          onInteractOutside?.(event)
+        }}
+        onFocusOutside={(event) => {
+          if (isTtsChromeEvent(event)) {
+            event.preventDefault()
+            return
+          }
+          onFocusOutside?.(event)
+        }}
       >
         {children}
         {shouldEnableMobileSwipe && (
@@ -148,6 +184,19 @@ const DialogContent = React.forwardRef<
             aria-label="Dismiss dialog"
             data-swipe-close-trigger
           />
+        )}
+        {!disableSpeech && !fullscreen && (
+          <div
+            className={cn('absolute z-10', hideCloseButton ? 'right-12' : 'right-11')}
+            style={mobileFullscreen ? { top: 'calc(var(--safe-area-top) + 0.75rem)' } : { top: '0.75rem' }}
+          >
+            <SpeechToggleButton
+              surfaceId={speechSurfaceId}
+              getContainer={() => swipeContainer}
+              mode="overlay"
+              className="h-7 w-7 rounded-sm opacity-75 hover:opacity-100"
+            />
+          </div>
         )}
         {!hideCloseButton && !fullscreen && (
           <DialogPrimitive.Close 

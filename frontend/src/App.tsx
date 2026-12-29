@@ -52,6 +52,7 @@ import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessi
 import { useMobile } from '@/hooks/useMobile'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 import { SessionPopupDialog } from '@/components/session/SessionPopupDialog'
+import { GlobalSpeechPlayerBar } from '@/components/message/TextToSpeechMiniBar'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -199,6 +200,7 @@ export function AppShell() {
           <MobileTabBar />
           <PhoneCatchUpOverlay />
           <SessionPopupDialog />
+          <GlobalSpeechPlayerBar />
           <SSHHostKeyDialogWrapper />
           <SettingsDialog />
           <UsageDialog />
