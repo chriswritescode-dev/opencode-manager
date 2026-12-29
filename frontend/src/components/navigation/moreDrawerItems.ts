@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound, Layers } from 'lucide-react'
+import { BookOpen, Plug, Sparkles, ShieldOff, CalendarClock, GitCommitHorizontal, SquareTerminal, Settings, LogOut, Bot, Folder, Home, List, Play, Globe, KeyRound, Layers, ChartColumn, Gauge } from 'lucide-react'
 import { ASSISTANT_REPO_ID } from '@opencode-manager/shared/utils'
 import { getAssistantPath, isAssistantPath } from '@/lib/navigation'
 
@@ -43,6 +43,7 @@ function getHomeItem(): NavItem {
 
 function getBaseItems(): NavItem[] {
   return [
+    { key: 'usage', label: 'Usage', icon: ChartColumn },
     { key: 'settings', label: 'Settings', icon: Settings },
     { key: 'logout', label: 'Logout', icon: LogOut },
   ]
@@ -52,7 +53,7 @@ const SESSION_DETAIL_PATH = /^\/repos\/(\d+)\/sessions\/[^/]+$/
 const SERVER_SESSION_DETAIL_PATH = /^\/servers\/[^/]+\/sessions\/[^/]+$/
 const SERVER_PROJECT_PATH = /^\/servers\/[^/]+\/projects$/
 
-const NON_TOOL_ITEM_KEYS = new Set(['home', 'settings', 'logout'])
+const NON_TOOL_ITEM_KEYS = new Set(['home', 'usage', 'settings', 'logout'])
 
 const MANAGER_ONLY_ITEM_KEYS: ReadonlySet<string> = new Set([
   'preview',
@@ -101,7 +102,22 @@ export function toolKeyOf(item: NavItem): string | null {
 function buildRouteNavModel(pathname: string): NavModel {
   const baseItems = getBaseItems()
 
-  if (SERVER_SESSION_DETAIL_PATH.test(pathname) || SERVER_PROJECT_PATH.test(pathname)) {
+  if (SERVER_SESSION_DETAIL_PATH.test(pathname)) {
+    return {
+      primary: [getAssistantNavItem()],
+      items: [
+        { key: 'files', label: 'Files', icon: Folder, dialog: 'files' },
+        { key: 'mcp', label: 'MCP', icon: Plug, dialog: 'mcp' },
+        { key: 'skills', label: 'Skills', icon: Sparkles, dialog: 'skills' },
+        { key: 'source-control', label: 'Source Control', icon: GitCommitHorizontal, dialog: 'sourceControl' },
+        { key: 'terminal', label: 'Terminal', icon: SquareTerminal, dialog: 'terminal' },
+        { key: 'session-usage', label: 'Session usage', icon: Gauge, dialog: 'usage' },
+        ...baseItems,
+      ],
+    }
+  }
+
+  if (SERVER_PROJECT_PATH.test(pathname)) {
     return {
       primary: [getAssistantNavItem()],
       items: [
@@ -155,6 +171,7 @@ function buildRouteNavModel(pathname: string): NavModel {
         ? []
         : [{ key: 'actions', label: 'Actions', icon: Play, dialog: 'actions' }]),
       { key: 'preview', label: 'Preview', icon: Globe, dialog: 'preview' },
+      { key: 'session-usage', label: 'Session usage', icon: Gauge, dialog: 'usage' },
       ...baseItems,
     ]
 

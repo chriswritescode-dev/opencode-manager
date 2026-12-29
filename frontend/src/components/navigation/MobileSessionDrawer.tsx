@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Phone, Settings, X } from 'lucide-react'
+import { ChartColumn, Phone, Settings, X } from 'lucide-react'
 import { useSettingsDialog } from '@/hooks/useSettingsDialog'
+import { useUsageDialog } from '@/hooks/useUsageDialog'
 import { useSidebarServerSelection } from '@/hooks/useSidebarServerSelection'
 import { useSttAvailability } from '@/hooks/useSTT'
 import { parseRepoRoute, parseServerSessionRoute } from '@/lib/navigation'
@@ -23,6 +24,7 @@ export function MobileSessionDrawer({ isOpen, progress, onClose, isDragging = fa
   const navigate = useNavigate()
   const location = useLocation()
   const { open: openSettings } = useSettingsDialog()
+  const { open: openUsage } = useUsageDialog()
   const sttAvailability = useSttAvailability()
   const requestVoice = useVoiceRequestStore((state) => state.request)
   const [selectedServerId, selectServer] = useSidebarServerSelection()
@@ -128,14 +130,14 @@ export function MobileSessionDrawer({ isOpen, progress, onClose, isDragging = fa
       <div
         data-searching={isSearching ? 'true' : undefined}
         className={cn(
-          'flex flex-shrink-0 items-center gap-2 border-t border-border bg-background px-4 py-3 pb-safe transition-opacity',
+          'flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-border bg-background px-4 py-3 pb-safe transition-opacity',
           isSearching && 'pointer-events-none opacity-40',
         )}
       >
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="flex h-11 flex-1 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          className="flex h-11 min-w-28 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-accent px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
         >
           New Session
         </button>
@@ -151,6 +153,15 @@ export function MobileSessionDrawer({ isOpen, progress, onClose, isDragging = fa
               <Phone className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={openUsage}
+            aria-label="Usage"
+            title="Usage"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <ChartColumn className="h-5 w-5" aria-hidden="true" />
+          </button>
           <button
             type="button"
             onClick={openSettings}

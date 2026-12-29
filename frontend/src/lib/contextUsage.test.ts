@@ -50,6 +50,12 @@ describe('formatCompactTokens', () => {
     expect(formatCompactTokens(999999)).toBe('1M')
     expect(formatCompactTokens(1300000)).toBe('1.3M')
   })
+
+  it('abbreviates billions and keeps the million boundary rounding up', () => {
+    expect(formatCompactTokens(1500000000)).toBe('1.5B')
+    expect(formatCompactTokens(7920000000)).toBe('7.9B')
+    expect(formatCompactTokens(999999999)).toBe('1B')
+  })
 })
 
 describe('formatContextUsage', () => {

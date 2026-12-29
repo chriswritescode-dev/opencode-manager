@@ -18,6 +18,7 @@ export interface SessionDetailsCardProps {
   remote: boolean
   isChild: boolean
   onOpenModelPicker?: () => void
+  onOpenUsage?: () => void
 }
 
 interface DetailRowProps {
@@ -41,6 +42,7 @@ export function SessionDetailsCard({
   remote,
   isChild,
   onOpenModelPicker,
+  onOpenUsage,
 }: SessionDetailsCardProps) {
   const serverId = useOpenCodeServerId()
   const { data: session } = useSession(sessionId, directory)
@@ -59,6 +61,7 @@ export function SessionDetailsCard({
     (part): part is string => Boolean(part),
   )
   const modelLabel = modelParts.length > 0 ? modelParts.join(' · ') : 'No model selected'
+  const costText = cost === undefined ? '—' : formatSessionCost(cost)
 
   return (
     <div className="flex min-w-0 flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -86,9 +89,18 @@ export function SessionDetailsCard({
           )}
         </ContextUsageRing>
       </DetailRow>
-      <DetailRow label="Cost">
-        <span className="text-sm text-foreground">{cost === undefined ? '—' : formatSessionCost(cost)}</span>
-      </DetailRow>
+      <button
+        type="button"
+        onClick={onOpenUsage}
+        aria-label={`Session usage, cost ${costText}`}
+        className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="text-sm text-foreground">Cost</span>
+        <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <span className="text-sm text-foreground">{costText}</span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        </span>
+      </button>
       {!isChild && (
         <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
           <div className="flex min-w-0 flex-1 flex-col">

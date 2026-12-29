@@ -143,14 +143,29 @@ describe('DesktopSidebar', () => {
     expect(searchParams(capturedSearch).get('settingsTab')).toBe('account')
   })
 
+  it('opens usage by updating the usage query param and keeps the dialog param', async () => {
+    const { capturedPathname, capturedSearch } = renderSidebar({ route: '/?dialog=files' })
+
+    fireEvent.click(await screen.findByText('Usage'))
+
+    await waitFor(() => expect(searchParams(capturedSearch).get('usage')).toBe('open'))
+    expect(capturedPathname.current).toBe('/')
+    expect(searchParams(capturedSearch).get('dialog')).toBe('files')
+  })
+
   it('renders the session tree with home and account items in the footer', async () => {
     renderSidebar({ route: '/repos/5' })
 
     const region = await screen.findByRole('region', { name: 'Sessions' })
     expect(within(region).getByLabelText('Search sessions')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(screen.getByText('Settings')).toBeInTheDocument()
+    const home = screen.getByText('Home')
+    const usage = screen.getByText('Usage')
+    const settings = screen.getByText('Settings')
+    expect(home).toBeInTheDocument()
+    expect(usage.compareDocumentPosition(settings)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(home.compareDocumentPosition(usage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(settings).toBeInTheDocument()
     expect(screen.getByText('Logout')).toBeInTheDocument()
   })
 
@@ -167,8 +182,18 @@ describe('DesktopSidebar', () => {
     expect(await screen.findByText('Sessions')).toBeInTheDocument()
     expect(screen.queryByLabelText('Search sessions')).toBeNull()
     expect(screen.getByText('Home')).toBeInTheDocument()
+    expect(screen.getByText('Usage')).toBeInTheDocument()
     expect(screen.getByText('Settings')).toBeInTheDocument()
     expect(screen.queryByText('Files')).toBeNull()
+  })
+
+  it('opens usage from the collapsed rail', async () => {
+    const { capturedPathname, capturedSearch } = renderSidebar({ route: '/repos/5', collapsed: true })
+
+    fireEvent.click(await screen.findByText('Usage'))
+
+    await waitFor(() => expect(searchParams(capturedSearch).get('usage')).toBe('open'))
+    expect(capturedPathname.current).toBe('/repos/5')
   })
 
   it('opens the sessions picker dialog from the collapsed Sessions item when the tool rail is not mounted', async () => {

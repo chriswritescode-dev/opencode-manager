@@ -20,6 +20,7 @@ export type {
   IntegrationMethod,
   IntegrationOAuthMethod,
   McpServer,
+  ModelCost,
   ModelInfo,
   ModelRef,
   PermissionRequest,
@@ -28,6 +29,7 @@ export type {
   PromptFileAttachment,
   PromptMention,
   PromptSkillAttachment,
+  ProviderInfo,
   SessionInfo,
   SessionInboxCompaction,
   SessionInboxInfo,
@@ -43,9 +45,12 @@ export type {
   SessionMessageUser,
   SessionRevert,
   SessionStatus,
+  SessionStatsInfo,
+  SessionStatsModelUsage,
   SessionStructuredError,
   SessionTransferData,
   SkillInfo,
+  TokenUsageInfo,
   V2Event,
 } from '@opencode/client'
 

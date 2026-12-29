@@ -385,6 +385,18 @@ describe('SessionDetailsSheet phone details', () => {
     expect(onOpenModelPicker).toHaveBeenCalledTimes(1)
   })
 
+  it('closes the sheet and opens the session usage summary from the cost row', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const onOpenUsage = vi.fn()
+    renderPhoneSheet({ onOpenChange, onOpenUsage })
+
+    await user.click(await screen.findByRole('button', { name: 'Session usage, cost $0.10' }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenUsage).toHaveBeenCalledTimes(1)
+  })
+
   it('toggles the permission mode between ask and auto for a root session', async () => {
     const user = userEvent.setup()
     const { fetchFake } = renderPhoneSheet()

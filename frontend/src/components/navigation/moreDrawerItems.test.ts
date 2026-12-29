@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { ChartColumn, Gauge } from 'lucide-react'
 import { buildNavModel, buildToolItems } from './moreDrawerItems'
 
 describe('buildToolItems', () => {
@@ -24,6 +25,7 @@ describe('buildToolItems', () => {
       'walkthrough',
       'actions',
       'preview',
+      'session-usage',
       'multi-runs',
       'secrets',
     ])
@@ -37,6 +39,7 @@ describe('buildToolItems', () => {
       'skills',
       'source-control',
       'terminal',
+      'session-usage',
       'multi-runs',
       'server-schedules',
     ])
@@ -84,6 +87,24 @@ describe('buildToolItems', () => {
     expect(buildToolItems('/repos/0/sessions/abc').map((item) => item.key)).not.toContain('multi-runs')
   })
 
+  it.each(['/repos/42/sessions/abc', '/repos/0/sessions/abc', '/servers/srv_kitchen/sessions/abc'])(
+    'exposes Session usage through the shared dialog param on %s',
+    (path) => {
+      const usage = buildToolItems(path).find((item) => item.key === 'session-usage')
+      expect(usage?.label).toBe('Session usage')
+      expect(usage?.icon).toBe(Gauge)
+      expect(usage?.dialog).toBe('usage')
+      expect(usage?.panelTool).toBeUndefined()
+    },
+  )
+
+  it.each(['/', '/repos/42', '/schedules', '/repos/42/schedules', '/servers/srv_kitchen/projects', '/assistant'])(
+    'does not add Session usage to %s',
+    (path) => {
+      expect(buildToolItems(path).map((item) => item.key)).not.toContain('session-usage')
+    },
+  )
+
   it('does not add mobile session tools to project routes', () => {
     expect(buildToolItems('/repos/42').map((item) => item.key)).not.toContain('multi-runs')
   })
@@ -101,6 +122,13 @@ describe('buildToolItems', () => {
   it.each(['/schedules', '/repos/42/schedules'])('returns only the Sessions tool on %s', (path) => {
     expect(buildToolItems(path).map((item) => item.key)).toEqual(['sessions'])
   })
+
+  it.each(['/', '/repos/42', '/repos/42/sessions/abc', '/servers/srv_kitchen/sessions/abc'])(
+    'never exposes usage as a tool on %s',
+    (path) => {
+      expect(buildToolItems(path).map((item) => item.key)).not.toContain('usage')
+    },
+  )
 })
 
 describe('buildNavModel', () => {
@@ -126,5 +154,16 @@ describe('buildNavModel', () => {
     expect(model.items[0].key).toBe('home')
     expect(model.items[0].label).toBe('Home')
     expect(model.items[0].to).toBe('/')
+  })
+
+  it('places Usage with the ChartColumn icon before Settings in the base items', () => {
+    const model = buildNavModel('/repos/42')
+    const tail = model.items.slice(-3)
+    expect(tail.map((item) => item.key)).toEqual(['usage', 'settings', 'logout'])
+    expect(tail[0].label).toBe('Usage')
+    expect(tail[0].icon).toBe(ChartColumn)
+    expect(tail[0].to).toBeUndefined()
+    expect(tail[0].dialog).toBeUndefined()
+    expect(tail[0].panelTool).toBeUndefined()
   })
 })

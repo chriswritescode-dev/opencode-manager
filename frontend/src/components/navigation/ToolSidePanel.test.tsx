@@ -11,6 +11,7 @@ import { connectTestEventStream, renderWithProviders } from '@/test/render'
 import { appRoutes } from '@/test/fixtures/appRoutes'
 import { KeyboardShortcutsProvider } from '@/contexts/KeyboardShortcutsContext'
 import { makeRepo, makeSession } from '@/test/fixtures/api'
+import { makeSessionUsage } from '@/test/fixtures/usage'
 import { permissionAsked, sessionStatusUpdated } from '@/test/fixtures/events'
 import type { FetchRoute } from '@/test/fetchFake'
 import type { TerminalInfo } from '@opencode-manager/shared/types'
@@ -103,6 +104,7 @@ interface PanelOptions {
   terminals?: TerminalInfo[]
   deleteActiveSessionPath?: string
   events?: boolean
+  extraRoutes?: readonly FetchRoute[]
 }
 
 function terminalRoute(terminals: TerminalInfo[]): FetchRoute {
@@ -120,6 +122,7 @@ function renderPanel(route: string, options: PanelOptions = {}) {
       theme: false,
       toaster: false,
       fetchRoutes: [
+        ...(options.extraRoutes ?? []),
         ...(options.terminals ? [terminalRoute(options.terminals)] : []),
         {
           method: 'DELETE',
@@ -518,6 +521,28 @@ describe('ToolSidePanel', () => {
     expect(buttons[0]).toHaveAccessibleName('Sessions')
   })
 
+  it('opens the session usage summary inside the docked panel', async () => {
+    const user = userEvent.setup()
+    renderPanel('', {
+      extraRoutes: [
+        {
+          method: 'GET',
+          path: '/api/usage/sessions/:sessionId',
+          respond: (_request, params) => ({
+            json: makeSessionUsage({ sessionId: params.sessionId, cost: 12.84 }),
+          }),
+        },
+      ],
+    })
+
+    const panel = await openTool(user, 'Session usage')
+
+    expect(panelSearch().get('panel')).toBe('usage')
+    expect(panelSearch().has('dialog')).toBe(false)
+    expect(await within(panel).findByText('$12.84')).toBeInTheDocument()
+    expect(panel.querySelector('.min-h-0.flex-1.overflow-y-auto.p-3')).not.toBeNull()
+  })
+
   it('shows only the remote-capable tools on a linked-server route', async () => {
     const user = userEvent.setup()
     renderWithProviders(
@@ -539,7 +564,7 @@ describe('ToolSidePanel', () => {
       within(rail)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
-    ).toEqual(['Sessions', 'Files', 'MCP', 'Skills', 'Source Control', 'Terminal'])
+    ).toEqual(['Sessions', 'Files', 'MCP', 'Skills', 'Source Control', 'Terminal', 'Session usage'])
 
     await user.click(screen.getByRole('button', { name: 'MCP' }))
     expect(await screen.findByRole('complementary', { name: 'MCP' })).toBeInTheDocument()
@@ -592,6 +617,44 @@ describe('ToolSidePanel', () => {
 
     expect(await screen.findByRole('complementary', { name: 'Skills' })).toBeInTheDocument()
     expect(panelSearch().get('panel')).toBe('skills')
+  })
+
+  it('opens the session usage panel for a linked-server session', async () => {
+    const user = userEvent.setup()
+    const { fetchFake } = renderWithProviders(
+      <KeyboardShortcutsProvider>
+        <RemoteHarness />
+      </KeyboardShortcutsProvider>,
+      {
+        route: '/servers/srv_kitchen/sessions/ses_remote',
+        serverId: 'srv_kitchen',
+        events: true,
+        theme: false,
+        toaster: false,
+        fetchRoutes: [
+          ...appRoutes(),
+          {
+            method: 'GET',
+            path: '/api/usage/sessions/:sessionId',
+            respond: (_request, params) => ({
+              json: makeSessionUsage({ sessionId: params.sessionId, serverId: 'srv_kitchen', cost: 12.84 }),
+            }),
+          },
+        ],
+        fetchFallback: () => ({ json: {} }),
+      },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Session usage' }))
+
+    const panel = await screen.findByRole('complementary', { name: 'Session usage' })
+    expect(panel).toBeInTheDocument()
+    expect(panelSearch().get('panel')).toBe('usage')
+    await waitFor(() => {
+      const requests = fetchFake.findRequests('GET', '/api/usage/sessions/:sessionId')
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.searchParams.get('serverId')).toBe('srv_kitchen')
+    })
   })
 
   it('opens the Sessions panel with the session picker when clicked', async () => {
