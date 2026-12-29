@@ -104,8 +104,8 @@ export function FormPrompt({
     id: speechSurfaceId,
     getElement: () => formRootRef.current,
     mode: 'overlay',
-    priority: 50,
-    modal: true,
+    priority: 15,
+    modal: false,
     enabled: !isDialog && !isMinimized && !suspended && inSession,
   })
 

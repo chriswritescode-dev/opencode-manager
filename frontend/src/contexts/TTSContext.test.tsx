@@ -637,6 +637,38 @@ describe('TTSProvider playback failures', () => {
     expect(onEnd).toHaveBeenCalledWith('error', 'decoder gave up')
     expect(ttsRef.current?.error).toBe('decoder gave up')
   })
+
+  it('clears the previous playback when a new speech request fails validation', async () => {
+    await renderProvider()
+    const audio = await startPlayback('A', textA)
+    expect(ttsRef.current?.totalSentences).toBe(5)
+    expect(ttsRef.current?.activeSourceId).toBe('A')
+    expect(ttsRef.current?.activeHighlight).not.toBeNull()
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets([], { sourceId: 'empty' })
+    })
+
+    expect(ttsRef.current?.state).toBe('error')
+    expect(ttsRef.current?.totalSentences).toBe(0)
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.activeHighlight).toBeNull()
+    expect(ttsRef.current?.activeSourceId).toBeNull()
+    expect(ttsRef.current?.canNext).toBe(false)
+    expect(audio.paused).toBe(true)
+
+    const playCalls = audio.play.mock.calls.length
+    await act(async () => {
+      ttsRef.current?.retry()
+    })
+    await flushPlayback()
+
+    expect(audio.play.mock.calls.length).toBe(playCalls)
+    expect(ttsRef.current?.state).toBe('error')
+    expect(ttsRef.current?.totalSentences).toBe(0)
+  })
 })
 
 describe('TTSProvider unlock', () => {
@@ -1052,6 +1084,46 @@ describe('TTSProvider sentence targets', () => {
     })
     await waitFor(() => expect(ttsRef.current?.sentenceIndex).toBe(1))
     await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(3))
+  })
+
+  it('splits long builtin utterances within the browser limit without dropping sentence highlight state', async () => {
+    await renderProvider({ provider: 'builtin' })
+    const longSentence = 'word '.repeat(80).trim()
+    expect(longSentence.length).toBeGreaterThan(200)
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakWithConfig(longSentence, builtinConfig)
+    })
+    await waitFor(() => expect(speechSynthesisFake.speak).toHaveBeenCalledTimes(1))
+
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(1)
+    const firstHighlight = ttsRef.current?.activeHighlight
+    expect(firstHighlight).toMatchObject({
+      sentenceIndex: 0,
+      totalSentences: 1,
+      sentence: longSentence,
+    })
+
+    const spokenTexts: string[] = []
+    while (pendingUtterances.length > 0) {
+      const utterance = pendingUtterances.shift()
+      if (!utterance) break
+      spokenTexts.push(utterance.text)
+      expect(utterance.text.length).toBeLessThanOrEqual(200)
+      expect(ttsRef.current?.sentenceIndex).toBe(0)
+      expect(ttsRef.current?.totalSentences).toBe(1)
+      expect(ttsRef.current?.activeHighlight).toBe(firstHighlight)
+      await act(async () => {
+        utterance.onend?.()
+      })
+      await flushPlayback()
+    }
+
+    expect(spokenTexts.length).toBeGreaterThan(1)
+    expect(spokenTexts.join(' ')).toBe(longSentence)
   })
 
   it('clears highlight and sentence state on stop', async () => {

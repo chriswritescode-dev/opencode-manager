@@ -10,13 +10,24 @@ import { renderWithProviders } from '@/test/render'
 import { TTSProvider } from '@/contexts/TTSContext'
 import { useTTS } from '@/hooks/useTTS'
 import type { TTSContextValue } from '@/contexts/tts-context'
-import { useSessionSpeechScope, useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
+import {
+  getTopSurface,
+  hasModalSurface,
+  useSessionSpeechScope,
+  useSpeechSurface,
+  useSpeechSurfaceStore,
+} from '@/stores/speechSurfaceStore'
 import { SpeechToggleButton } from './SpeechToggleButton'
 import { GlobalSpeechPlayerBar } from './TextToSpeechMiniBar'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { SideDrawer, SideDrawerContent, SideDrawerHeader } from '@/components/ui/side-drawer'
 import { ScheduleRunDrawer } from '@/components/schedules/ScheduleRunDrawer'
+import { ToolSidePanel } from '@/components/navigation/ToolSidePanel'
+import { FormPrompt } from '@/components/session/FormPrompt'
+import { KeyboardShortcutsProvider } from '@/contexts/KeyboardShortcutsContext'
+import type { ToolPanelState } from '@/hooks/useToolPanel'
+import type { FormInfo } from '@opencode-manager/shared/opencode'
 
 const speech = installSpeechSynthesis(['Test Voice'])
 const UtteranceConstructor = globalThis.SpeechSynthesisUtterance
@@ -47,7 +58,7 @@ function ttsPreferences(enabled = true): UserPreferences {
   })
 }
 
-function renderTts(ui: ReactNode, extraRoutes: readonly FetchRoute[] = []) {
+function renderTts(ui: ReactNode, extraRoutes: readonly FetchRoute[] = [], route?: string) {
   return renderWithProviders(
     <TTSProvider>
       <Consumer />
@@ -55,6 +66,7 @@ function renderTts(ui: ReactNode, extraRoutes: readonly FetchRoute[] = []) {
     </TTSProvider>,
     {
       tts: false,
+      route,
       fetchRoutes: [
         {
           method: 'GET',
@@ -78,17 +90,17 @@ function BaseSession() {
   const containerRef = useRef<HTMLDivElement>(null)
   useSessionSpeechScope()
   useSpeechSurface({
-    id: 'base-session',
+    id: 'session-main',
     getElement: () => containerRef.current,
     mode: 'session-messages',
-    priority: 0,
+    priority: 20,
     modal: false,
     enabled: true,
   })
   return (
     <div data-testid="base-session">
       <SpeechToggleButton
-        surfaceId="base-session"
+        surfaceId="session-main"
         getContainer={() => containerRef.current}
         mode="session-messages"
       />
@@ -146,6 +158,41 @@ function SideDrawerWithSession() {
           <p>Drawer body sentence.</p>
         </SideDrawerContent>
       </SideDrawer>
+    </>
+  )
+}
+
+const dockedPanelState: ToolPanelState = {
+  activeTool: 'mcp',
+  toggleTool: vi.fn(),
+  closePanel: vi.fn(),
+}
+
+const inlineForm: FormInfo = {
+  id: 'form-inline',
+  sessionID: 'session-1',
+  title: 'Continue',
+  fields: [{ key: 'q0', title: 'Confirm', type: 'string' }],
+}
+
+function DockedToolPanelWithSession() {
+  return (
+    <>
+      <BaseSession />
+      <ToolSidePanel panel={dockedPanelState} filesBasePath={undefined} />
+      <GlobalSpeechPlayerBar />
+    </>
+  )
+}
+
+function InlineFormWithSession() {
+  return (
+    <>
+      <BaseSession />
+      <KeyboardShortcutsProvider>
+        <FormPrompt variant="dock" form={inlineForm} onReply={vi.fn()} onCancel={vi.fn()} />
+      </KeyboardShortcutsProvider>
+      <GlobalSpeechPlayerBar />
     </>
   )
 }
@@ -258,6 +305,54 @@ describe('Session overlay speech surfaces', () => {
 
     expect(screen.getByRole('dialog', { name: 'Test sheet' })).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session as the top surface when a docked tool panel registers and shows both speaker controls', async () => {
+    const { queryClient } = renderTts(
+      <DockedToolPanelWithSession />,
+      [],
+      '/repos/1/sessions/ses_1',
+    )
+    await waitForTtsReady(queryClient)
+
+    await waitFor(() => expect(screen.getAllByTestId('speech-toggle-button')).toHaveLength(2))
+    const panel = screen.getByRole('complementary', { name: 'MCP' })
+    expect(within(panel).getByTestId('speech-toggle-button')).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('base-session')).getByTestId('speech-toggle-button'),
+    ).toBeInTheDocument()
+
+    const surfaces = useSpeechSurfaceStore.getState().surfaces
+    expect(surfaces.find((surface) => surface.mode === 'overlay')).toMatchObject({
+      priority: 10,
+      modal: false,
+    })
+    expect(getTopSurface(surfaces)?.id).toBe('session-main')
+    expect(hasModalSurface(surfaces)).toBe(false)
+  })
+
+  it('keeps an inline form prompt non-modal so the global bar stays hidden and both speaker controls remain visible', async () => {
+    const { queryClient } = renderTts(<InlineFormWithSession />)
+    await waitForTtsReady(queryClient)
+
+    await waitFor(() => expect(screen.getAllByTestId('speech-toggle-button')).toHaveLength(2))
+    const sessionToggle = within(screen.getByTestId('base-session')).getByTestId('speech-toggle-button')
+    const formToggle = screen
+      .getAllByTestId('speech-toggle-button')
+      .find((toggle) => toggle !== sessionToggle)
+    if (!formToggle) throw new Error('expected the inline form speaker control to be visible')
+
+    const surfaces = useSpeechSurfaceStore.getState().surfaces
+    expect(surfaces.find((surface) => surface.mode === 'overlay')).toMatchObject({
+      priority: 15,
+      modal: false,
+    })
+    expect(hasModalSurface(surfaces)).toBe(false)
+
+    fireEvent.click(formToggle)
+    await waitFor(() => expect(ttsRef.current?.isPlaying).toBe(true))
+    expect(speech.spoken.map((entry) => entry.text)).toEqual(['Continue'])
+    expect(screen.queryByTestId('tts-mini-bar')).not.toBeInTheDocument()
   })
 
   it('shows only the side drawer speaker icon, highlights its sentences, and restores the session speaker on close', async () => {

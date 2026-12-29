@@ -291,7 +291,7 @@ export function ToolSidePanel({
     id: speechSurfaceId,
     getElement: () => panelRef.current,
     mode: 'overlay',
-    priority: docked ? 30 : 70,
+    priority: docked ? 10 : 70,
     modal: !docked,
     enabled: activeTool !== null && activeTool !== 'terminal' && inSession,
   })

@@ -82,6 +82,35 @@ function buildTextTargets(text: string, sourceId?: string): SpeechSentenceTarget
   })
 }
 
+function splitBuiltinUtterance(text: string, maxLength = 200): string[] {
+  if (text.length <= maxLength) return [text]
+  const pieces: string[] = []
+  let current = ''
+  for (const word of text.split(/\s+/)) {
+    if (word.length === 0) continue
+    if (word.length > maxLength) {
+      if (current) {
+        pieces.push(current)
+        current = ''
+      }
+      for (let index = 0; index < word.length; index += maxLength) {
+        pieces.push(word.slice(index, index + maxLength))
+      }
+      continue
+    }
+    if (!current) {
+      current = word
+    } else if (current.length + 1 + word.length <= maxLength) {
+      current = `${current} ${word}`
+    } else {
+      pieces.push(current)
+      current = word
+    }
+  }
+  if (current) pieces.push(current)
+  return pieces
+}
+
 interface TTSProviderProps {
   children: ReactNode
 }
@@ -253,7 +282,16 @@ export function TTSProvider({ children }: TTSProviderProps) {
     resetPlayback()
   }, [clearQueue, resetPlayback, settleSpeechRequest])
 
-  const failPlayback = useCallback((message: string) => {
+  const failPlayback = useCallback((message: string, options?: { preserveRetry?: boolean }) => {
+    if (!options?.preserveRetry) {
+      resetPlayback()
+      clearQueue()
+      busyRef.current = false
+      setError(message)
+      setState('error')
+      settleSpeechRequest('error', message)
+      return
+    }
     haltTransport()
     clearQueue()
     busyRef.current = false
@@ -263,7 +301,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
     setError(message)
     setState('error')
     settleSpeechRequest('error', message)
-  }, [haltTransport, clearQueue, settleSpeechRequest])
+  }, [haltTransport, clearQueue, resetPlayback, settleSpeechRequest])
 
   const advanceQueue = useCallback((playbackId: number) => {
     if (playbackIdRef.current !== playbackId) return
@@ -457,7 +495,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
 
       player.onerror = () => {
         if (playbackIdRef.current !== playbackId) return
-        failPlayback('Audio playback failed')
+        failPlayback('Audio playback failed', { preserveRetry: true })
       }
 
       player.src = url
@@ -467,7 +505,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
       }
     } catch (err) {
       if (playbackIdRef.current !== playbackId) return
-      failPlayback(playbackErrorMessage(err, 'TTS failed'))
+      failPlayback(playbackErrorMessage(err, 'TTS failed'), { preserveRetry: true })
     }
   }, [advanceQueue, failPlayback, getChunkAudio, getPlayer, prefetchChunk, pruneAudioWindow, publishHighlight, settleSpeechRequest])
 
@@ -487,14 +525,18 @@ export function TTSProvider({ children }: TTSProviderProps) {
       publishHighlight(index, index === startIndex ? isUserSkip : false)
       try {
         setState('playing')
-        await synth.speak(chunksRef.current[index]!, {
-          voice,
-          rate,
-        })
+        for (const piece of splitBuiltinUtterance(chunksRef.current[index] ?? '')) {
+          if (playbackIdRef.current !== playbackId) return
+          await synth.speak(piece, {
+            voice,
+            rate,
+          })
+          if (playbackIdRef.current !== playbackId) return
+        }
       } catch (err) {
         if (playbackIdRef.current !== playbackId) return
         if (err instanceof Error && err.message === 'Cancelled') return
-        failPlayback(err instanceof Error && err.message ? err.message : 'TTS failed')
+        failPlayback(err instanceof Error && err.message ? err.message : 'TTS failed', { preserveRetry: true })
         return
       }
       if (playbackIdRef.current !== playbackId) return
@@ -748,7 +790,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
     if (!audio) return
 
     void audio.play().catch((cause: unknown) => {
-      failPlayback(playbackErrorMessage(cause, 'TTS failed'))
+      failPlayback(playbackErrorMessage(cause, 'TTS failed'), { preserveRetry: true })
     })
   }, [getSynthesizer, failPlayback])
 
