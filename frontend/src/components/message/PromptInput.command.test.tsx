@@ -161,8 +161,12 @@ describe('PromptInput command submission', () => {
     fireEvent.change(promptTextarea(), { target: { value: '/review x' } })
     fireEvent.click(screen.getByTitle('Send'))
 
-    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/shell')).toBeDefined())
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/shell')?.body).toEqual({
+      command: '/review x',
+    })
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeUndefined()
+    expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
     expect(runCommand).not.toHaveBeenCalled()
   })
 
