@@ -21,6 +21,7 @@ import { StepFileChanges } from './StepFileChanges'
 import { UserMessageActionButtons } from './UserMessageActionButtons'
 import { EditableUserMessage, ClickableUserMessage } from './EditableUserMessage'
 import { useSettings } from '@/hooks/useSettings'
+import { useCancelInboxItem, useSteerInboxItem } from '@/hooks/useOpenCode'
 import { CopyButton } from '@/components/ui/copy-button'
 import { readJsonString } from '@/components/jsonValue'
 import { InlineImage } from '@/components/ui/inline-image'
@@ -328,7 +329,21 @@ function CompactionBanner({ message }: { message: SessionMessageCompaction }) {
   )
 }
 
-function QueuedPromptRow({ item }: { item: SessionInboxUser }) {
+function QueuedPromptRow({
+  item,
+  sessionID,
+  isSessionBusy,
+  readOnly,
+}: {
+  item: SessionInboxUser
+  sessionID: string
+  isSessionBusy: boolean
+  readOnly: boolean
+}) {
+  const steerInboxItem = useSteerInboxItem()
+  const cancelInboxItem = useCancelInboxItem()
+  const isPending = steerInboxItem.isPending || cancelInboxItem.isPending
+
   return (
     <div className="py-2">
       <div className="border-l-[3px] border-dashed border-muted-foreground bg-muted/60 px-4 py-3 text-muted-foreground">
@@ -343,6 +358,28 @@ function QueuedPromptRow({ item }: { item: SessionInboxUser }) {
           <span className="font-mono text-2xs font-semibold tracking-wider text-warning">
             {item.delivery === 'queue' ? 'QUEUED' : 'STEERING'}
           </span>
+          {!readOnly && (
+            <div className="ml-auto flex items-center gap-1.5">
+              {item.delivery === 'queue' && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => steerInboxItem.mutate({ sessionID, inboxID: item.id })}
+                  className="rounded border border-border px-2 py-0.5 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                >
+                  {isSessionBusy ? 'Steer now' : 'Send now'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => cancelInboxItem.mutate({ sessionID, inboxID: item.id })}
+                className="rounded border border-border px-2 py-0.5 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -810,7 +847,15 @@ export const MessageThread = memo(function MessageThread({
       ))}
       {pending.map((item) => (
         item.type === 'user'
-          ? <QueuedPromptRow key={item.id} item={item} />
+          ? (
+              <QueuedPromptRow
+                key={item.id}
+                item={item}
+                sessionID={sessionID}
+                isSessionBusy={isSessionBusy}
+                readOnly={readOnly}
+              />
+            )
           : null
       ))}
     </div>

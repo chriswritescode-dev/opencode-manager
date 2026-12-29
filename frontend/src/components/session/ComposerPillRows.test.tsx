@@ -6,6 +6,7 @@ import { renderWithProviders } from '@/test/render'
 import type { FetchRouteResult } from '@/test/fetchFake'
 
 const SHELLS_PATH = '/api/opencode/api/shell'
+const INBOX_PATH = '/api/opencode/api/session/:sessionID/inbox/:inboxID'
 const GRACE_PERIOD_MS = 5000
 
 const backgroundSubagentTool = (childSessionID: string, description = 'Explore'): SessionMessageAssistant => ({
@@ -63,6 +64,8 @@ function renderPillRows(overrides: Partial<ComposerPillRowsProps> = {}) {
         path: '/api/opencode/api/session/:sessionID',
         respond: () => new Promise<FetchRouteResult>(() => {}),
       },
+      { method: 'PATCH', path: INBOX_PATH, respond: () => ({ status: 204 }) },
+      { method: 'DELETE', path: INBOX_PATH, respond: () => ({ status: 204 }) },
     ],
   })
 }
@@ -85,6 +88,46 @@ describe('ComposerPillRows', () => {
     fireEvent.click(await screen.findByRole('button', { name: /1 queued/ }))
 
     expect(screen.getByText('Wait for me')).toBeInTheDocument()
+  })
+
+  it('sends a queued pill item now when the session is idle', async () => {
+    const { fetchFake } = renderPillRows({ pending: [queuedPrompt('inbox_1', 'Wait for me')] })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 queued/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/session-1/inbox/inbox_1')?.body).toEqual({
+        delivery: 'steer',
+      }),
+    )
+  })
+
+  it('steers a queued pill item when the session is active', async () => {
+    const { fetchFake } = renderPillRows({
+      pending: [queuedPrompt('inbox_1', 'Wait for me')],
+      isSessionActive: true,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 queued/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Steer' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/session-1/inbox/inbox_1')?.body).toEqual({
+        delivery: 'steer',
+      }),
+    )
+  })
+
+  it('cancels a queued pill item', async () => {
+    const { fetchFake } = renderPillRows({ pending: [queuedPrompt('inbox_1', 'Wait for me')] })
+
+    fireEvent.click(await screen.findByRole('button', { name: /1 queued/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('DELETE', '/api/opencode/api/session/session-1/inbox/inbox_1')).toBeDefined(),
+    )
   })
 
   it('shows the reconnecting pill after the grace period', async () => {

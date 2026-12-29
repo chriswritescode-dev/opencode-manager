@@ -149,7 +149,6 @@ interface PromptInputProps {
   onVoiceConversationActiveChange?: (active: boolean) => void
   onSuggestionsOpenChange?: (open: boolean) => void
   isSessionActive?: boolean
-  isStreamingResponse?: boolean
   onScrollToBottom: () => void
   commandActions: PageCommandActions
   onPromptChange?: (hasContent: boolean) => void
@@ -166,7 +165,6 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   onVoiceConversationActiveChange,
   onSuggestionsOpenChange,
   isSessionActive = false,
-  isStreamingResponse = false,
   onScrollToBottom,
   commandActions,
   onPromptChange,
@@ -301,12 +299,12 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
   } | null>(null)
 
   useEffect(() => {
-    if (!isStreamingResponse) return
+    if (!isSessionActive) return
     const pending = pendingConfirmClearRef.current
     if (!pending) return
     pendingConfirmClearRef.current = null
     clearSubmittedPrompt(pending.prompt, pending.files, pending.images, pending.pastedTexts)
-  }, [isStreamingResponse, clearSubmittedPrompt])
+  }, [isSessionActive, clearSubmittedPrompt])
 
   const openFilePicker = useCallback(() => {
     fileInputRef.current?.click()
@@ -481,7 +479,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
-    if (!isStreamingResponse && isPromptSubmitPending) return
+    if (!isSessionActive && isPromptSubmitPending) return
 
     const commandPrompt = parseCommandPrompt(prompt)
     const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
@@ -540,7 +538,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       return
     }
 
-    if (isStreamingResponse) {
+    if (isSessionActive) {
       onScrollToBottom()
       const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
       if (matchedCommand && commandInput && !isBashMode) {
@@ -549,7 +547,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
           commandInput,
           sessionID,
           null,
-          resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
+          resolveDelivery({ isBusy: isSessionActive, choice }),
         )
         return
       }
@@ -570,7 +568,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
           skills: parsed.skills,
           model: modelRef ?? undefined,
           agent: currentMode,
-          delivery: resolveDelivery({ isMobile, isStreaming: isStreamingResponse, choice }),
+          delivery: resolveDelivery({ isBusy: isSessionActive, choice }),
         }),
         () => completeSubmittedDraft(submitted),
       )
@@ -1370,7 +1368,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
         text,
         model: modelRef ?? undefined,
         agent: currentMode,
-        delivery: options.busy ? 'queue' : undefined,
+        delivery: resolveDelivery({ isBusy: options.busy }),
       })
       setStoredAgent(targetSessionID, currentMode)
       notifyDraftCreated(draftSession)
@@ -1408,8 +1406,8 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
   const sendDictatedText = useCallback((text: string) => {
     const dictated = text.trim()
     if (!dictated) return
-    void sendVoiceTurn(dictated, { busy: isStreamingResponse }).catch(() => insertDictatedText(dictated))
-  }, [insertDictatedText, isStreamingResponse, sendVoiceTurn])
+    void sendVoiceTurn(dictated, { busy: isSessionActive }).catch(() => insertDictatedText(dictated))
+  }, [insertDictatedText, isSessionActive, sendVoiceTurn])
 
   const dictation = useDictationGesture({ onInsert: insertDictatedText, onSend: sendDictatedText })
   const dictationLocked = isMobile && dictation.isLocked
@@ -1587,12 +1585,55 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       ? 'Background tasks running'
       : ''
 
-  const phoneSteering = isMobile && isStreamingResponse
-  const steerPressEnabled = phoneSteering && !hasPendingPermissionForSession
-  const showPhoneDelivery = steerPressEnabled && hasPromptContent
+  const showDeliveryMenu = isSessionActive && !hasPendingPermissionForSession && hasPromptContent
+  const steerPressEnabled = isMobile && isSessionActive && !hasPendingPermissionForSession
   const showPhoneStop = showStopButton && !hasPromptContent
-  const submitActionLabel = hasPendingPermissionForSession ? 'View' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue' : 'Send'
-  const submitActionTitle = hasPendingPermissionForSession ? 'View pending permission' : phoneSteering ? 'Send' : isStreamingResponse ? 'Queue message' : 'Send'
+  const submitActionLabel = hasPendingPermissionForSession ? 'View' : 'Send'
+  const submitActionTitle = hasPendingPermissionForSession ? 'View pending permission' : 'Send'
+
+  const renderDeliveryMenu = () => {
+    if (!showDeliveryMenu) return null
+    return (
+      <Popover open={isDeliveryMenuOpen} onOpenChange={setIsDeliveryMenuOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label="Delivery options"
+            title="Delivery options"
+            className={isMobile
+              ? 'min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20'
+              : 'h-9 md:h-auto md:py-2 px-2.5 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground'}
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent side="top" align="end" collisionPadding={8} className="w-48 p-1">
+          <div role="menu" aria-label="Delivery" onKeyDown={handleMenuKeyDown}>
+            <SessionMenuItem
+              role="menuitem"
+              onSelect={() => {
+                setIsDeliveryMenuOpen(false)
+                void handleSubmit('steer')
+              }}
+              className={rowClassName(true)}
+            >
+              Steer now
+            </SessionMenuItem>
+            <SessionMenuItem
+              role="menuitem"
+              onSelect={() => {
+                setIsDeliveryMenuOpen(false)
+                void handleSubmit('queue')
+              }}
+              className={rowClassName(true)}
+            >
+              Queue for later
+            </SessionMenuItem>
+          </div>
+        </PopoverContent>
+      </Popover>
+    )
+  }
 
   const renderSuggestions = (placement: PromptSuggestionsPlacement) => (
     <>
@@ -1803,44 +1844,7 @@ return (
                     <DictationMicButton {...dictation.micProps} />
                   </div>
                 )}
-                {showPhoneDelivery && (
-                  <Popover open={isDeliveryMenuOpen} onOpenChange={setIsDeliveryMenuOpen}>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label="Delivery options"
-                        title="Delivery options"
-                        className="min-h-11 min-w-11 flex flex-shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground active:bg-muted-foreground/20"
-                      >
-                        <ChevronDown className="w-4 h-4" />
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent side="top" align="end" collisionPadding={8} className="w-48 p-1">
-                      <div role="menu" aria-label="Delivery" onKeyDown={handleMenuKeyDown}>
-                        <SessionMenuItem
-                          role="menuitem"
-                          onSelect={() => {
-                            setIsDeliveryMenuOpen(false)
-                            void handleSubmit('steer')
-                          }}
-                          className={rowClassName(true)}
-                        >
-                          Steer now
-                        </SessionMenuItem>
-                        <SessionMenuItem
-                          role="menuitem"
-                          onSelect={() => {
-                            setIsDeliveryMenuOpen(false)
-                            void handleSubmit('queue')
-                          }}
-                          className={rowClassName(true)}
-                        >
-                          Queue for later
-                        </SessionMenuItem>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                )}
+                {renderDeliveryMenu()}
                 {hasPromptContent && !phoneRequestDock && (
                   <button
                     data-submit-prompt
@@ -1849,7 +1853,7 @@ return (
                     onPointerUp={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
-                    disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
+                    disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isSessionActive))}
                     className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
                       hasPendingPermissionForSession
                         ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
@@ -1939,19 +1943,20 @@ return (
           }`}
           rows={1}
         />
+        {renderDeliveryMenu()}
         {(hasPendingPermissionForSession || hasPromptContent) && (
           <button
             data-submit-prompt
             onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : () => handleSubmit()}
-            disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isStreamingResponse))}
+            disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isSessionActive))}
             className={`px-4 md:px-5 h-9 md:h-auto md:py-2 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
               hasPendingPermissionForSession
                 ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
                 : 'bg-primary hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed text-primary-foreground border-border/30'
             }`}
-            title={hasPendingPermissionForSession ? 'View pending permission' : (isStreamingResponse ? 'Queue message' : 'Send')}
+            title={submitActionTitle}
           >
-            <span className="whitespace-nowrap">{hasPendingPermissionForSession ? 'View' : (isStreamingResponse ? 'Queue' : 'Send')}</span>
+            <span className="whitespace-nowrap">{submitActionLabel}</span>
           </button>
         )}
 {showStopButton && (

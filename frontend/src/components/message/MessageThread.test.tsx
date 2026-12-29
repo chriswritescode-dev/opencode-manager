@@ -51,6 +51,16 @@ const renderThread = (ui: ReactElement) => {
         path: '/api/opencode/api/session/:sessionId/prompt',
         respond: () => ({ json: { id: 'inbox_1', sessionID: 'test-session', type: 'user', payload: { text: '' }, time: { created: 1 } } }),
       },
+      {
+        method: 'PATCH',
+        path: '/api/opencode/api/session/:sessionId/inbox/:inboxID',
+        respond: () => ({ status: 204 }),
+      },
+      {
+        method: 'DELETE',
+        path: '/api/opencode/api/session/:sessionId/inbox/:inboxID',
+        respond: () => ({ status: 204 }),
+      },
     ],
   })
 }
@@ -940,6 +950,121 @@ describe('MessageThread', () => {
 
     expect(screen.getAllByText('Steer the turn')).toHaveLength(1)
     expect(screen.queryByText('STEERING')).toBeNull()
+  })
+
+  it('offers Steer now for a queued prompt while the session is busy', async () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const pending: SessionInboxUser[] = [
+      {
+        id: 'inbox_1',
+        sessionID: 'test-session',
+        type: 'user',
+        payload: { text: 'Wait for me' },
+        delivery: 'queue',
+        time: { created: Date.now() },
+      },
+    ]
+
+    const { fetchFake } = renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={[userMessage('1', 'Hello')]}
+        pending={pending}
+        isSessionBusy
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Steer now' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/test-session/inbox/inbox_1')?.body).toEqual({
+        delivery: 'steer',
+      }),
+    )
+  })
+
+  it('offers Send now for a queued prompt while the session is idle', async () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const pending: SessionInboxUser[] = [
+      {
+        id: 'inbox_1',
+        sessionID: 'test-session',
+        type: 'user',
+        payload: { text: 'Wait for me' },
+        delivery: 'queue',
+        time: { created: Date.now() },
+      },
+    ]
+
+    const { fetchFake } = renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={[userMessage('1', 'Hello')]}
+        pending={pending}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/test-session/inbox/inbox_1')?.body).toEqual({
+        delivery: 'steer',
+      }),
+    )
+  })
+
+  it('cancels a pending prompt', async () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const pending: SessionInboxUser[] = [
+      {
+        id: 'inbox_1',
+        sessionID: 'test-session',
+        type: 'user',
+        payload: { text: 'Wait for me' },
+        delivery: 'queue',
+        time: { created: Date.now() },
+      },
+    ]
+
+    const { fetchFake } = renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={[userMessage('1', 'Hello')]}
+        pending={pending}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() =>
+      expect(fetchFake.lastRequest('DELETE', '/api/opencode/api/session/test-session/inbox/inbox_1')).toBeDefined(),
+    )
+  })
+
+  it('hides queued prompt actions on read-only threads', () => {
+    setupSettings({ simpleChatMode: false, showReasoning: false })
+    const pending: SessionInboxUser[] = [
+      {
+        id: 'inbox_1',
+        sessionID: 'test-session',
+        type: 'user',
+        payload: { text: 'Wait for me' },
+        delivery: 'queue',
+        time: { created: Date.now() },
+      },
+    ]
+
+    renderThread(
+      <MessageThread
+        sessionID="test-session"
+        messages={[userMessage('1', 'Hello')]}
+        pending={pending}
+        readOnly
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /now/ })).not.toBeInTheDocument()
   })
 
   it('renders step file changes for a partless tool-calls step at low verbosity', () => {

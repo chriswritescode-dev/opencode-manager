@@ -417,6 +417,25 @@ export function admitInboxItem(transcript: SessionTranscript, item: SessionInbox
   return commitDraft(draft)
 }
 
+export function updateInboxItemDelivery(
+  transcript: SessionTranscript,
+  inboxID: string,
+  delivery: SessionInboxInfo['delivery'],
+): SessionTranscript {
+  const draft = createDraft(transcript)
+  const index = findLastIndex(draft.pending, (item) => item.id === inboxID)
+  const current = draft.pending[index]
+  if (current === undefined || current.delivery === delivery) return transcript
+  writablePending(draft)[index] = { ...current, delivery }
+  return commitDraft(draft)
+}
+
+export function retractInboxItem(transcript: SessionTranscript, inboxID: string): SessionTranscript {
+  const draft = createDraft(transcript)
+  retractInboxItemFromDraft(draft, inboxID)
+  return commitDraft(draft)
+}
+
 function settleEndedAssistants(messages: SessionMessageInfo[]): SessionMessageInfo[] {
   let endedAt: number | undefined
   let settled: SessionMessageInfo[] | undefined

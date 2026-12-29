@@ -11,7 +11,7 @@ import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { useSessionAgentStore } from '@/stores/sessionAgentStore'
 import { useVoiceRequestStore } from '@/stores/voiceRequestStore'
 import { createVoiceConversationControllerMock } from '@/test/test-utils'
-import { promptTextarea, renderPromptInput, type PromptInputNavigateRef } from '@/test/promptInput'
+import { promptTextarea, renderPromptInput, type PromptInputFixture, type PromptInputNavigateRef } from '@/test/promptInput'
 import { installAudio, installAudioRecorder, installObjectUrl, installPointerCapture, installSpeechRecognition } from '@/test/browserFakes'
 import { makeSettingsResponse, makeUserPreferences, makeSession } from '@/test/fixtures/api'
 import { renderHookWithProviders } from '@/test/render'
@@ -328,7 +328,7 @@ describe('PromptInput voice conversation', () => {
   })
 
   describe('sending a voice turn', () => {
-    it('queues the turn while the session is busy and leaves the draft untouched', async () => {
+    it('steers the turn while the session is busy and leaves the draft untouched', async () => {
       const voice = voiceHarness()
       const { fetchFake, rerenderWith } = await renderPromptInput({ voiceConversation: voice.factory })
 
@@ -338,7 +338,7 @@ describe('PromptInput voice conversation', () => {
 
       expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
         text: 'add a retry',
-        delivery: 'queue',
+        delivery: 'steer',
       })
       await rerenderWith()
       expect(promptTextarea()).toHaveValue('my draft')
@@ -370,9 +370,9 @@ describe('PromptInput voice conversation', () => {
 })
 
 describe('PromptInput phone dictation', () => {
-  async function renderPhoneDictation() {
+  async function renderPhoneDictation(fixture: Partial<PromptInputFixture> = {}) {
     const recorder = installAudioRecorder()
-    const result = await renderPromptInput({ mobile: true, settings: { stt: externalStt } })
+    const result = await renderPromptInput({ mobile: true, settings: { stt: externalStt }, ...fixture })
     return { ...result, recorder }
   }
 
@@ -398,6 +398,26 @@ describe('PromptInput phone dictation', () => {
       text: 'dictated words',
     }))
     expect(promptTextarea()).toHaveValue('')
+  })
+
+  it('steers the held dictation transcript while the session is active', async () => {
+    const { fetchFake, recorder } = await renderPhoneDictation({ isSessionActive: true })
+
+    await act(async () => {
+      fireEvent.pointerDown(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280))
+    })
+    await act(async () => {
+      fireEvent.pointerUp(dictationMic(), { clientX: 120, clientY: 200, pointerId: 1 })
+    })
+
+    await waitFor(() => expect(recorder.instances).toHaveLength(1))
+    await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
+      text: 'dictated words',
+      delivery: 'steer',
+    }))
   })
 
   it('locks on a tap and inserts the transcript without sending', async () => {
@@ -603,7 +623,7 @@ describe('PromptInput submission', () => {
     fireEvent.click(screen.getByTitle('Send'))
     expect(promptTextarea()).toHaveValue('do the thing')
 
-    await rerenderWith({ isStreamingResponse: true })
+    await rerenderWith({ isSessionActive: true })
 
     await waitFor(() => expect(promptTextarea()).toHaveValue(''))
     await act(async () => {
@@ -611,25 +631,25 @@ describe('PromptInput submission', () => {
     })
   })
 
-  it('allows queuing a follow-up while a non-queued send is pending', async () => {
+  it('allows steering a follow-up while a non-queued send is pending', async () => {
     const send = deferredRoute()
     const { fetchFake, rerenderWith } = await renderPromptInput({ sendPrompt: send.respond })
 
     fireEvent.change(promptTextarea(), { target: { value: 'first message' } })
     fireEvent.click(screen.getByTitle('Send'))
 
-    await rerenderWith({ isStreamingResponse: true })
+    await rerenderWith({ isSessionActive: true })
 
     fireEvent.change(promptTextarea(), { target: { value: 'follow-up' } })
-    const queueButton = screen.getByTitle('Queue message')
-    expect(queueButton).not.toBeDisabled()
+    const sendButton = screen.getByTitle('Send')
+    expect(sendButton).not.toBeDisabled()
 
-    fireEvent.click(queueButton)
+    fireEvent.click(sendButton)
 
     await waitFor(() => expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(2))
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
       text: 'follow-up',
-      delivery: 'queue',
+      delivery: 'steer',
     })
     await act(async () => {
       send.resolve(promptInboxBody('test-session'))

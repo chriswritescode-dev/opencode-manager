@@ -134,16 +134,16 @@ describe('PromptInput command submission', () => {
   it('runs a loaded plugin command while streaming instead of sending a prompt', async () => {
     const { fetchFake } = await renderCommandInput({
       commands: [{ name: 'auto-approve', description: 'Toggle auto-approve' }],
-      isStreamingResponse: true,
+      isSessionActive: true,
     })
 
     fireEvent.change(promptTextarea(), { target: { value: '/auto-approve' } })
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject({
       name: 'auto-approve',
-      delivery: 'queue',
+      delivery: 'steer',
     })
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
   })
@@ -152,14 +152,14 @@ describe('PromptInput command submission', () => {
     const runCommand = vi.fn(() => ({ status: 204 }))
     const { fetchFake } = await renderCommandInput({
       commands: [reviewCommand],
-      isStreamingResponse: true,
+      isSessionActive: true,
       runCommand,
     })
 
     fireEvent.change(promptTextarea(), { target: { value: '!' } })
     expect(screen.getByTestId('composer-mode-badge')).toHaveTextContent('BASH')
     fireEvent.change(promptTextarea(), { target: { value: '/review x' } })
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeUndefined()
@@ -168,10 +168,10 @@ describe('PromptInput command submission', () => {
 
   it('runs a known built-in command while streaming instead of sending a prompt', async () => {
     const commandActions = { ...createActions(), askSideQuestion: vi.fn() }
-    const { fetchFake } = await renderCommandInput({ commandActions, isStreamingResponse: true })
+    const { fetchFake } = await renderCommandInput({ commandActions, isSessionActive: true })
 
     fireEvent.change(promptTextarea(), { target: { value: '/btw hi' } })
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(commandActions.askSideQuestion).toHaveBeenCalledWith('hi'))
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()

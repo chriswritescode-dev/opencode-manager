@@ -1,13 +1,11 @@
 export type ComposerDelivery = 'steer' | 'queue'
 
 export interface ResolveDeliveryInput {
-  isMobile: boolean
-  isStreaming: boolean
+  isBusy: boolean
   choice?: ComposerDelivery
 }
 
-export function resolveDelivery({ isMobile, isStreaming, choice }: ResolveDeliveryInput): ComposerDelivery | undefined {
-  if (!isStreaming) return undefined
-  if (!isMobile) return 'queue'
+export function resolveDelivery({ isBusy, choice }: ResolveDeliveryInput): ComposerDelivery | undefined {
+  if (!isBusy) return undefined
   return choice ?? 'steer'
 }

@@ -68,12 +68,12 @@ describe('PromptInput goal mode', () => {
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
   })
 
-  it('runs the goal command instead of queueing when the session is busy', async () => {
-    const { fetchFake } = await renderPromptInput({ goal: idleGoal, sessionAgent: 'build', isStreamingResponse: true })
+  it('runs the goal command instead of steering when the session is busy', async () => {
+    const { fetchFake } = await renderPromptInput({ goal: idleGoal, sessionAgent: 'build', isSessionActive: true })
 
     fireEvent.change(promptTextarea(), { target: { value: 'Ship the feature' } })
     await armGoal()
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject(goalCommandBody)
@@ -150,15 +150,15 @@ describe('PromptInput goal mode', () => {
 
   it('does not run the goal command again while it is still pending', async () => {
     const command = deferredCommand()
-    const { fetchFake } = await renderPromptInput({ goal: idleGoal, isStreamingResponse: true, runCommand: command.respond })
+    const { fetchFake } = await renderPromptInput({ goal: idleGoal, isSessionActive: true, runCommand: command.respond })
 
     fireEvent.change(promptTextarea(), { target: { value: 'Ship the feature' } })
     await armGoal()
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/command')).toHaveLength(1))
 
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/command')).toHaveLength(1)
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
@@ -169,17 +169,17 @@ describe('PromptInput goal mode', () => {
   })
 
   it('sends an exact slash command without running the goal command', async () => {
-    const { fetchFake } = await renderPromptInput({ goal: idleGoal, commands: [reviewCommand], isStreamingResponse: true })
+    const { fetchFake } = await renderPromptInput({ goal: idleGoal, commands: [reviewCommand], isSessionActive: true })
 
     fireEvent.change(promptTextarea(), { target: { value: '/review the diff' } })
     await armGoal()
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/command')?.body).toMatchObject({
       name: 'review',
       text: 'the diff',
-      delivery: 'queue',
+      delivery: 'steer',
     })
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeUndefined()
   })

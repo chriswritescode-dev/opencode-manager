@@ -7,6 +7,7 @@ import {
   addSessionContext,
   askSideQuestion,
   cancelForm,
+  cancelSessionInboxItem,
   clearRevert,
   commitRevert,
   compactSession,
@@ -37,6 +38,7 @@ import {
   sendPrompt,
   sortProjectsByUpdatedAt,
   stageRevert,
+  steerSessionInboxItem,
   switchSessionAgent,
   switchSessionModel,
   SIDE_QUESTION_INSTRUCTIONS,
@@ -453,6 +455,28 @@ describe('OpenCode facade', () => {
       delivery: 'queue',
     })
     expect(inbox.id).toBe('msg_1')
+  })
+
+  it('steers an inbox item with a PATCH delivery update', async () => {
+    const fetchFake = installRoutes([
+      { method: 'PATCH', path: `${sessionUrl}/ses_1/inbox/msg_2`, respond: () => ({ status: 204 }) },
+    ])
+
+    await steerSessionInboxItem('ses_1', 'msg_2')
+
+    expect(fetchFake.lastRequest('PATCH', `${sessionUrl}/ses_1/inbox/msg_2`)?.body).toEqual({
+      delivery: 'steer',
+    })
+  })
+
+  it('cancels an inbox item with a DELETE request', async () => {
+    const fetchFake = installRoutes([
+      { method: 'DELETE', path: `${sessionUrl}/ses_1/inbox/msg_2`, respond: () => ({ status: 204 }) },
+    ])
+
+    await cancelSessionInboxItem('ses_1', 'msg_2')
+
+    expect(fetchFake.lastRequest('DELETE', `${sessionUrl}/ses_1/inbox/msg_2`)).toBeDefined()
   })
 
   it.each([

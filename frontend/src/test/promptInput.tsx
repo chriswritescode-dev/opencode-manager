@@ -26,7 +26,6 @@ export interface PromptInputFixture {
   sessionID?: string
   directory?: string
   isSessionActive?: boolean
-  isStreamingResponse?: boolean
   mobile?: boolean
   serverId?: string
   stt?: 'enabled' | 'disabled' | 'unsupported'
@@ -160,7 +159,6 @@ export async function renderPromptInput(fixture: PromptInputFixture = {}) {
           directory={active.directory ?? '/test'}
           goalDirectory={active.directory ?? '/test'}
           isSessionActive={active.isSessionActive ?? false}
-          isStreamingResponse={active.isStreamingResponse ?? false}
           onScrollToBottom={() => {}}
           commandActions={active.commandActions ?? createCommandActionsMock()}
           onPromptChange={active.onPromptChange}
