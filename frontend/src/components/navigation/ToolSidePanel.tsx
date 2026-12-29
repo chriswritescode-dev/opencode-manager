@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { SpeechToggleButton } from '@/components/message/SpeechToggleButton'
+import { useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 import { useLocation } from 'react-router-dom'
 import { FileBrowser } from '@/components/file-browser/FileBrowser'
 import { SourceControlContent } from '@/components/source-control'
@@ -282,6 +284,17 @@ export function ToolSidePanel({
   const { docked } = useToolPanelLayout()
   const setToolRailMounted = useUIState((state) => state.setToolRailMounted)
   const floating = activeTool !== null && !docked
+  const speechSurfaceId = `tool-side-panel-${useId()}`
+  const inSession = useSpeechSurfaceStore((state) => state.inSessionCount > 0)
+
+  useSpeechSurface({
+    id: speechSurfaceId,
+    getElement: () => panelRef.current,
+    mode: 'overlay',
+    priority: docked ? 30 : 70,
+    modal: !docked,
+    enabled: activeTool !== null && activeTool !== 'terminal' && inSession,
+  })
 
   useEffect(() => {
     setToolRailMounted(true)
@@ -426,6 +439,15 @@ export function ToolSidePanel({
                 <ChangesWalkthroughRegenerate />
               </>
             ) : null}
+            {activeTool !== 'terminal' && (
+              <SpeechToggleButton
+                surfaceId={speechSurfaceId}
+                getContainer={() => panelRef.current}
+                mode="overlay"
+                className="rounded-sm p-1"
+                iconClassName="h-4 w-4"
+              />
+            )}
             <button
               type="button"
               onClick={closePanel}

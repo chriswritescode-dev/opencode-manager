@@ -141,7 +141,7 @@ describe('SessionDetail scroll and composer affordances', () => {
     })
   })
 
-  it('places the speaker button inside the composer input row', async () => {
+  it('places the speaker button in the session header', async () => {
     installSpeechSynthesis()
     const assistantReply: SessionMessageAssistant = {
       id: 'msg_reply',
@@ -161,14 +161,13 @@ describe('SessionDetail scroll and composer affordances', () => {
     })
     await waitForComposer()
 
-    const speaker = await screen.findByRole('button', { name: /play latest reply/i })
-    const slot = screen.getByTestId('composer-trailing-slot')
+    const speaker = await screen.findByRole('button', { name: 'Read aloud' })
 
-    expect(slot).toContainElement(speaker)
-    expect(screen.getByTestId('composer-input-row')).toContainElement(slot)
+    expect(screen.getByTestId('session-header-region')).toContainElement(speaker)
+    expect(screen.queryByTestId('composer-trailing-slot')).not.toBeInTheDocument()
   })
 
-  it('leaves the speaker button out of the composer on mobile', async () => {
+  it('places the speaker button in the mobile session header', async () => {
     installWindowSize(480)
     installSpeechSynthesis()
     const assistantReply: SessionMessageAssistant = {
@@ -190,8 +189,10 @@ describe('SessionDetail scroll and composer affordances', () => {
     await waitForComposer()
     await screen.findByText('A reply')
 
+    const speaker = await screen.findByRole('button', { name: 'Read aloud' })
+
+    expect(screen.getByTestId('session-header-region')).toContainElement(speaker)
     expect(screen.queryByTestId('composer-trailing-slot')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /play latest reply/i })).not.toBeInTheDocument()
   })
 
   it.each(VIEWPORTS)('interrupts the active session from the composer stop button on $name', async ({ width }) => {

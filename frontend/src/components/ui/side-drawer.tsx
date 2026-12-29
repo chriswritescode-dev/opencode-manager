@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { MODAL_TRANSITION_MS } from '@/lib/utils'
 import { X } from 'lucide-react'
 import { useRestoreFocusOnClose } from '@/hooks/useRestoreFocusOnClose'
+import { SpeechToggleButton } from '@/components/message/SpeechToggleButton'
+import { useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 
 const openDrawerStack: symbol[] = []
+
+interface SideDrawerSpeechState {
+  surfaceId: string
+  getContainer: () => HTMLElement | null
+  requireSession: boolean
+}
+
+const SideDrawerSpeechContext = createContext<SideDrawerSpeechState | null>(null)
 
 export interface SideDrawerProps {
   isOpen: boolean
@@ -14,6 +24,8 @@ export interface SideDrawerProps {
   className?: string
   children: React.ReactNode
   ariaLabel?: string
+  disableSpeech?: boolean
+  enableSpeechOutsideSession?: boolean
 }
 
 export function SideDrawer({
@@ -24,9 +36,24 @@ export function SideDrawer({
   className,
   children,
   ariaLabel,
+  disableSpeech = false,
+  enableSpeechOutsideSession = false,
 }: SideDrawerProps) {
   const [shouldRender, setShouldRender] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
+  const speechSurfaceId = `side-drawer-${useId()}`
+  const inSession = useSpeechSurfaceStore((state) => state.inSessionCount > 0)
+  const speechEnabled =
+    isOpen && !disableSpeech && (enableSpeechOutsideSession || inSession)
+
+  useSpeechSurface({
+    id: speechSurfaceId,
+    getElement: () => panelRef.current,
+    mode: 'overlay',
+    priority: 70,
+    modal: true,
+    enabled: speechEnabled,
+  })
 
   useRestoreFocusOnClose(isOpen, panelRef)
 
@@ -97,7 +124,19 @@ export function SideDrawer({
         aria-label={ariaLabel}
         data-state={isOpen ? 'open' : 'closed'}
       >
-        {children}
+        <SideDrawerSpeechContext.Provider
+          value={
+            disableSpeech
+              ? null
+              : {
+                  surfaceId: speechSurfaceId,
+                  getContainer: () => panelRef.current,
+                  requireSession: !enableSpeechOutsideSession,
+                }
+          }
+        >
+          {children}
+        </SideDrawerSpeechContext.Provider>
       </div>
     </div>
   )
@@ -111,12 +150,23 @@ export interface SideDrawerHeaderProps {
 }
 
 export function SideDrawerHeader({ title, onClose, meta, actions }: SideDrawerHeaderProps) {
+  const speech = useContext(SideDrawerSpeechContext)
   return (
     <div className="flex-shrink-0 border-b border-border bg-background px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <div className="order-1 min-w-0 flex-1">
         <h2 className="truncate text-lg font-semibold text-foreground leading-none">{title}</h2>
         {meta ? <div className="mt-1 min-w-0">{meta}</div> : null}
       </div>
+      {speech && (
+        <SpeechToggleButton
+          surfaceId={speech.surfaceId}
+          getContainer={speech.getContainer}
+          mode="overlay"
+          requireSession={speech.requireSession}
+          className="order-2 shrink-0 self-start rounded-sm p-1 sm:order-3 sm:self-center"
+          iconClassName="w-5 h-5"
+        />
+      )}
       <button
         type="button"
         onClick={onClose}

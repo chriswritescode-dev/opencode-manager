@@ -1,16 +1,11 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { beforeEach, vi } from 'vitest'
 import { describe, expect, it } from 'vitest'
 import { RunDetailPanel } from './RunDetailPanel'
 import { renderWithProviders, type TestRenderResult } from '@/test/render'
 import { LocationCatcher } from '@/test/test-components'
-import { installSpeechSynthesis } from '@/test/browserFakes'
-import { makeRepo, makeSession, makeSettingsResponse, makeUserPreferences } from '@/test/fixtures/api'
+import { makeRepo, makeSession } from '@/test/fixtures/api'
 import type { FetchRoute, FetchRouteResult } from '@/test/fetchFake'
 import type { ScheduleRun } from '@opencode-manager/shared/types'
-
-const speech = installSpeechSynthesis(['Test Voice'])
-const UtteranceConstructor = globalThis.SpeechSynthesisUtterance
 
 const repo = makeRepo({
   id: 5,
@@ -40,19 +35,6 @@ const run: ScheduleRun = {
   commitHash: null,
   worktreePath: null,
 }
-
-const ttsPreferences = makeUserPreferences({
-  tts: {
-    enabled: true,
-    provider: 'builtin',
-    autoPlay: false,
-    endpoint: 'https://api.openai.com',
-    apiKey: '',
-    voice: 'Test Voice',
-    model: 'tts-1',
-    speed: 1,
-  },
-})
 
 function baseRoutes(overrides: FetchRoute[] = []): FetchRoute[] {
   return [
@@ -86,8 +68,6 @@ function baseRoutes(overrides: FetchRoute[] = []): FetchRoute[] {
 function renderPanel(options: {
   activeRun?: ScheduleRun | null
   overrides?: FetchRoute[]
-  tts?: boolean
-  settingsRoute?: FetchRoute
 }) {
   const capturedPathname = { current: '' }
   const capturedSearch = { current: '' }
@@ -103,11 +83,7 @@ function renderPanel(options: {
       />
     </>,
     {
-      tts: options.tts ?? true,
-      fetchRoutes: [
-        ...baseRoutes(options.overrides),
-        ...(options.settingsRoute ? [options.settingsRoute] : []),
-      ],
+      fetchRoutes: baseRoutes(options.overrides),
     },
   )
   return { ...view, capturedPathname, capturedSearch }
@@ -121,61 +97,6 @@ function clickLink(name: string): boolean {
 function waitForRepoQuery(result: TestRenderResult): Promise<void> {
   return waitFor(() => expect(result.queryClient.getQueryState(['repo', 5])?.status).toBe('success'))
 }
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  vi.stubGlobal('speechSynthesis', speech)
-  vi.stubGlobal('SpeechSynthesisUtterance', UtteranceConstructor)
-  speech.spoken.length = 0
-  speech.cancel.mockClear()
-})
-
-describe('RunDetailPanel read aloud', () => {
-  it('reads the run output aloud', async () => {
-    renderPanel({
-      tts: true,
-      settingsRoute: { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences }) }) },
-    })
-
-    const readAloud = await screen.findByRole('button', { name: 'Read aloud' })
-    fireEvent.click(readAloud)
-
-    await waitFor(() => expect(speech.spoken.length).toBeGreaterThan(0))
-    const spoken = speech.spoken.map((entry) => entry.text).join(' ')
-    expect(spoken).toContain('Report')
-    expect(spoken).toContain('Docs')
-  })
-
-  it('pauses playback when this run is playing', async () => {
-    renderPanel({
-      tts: true,
-      settingsRoute: { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences }) }) },
-    })
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Read aloud' }))
-    await waitFor(() => expect(speech.spoken.length).toBeGreaterThan(0))
-    fireEvent.click(await screen.findByRole('button', { name: 'Pause reading' }))
-
-    expect(speech.pause).toHaveBeenCalled()
-    expect(await screen.findByRole('button', { name: 'Resume reading' })).toBeInTheDocument()
-  })
-
-  it('hides the button without output', () => {
-    renderPanel({
-      tts: true,
-      activeRun: { ...run, responseText: null },
-      settingsRoute: { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences: ttsPreferences }) }) },
-    })
-
-    expect(screen.queryByRole('button', { name: 'Read aloud' })).not.toBeInTheDocument()
-  })
-
-  it('hides the button when TTS is disabled', () => {
-    renderPanel({ tts: true })
-
-    expect(screen.queryByRole('button', { name: 'Read aloud' })).not.toBeInTheDocument()
-  })
-})
 
 describe('RunDetailPanel local link handling', () => {
   it('prevents navigation and opens no sheet while the repo query is pending', async () => {

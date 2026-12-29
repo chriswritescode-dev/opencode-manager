@@ -3,9 +3,20 @@ import { z } from 'zod'
 import { useSettings } from '@/hooks/useSettings'
 import { useAuth } from '@/hooks/useAuth'
 import { API_BASE_URL } from '@/config'
-import { TTSContext, type TTSState, type TTSConfig, type TTSEndReason, type SpeakMessageOptions } from './tts-context'
+import {
+  TTSContext,
+  type TTSState,
+  type TTSConfig,
+  type TTSEndReason,
+  type SpeakMessageOptions,
+  type SpeechSentenceTarget,
+  type ActiveSpeechHighlight,
+  type SpeakTargetsOptions,
+} from './tts-context'
 import { sanitizeForTTS } from '@/lib/utils'
 import { getWebSpeechSynthesizer, isWebSpeechSupported } from '@/lib/webSpeechSynthesizer'
+import { splitIntoSentences } from '@/lib/speechSentences'
+import { applySpeechHighlight, clearSpeechHighlight } from '@/lib/speechHighlight'
 
 export {
   TTSContext,
@@ -14,10 +25,12 @@ export {
   type TTSConfig,
   type TTSEndReason,
   type SpeakMessageOptions,
+  type SpeechSentenceTarget,
+  type ActiveSpeechHighlight,
+  type SpeakTargetsOptions,
+  type SpeechSurfaceMode,
 } from './tts-context'
 
-const SENTENCE_REGEX = /(?<=[.!?])\s+/
-const SENTENCES_PER_CHUNK = 2
 const QUEUE_PAUSE_MS = 600
 const PLAYBACK_BLOCKED_MESSAGE = 'Audio playback was blocked by the browser'
 const SILENT_WAV_DATA_URI =
@@ -43,17 +56,30 @@ function playbackErrorMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback
 }
 
-function splitIntoChunks(text: string): string[] {
-  const sentences = text.split(SENTENCE_REGEX).filter(s => s.trim().length > 0)
-  if (sentences.length === 0) return [text]
-
-  const chunks: string[] = []
-  for (let i = 0; i < sentences.length; i += SENTENCES_PER_CHUNK) {
-    const chunk = sentences.slice(i, i + SENTENCES_PER_CHUNK).join(' ')
-    if (chunk.trim()) chunks.push(chunk.trim())
+function validateConfigForSpeech(config: TTSConfig): string | null {
+  if (!config.enabled) return 'TTS is not enabled'
+  if (config.provider === 'builtin') {
+    if (!isWebSpeechSupported()) return 'Web Speech API not supported in this browser'
+    return null
   }
+  if (!config.apiKey) return 'API key not configured'
+  if (!config.voice || !config.model) return 'Voice or model not configured'
+  return null
+}
 
-  return chunks.length > 0 ? chunks : [text]
+function buildTextTargets(text: string, sourceId?: string): SpeechSentenceTarget[] {
+  const occurrences = new Map<string, number>()
+  return splitIntoSentences(text).map((sentence) => {
+    const occurrenceInElement = occurrences.get(sentence) ?? 0
+    occurrences.set(sentence, occurrenceInElement + 1)
+    return {
+      text: sentence,
+      matchText: sentence,
+      element: null,
+      sourceId,
+      occurrenceInElement,
+    }
+  })
 }
 
 interface TTSProviderProps {
@@ -68,17 +94,26 @@ export function TTSProvider({ children }: TTSProviderProps) {
   const [currentText, setCurrentText] = useState<string | null>(null)
   const [originalText, setOriginalText] = useState<string | null>(null)
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null)
+  const [activeSourceId, setActiveSourceId] = useState<string | null>(null)
+  const [activeHighlight, setActiveHighlight] = useState<ActiveSpeechHighlight | null>(null)
+  const [sentenceIndex, setSentenceIndex] = useState(0)
+  const [totalSentences, setTotalSentences] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
-  
+
   const abortControllerRef = useRef<AbortController | null>(null)
   const playerRef = useRef<HTMLAudioElement | null>(null)
   const unlockedRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const playbackIdRef = useRef(0)
+  const sessionIdRef = useRef(0)
   const currentObjectUrlRef = useRef<string | null>(null)
   const chunksRef = useRef<string[]>([])
+  const targetsRef = useRef<SpeechSentenceTarget[]>([])
   const chunkIndexRef = useRef(0)
   const chunkAudioRef = useRef<Map<number, Promise<Blob | null>>>(new Map())
+  const resolvedAudioRef = useRef<Map<number, Blob>>(new Map())
+  const activeConfigRef = useRef<TTSConfig | null>(null)
+  const activeSourceIdRef = useRef<string | null>(null)
   const queueRef = useRef<QueuedMessage[]>([])
   const busyRef = useRef(false)
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -86,7 +121,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
   const speechRequestRef = useRef<SpeechRequest | null>(null)
   const activeProviderRef = useRef<TTSConfig['provider'] | null>(null)
   const pausedRef = useRef(false)
-  
+
   const webSpeechSynthRef = useRef<ReturnType<typeof getWebSpeechSynthesizer> | null>(null)
 
   const ttsConfig = preferences?.tts
@@ -98,6 +133,9 @@ export function TTSProvider({ children }: TTSProviderProps) {
     }
     return !!ttsConfig?.apiKey
   })()
+
+  const canPrevious = totalSentences > 0 && sentenceIndex > 0
+  const canNext = totalSentences > 0 && sentenceIndex < totalSentences - 1
 
   const getSynthesizer = useCallback(() => {
     if (!webSpeechSynthRef.current) {
@@ -113,7 +151,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
     return playerRef.current
   }, [])
 
-  const cleanup = useCallback(() => {
+  const haltTransport = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.onended = null
       audioRef.current.onerror = null
@@ -138,9 +176,15 @@ export function TTSProvider({ children }: TTSProviderProps) {
       abortControllerRef.current = null
     }
     chunkAudioRef.current.clear()
-    chunksRef.current = []
-    chunkIndexRef.current = 0
   }, [])
+
+  const cleanup = useCallback(() => {
+    haltTransport()
+    resolvedAudioRef.current.clear()
+    chunksRef.current = []
+    targetsRef.current = []
+    chunkIndexRef.current = 0
+  }, [haltTransport])
 
   const settleSpeechRequest = useCallback((reason: TTSEndReason, error?: string) => {
     const request = speechRequestRef.current
@@ -166,17 +210,39 @@ export function TTSProvider({ children }: TTSProviderProps) {
     clearAdvanceTimer()
   }, [clearAdvanceTimer])
 
+  const publishHighlight = useCallback((index: number, isUserSkip: boolean) => {
+    setSentenceIndex(index)
+    setCurrentText(chunksRef.current[index] ?? null)
+    const target = targetsRef.current[index] ?? null
+    setActiveHighlight({
+      sessionId: sessionIdRef.current,
+      sentenceIndex: index,
+      totalSentences: chunksRef.current.length,
+      sentence: chunksRef.current[index] ?? '',
+      target,
+      sourceId: target?.sourceId ?? activeSourceIdRef.current,
+      isUserSkip,
+    })
+  }, [])
+
   const resetPlayback = useCallback(() => {
     clearAdvanceTimer()
     playbackIdRef.current += 1
+    sessionIdRef.current += 1
     cleanup()
     activeProviderRef.current = null
+    activeConfigRef.current = null
+    activeSourceIdRef.current = null
     pausedRef.current = false
     setIsPaused(false)
     setState('idle')
     setCurrentText(null)
     setOriginalText(null)
     setActiveMessageId(null)
+    setActiveSourceId(null)
+    setActiveHighlight(null)
+    setSentenceIndex(0)
+    setTotalSentences(0)
     setError(null)
   }, [cleanup, clearAdvanceTimer])
 
@@ -188,17 +254,16 @@ export function TTSProvider({ children }: TTSProviderProps) {
   }, [clearQueue, resetPlayback, settleSpeechRequest])
 
   const failPlayback = useCallback((message: string) => {
-    cleanup()
+    haltTransport()
     clearQueue()
     busyRef.current = false
     activeProviderRef.current = null
     pausedRef.current = false
     setIsPaused(false)
-    setActiveMessageId(null)
     setError(message)
     setState('error')
     settleSpeechRequest('error', message)
-  }, [cleanup, clearQueue, settleSpeechRequest])
+  }, [haltTransport, clearQueue, settleSpeechRequest])
 
   const advanceQueue = useCallback((playbackId: number) => {
     if (playbackIdRef.current !== playbackId) return
@@ -207,13 +272,24 @@ export function TTSProvider({ children }: TTSProviderProps) {
     const next = queueRef.current.shift()
 
     activeProviderRef.current = null
+    activeSourceIdRef.current = null
     pausedRef.current = false
     setIsPaused(false)
     setState('idle')
     setCurrentText(null)
     setActiveMessageId(null)
+    setActiveSourceId(null)
+    setActiveHighlight(null)
+    setSentenceIndex(0)
+    setTotalSentences(0)
 
     if (!next) {
+      chunksRef.current = []
+      targetsRef.current = []
+      chunkIndexRef.current = 0
+      activeConfigRef.current = null
+      resolvedAudioRef.current.clear()
+      chunkAudioRef.current.clear()
       busyRef.current = false
       return
     }
@@ -233,8 +309,13 @@ export function TTSProvider({ children }: TTSProviderProps) {
       busyRef.current = false
       playbackIdRef.current += 1
       cleanup()
+      clearSpeechHighlight()
     }
   }, [cleanup, clearAdvanceTimer, settleSpeechRequest])
+
+  useEffect(() => {
+    applySpeechHighlight(activeHighlight)
+  }, [activeHighlight])
 
   const synthesizeExternal = useCallback(async (text: string, signal: AbortSignal | undefined, playbackId: number): Promise<Blob | null> => {
     if (playbackIdRef.current !== playbackId) return null
@@ -272,6 +353,8 @@ export function TTSProvider({ children }: TTSProviderProps) {
         throw new Error('Empty audio response')
       }
 
+      if (playbackIdRef.current !== playbackId) return null
+
       return blob
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -281,29 +364,56 @@ export function TTSProvider({ children }: TTSProviderProps) {
     }
   }, [])
 
+  const pruneAudioWindow = useCallback((centerIndex: number) => {
+    for (const key of Array.from(resolvedAudioRef.current.keys())) {
+      if (key < centerIndex - 2 || key > centerIndex + 2) {
+        resolvedAudioRef.current.delete(key)
+      }
+    }
+    for (const key of Array.from(chunkAudioRef.current.keys())) {
+      if (key < centerIndex - 2 || key > centerIndex + 2) {
+        chunkAudioRef.current.delete(key)
+      }
+    }
+  }, [])
+
   const getChunkAudio = useCallback((index: number, playbackId: number): Promise<Blob | null> => {
+    const resolved = resolvedAudioRef.current.get(index)
+    if (resolved) return Promise.resolve(resolved)
+
     const existing = chunkAudioRef.current.get(index)
     if (existing) return existing
 
     const promise = synthesizeExternal(chunksRef.current[index], abortControllerRef.current?.signal, playbackId)
     chunkAudioRef.current.set(index, promise)
+    void promise.then(
+      (blob) => {
+        if (chunkAudioRef.current.get(index) === promise) {
+          chunkAudioRef.current.delete(index)
+        }
+        if (blob && playbackIdRef.current === playbackId) {
+          resolvedAudioRef.current.set(index, blob)
+        }
+      },
+      () => {
+        if (chunkAudioRef.current.get(index) === promise) {
+          chunkAudioRef.current.delete(index)
+        }
+      },
+    )
     return promise
   }, [synthesizeExternal])
 
   const prefetchChunk = useCallback((index: number, playbackId: number) => {
     if (playbackIdRef.current !== playbackId) return
     if (index >= chunksRef.current.length) return
+    if (resolvedAudioRef.current.has(index)) return
     if (chunkAudioRef.current.has(index)) return
 
-    getChunkAudio(index, playbackId)
-      .then((blob) => {
-        if (!blob || playbackIdRef.current !== playbackId) return
-        prefetchChunk(index + 1, playbackId)
-      })
-      .catch(() => {})
+    getChunkAudio(index, playbackId).catch(() => {})
   }, [getChunkAudio])
 
-  const playChunk = useCallback(async (index: number, playbackId: number) => {
+  const playExternalChunk = useCallback(async (index: number, playbackId: number, isUserSkip: boolean): Promise<void> => {
     if (playbackIdRef.current !== playbackId) return
 
     if (index >= chunksRef.current.length) {
@@ -313,21 +423,24 @@ export function TTSProvider({ children }: TTSProviderProps) {
     }
 
     chunkIndexRef.current = index
+    const player = getPlayer()
+    player.onended = null
+    player.onerror = null
+    pruneAudioWindow(index)
+    publishHighlight(index, isUserSkip)
 
     try {
-      if (!chunkAudioRef.current.has(index)) {
+      if (!resolvedAudioRef.current.has(index) && !chunkAudioRef.current.has(index)) {
         setState('loading')
       }
 
       const blob = await getChunkAudio(index, playbackId)
       if (!blob || playbackIdRef.current !== playbackId) return
 
-      chunkAudioRef.current.delete(index)
       prefetchChunk(index + 1, playbackId)
 
       const url = URL.createObjectURL(blob)
       currentObjectUrlRef.current = url
-      const player = getPlayer()
       audioRef.current = player
 
       player.onended = () => {
@@ -339,7 +452,7 @@ export function TTSProvider({ children }: TTSProviderProps) {
         if (audioRef.current === player) {
           audioRef.current = null
         }
-        playChunk(index + 1, playbackId)
+        void playExternalChunk(index + 1, playbackId, false)
       }
 
       player.onerror = () => {
@@ -356,135 +469,103 @@ export function TTSProvider({ children }: TTSProviderProps) {
       if (playbackIdRef.current !== playbackId) return
       failPlayback(playbackErrorMessage(err, 'TTS failed'))
     }
-  }, [getPlayer, getChunkAudio, prefetchChunk, advanceQueue, failPlayback, settleSpeechRequest])
+  }, [advanceQueue, failPlayback, getChunkAudio, getPlayer, prefetchChunk, pruneAudioWindow, publishHighlight, settleSpeechRequest])
 
-  const speakBuiltinWithConfig = useCallback(async (text: string, config: TTSConfig, messageId: string | null = null): Promise<boolean> => {
-    if (!isWebSpeechSupported()) {
-      failPlayback('Web Speech API not supported in this browser')
-      return false
+  const playBuiltinFrom = useCallback(async (
+    startIndex: number,
+    playbackId: number,
+    config: TTSConfig,
+    isUserSkip: boolean,
+  ): Promise<void> => {
+    const synth = getSynthesizer()
+    const rate = config.speed || 1.0
+    const voice = config.voice || undefined
+
+    for (let index = startIndex; index < chunksRef.current.length; index += 1) {
+      if (playbackIdRef.current !== playbackId) return
+      chunkIndexRef.current = index
+      publishHighlight(index, index === startIndex ? isUserSkip : false)
+      try {
+        setState('playing')
+        await synth.speak(chunksRef.current[index]!, {
+          voice,
+          rate,
+        })
+      } catch (err) {
+        if (playbackIdRef.current !== playbackId) return
+        if (err instanceof Error && err.message === 'Cancelled') return
+        failPlayback(err instanceof Error && err.message ? err.message : 'TTS failed')
+        return
+      }
+      if (playbackIdRef.current !== playbackId) return
     }
 
-    if (!text?.trim()) {
-      failPlayback('No text provided')
-      return false
-    }
+    if (playbackIdRef.current !== playbackId) return
+    advanceQueue(playbackId)
+    settleSpeechRequest('completed')
+  }, [advanceQueue, failPlayback, getSynthesizer, publishHighlight, settleSpeechRequest])
 
-    const sanitizedText = sanitizeForTTS(text)
-    
-    if (!sanitizedText?.trim()) {
-      failPlayback('No readable content after sanitization')
-      return false
-    }
-
+  const startTargets = useCallback(async (
+    targets: SpeechSentenceTarget[],
+    config: TTSConfig,
+    options: { sourceId: string | null; messageId: string | null; originalText: string },
+  ): Promise<boolean> => {
     resetPlayback()
+    activeConfigRef.current = config
+    chunksRef.current = targets.map((target) => target.text)
+    targetsRef.current = targets
+    const sourceId = options.sourceId ?? targets[0]?.sourceId ?? null
+    activeSourceIdRef.current = sourceId
+    setActiveSourceId(sourceId)
+    setTotalSentences(chunksRef.current.length)
     busyRef.current = true
-    activeProviderRef.current = 'builtin'
     const playbackId = playbackIdRef.current
     setError(null)
+    setOriginalText(options.originalText)
+    setActiveMessageId(options.messageId)
 
-    setOriginalText(text)
-    setCurrentText(sanitizedText)
-    if (messageId) {
-      setActiveMessageId(messageId)
-    } else {
-      setActiveMessageId(null)
+    if (config.provider === 'builtin') {
+      activeProviderRef.current = 'builtin'
+      setState('loading')
+      const synth = getSynthesizer()
+      await synth.waitForVoices()
+      if (playbackIdRef.current !== playbackId) return false
+      synth.clearCallbacks()
+      void playBuiltinFrom(0, playbackId, config, false)
+      return true
     }
+
+    activeProviderRef.current = 'external'
+    abortControllerRef.current = new AbortController()
+    void playExternalChunk(0, playbackId, false)
+    return true
+  }, [getSynthesizer, playBuiltinFrom, playExternalChunk, resetPlayback])
+
+  const jumpToSentence = useCallback((nextIndex: number, isUserSkip: boolean) => {
+    if (nextIndex < 0 || nextIndex >= chunksRef.current.length) return
+    const provider = activeProviderRef.current ?? activeConfigRef.current?.provider ?? null
+    const config = activeConfigRef.current
+    if (!provider || !config) return
+
+    playbackIdRef.current += 1
+    haltTransport()
+    pruneAudioWindow(nextIndex)
+    const playbackId = playbackIdRef.current
+    pausedRef.current = false
+    setIsPaused(false)
+    setError(null)
+    busyRef.current = true
+    activeProviderRef.current = provider
     setState('loading')
 
-    const synth = getSynthesizer()
-    await synth.waitForVoices()
-
-    if (playbackIdRef.current !== playbackId) return false
-
-    const voiceName = config.voice || ''
-
-    synth.clearCallbacks()
-
-    synth.onError((err) => {
-      if (playbackIdRef.current !== playbackId) return
-      failPlayback(err)
-    })
-
-    try {
-      setState('playing')
-
-      const rate = config.speed || 1.0
-
-      await synth.speakChunked(sanitizedText, 200, {
-        voice: voiceName || undefined,
-        rate: rate,
-      })
-
-      if (playbackIdRef.current !== playbackId) return false
-
-      advanceQueue(playbackId)
-      settleSpeechRequest('completed')
-      return true
-    } catch (err) {
-      if (playbackIdRef.current !== playbackId) return false
-      failPlayback(err instanceof Error && err.message ? err.message : 'TTS failed')
-      return false
-    }
-  }, [resetPlayback, advanceQueue, failPlayback, getSynthesizer, settleSpeechRequest])
-
-  const startExternalPlayback = useCallback((sanitizedText: string, original: string, messageId: string | null): boolean => {
-    resetPlayback()
-    busyRef.current = true
-    activeProviderRef.current = 'external'
-    const playbackId = playbackIdRef.current
-    setError(null)
-
-    setOriginalText(original)
-    setCurrentText(sanitizedText)
-    if (messageId) {
-      setActiveMessageId(messageId)
-    } else {
-      setActiveMessageId(null)
+    if (provider === 'external') {
+      abortControllerRef.current = new AbortController()
+      void playExternalChunk(nextIndex, playbackId, isUserSkip)
+      return
     }
 
-    abortControllerRef.current = new AbortController()
-    chunksRef.current = splitIntoChunks(sanitizedText)
-
-    playChunk(0, playbackId)
-
-    return true
-  }, [resetPlayback, playChunk])
-
-  const playWithConfig = useCallback(async (text: string, config: TTSConfig, messageId: string | null = null): Promise<boolean> => {
-    if (!config.enabled) {
-      failPlayback('TTS is not enabled')
-      return false
-    }
-
-    const configIsBuiltin = config.provider === 'builtin'
-
-    if (configIsBuiltin) {
-      if (!isWebSpeechSupported()) {
-        failPlayback('Web Speech API not supported in this browser')
-        return false
-      }
-      return speakBuiltinWithConfig(text, config, messageId)
-    }
-
-    if (!config.apiKey) {
-      failPlayback('API key not configured')
-      return false
-    }
-
-    if (!config.voice || !config.model) {
-      failPlayback('Voice or model not configured')
-      return false
-    }
-
-    const sanitizedText = sanitizeForTTS(text)
-    
-    if (!sanitizedText?.trim()) {
-      failPlayback('No readable content after sanitization')
-      return false
-    }
-
-    return startExternalPlayback(sanitizedText, text, messageId)
-  }, [speakBuiltinWithConfig, startExternalPlayback, failPlayback])
+    void playBuiltinFrom(nextIndex, playbackId, config, isUserSkip)
+  }, [haltTransport, playBuiltinFrom, playExternalChunk, pruneAudioWindow])
 
   const buildStoredConfig = useCallback((): TTSConfig | null => {
     if (!ttsConfig) return null
@@ -499,6 +580,38 @@ export function TTSProvider({ children }: TTSProviderProps) {
       speed: ttsConfig.speed ?? 1.0,
     }
   }, [ttsConfig])
+
+  const playWithConfig = useCallback(async (text: string, config: TTSConfig, messageId: string | null = null): Promise<boolean> => {
+    const configError = validateConfigForSpeech(config)
+    if (configError) {
+      failPlayback(configError)
+      return false
+    }
+
+    if (config.provider === 'builtin' && !text?.trim()) {
+      failPlayback('No text provided')
+      return false
+    }
+
+    const sanitizedText = sanitizeForTTS(text)
+
+    if (!sanitizedText?.trim()) {
+      failPlayback('No readable content after sanitization')
+      return false
+    }
+
+    const targets = buildTextTargets(sanitizedText, messageId ?? undefined)
+    if (targets.length === 0) {
+      failPlayback('No readable content after sanitization')
+      return false
+    }
+
+    return startTargets(targets, config, {
+      sourceId: messageId,
+      messageId,
+      originalText: text,
+    })
+  }, [failPlayback, startTargets])
 
   const playMessage = useCallback(async (messageId: string, text: string): Promise<boolean> => {
     const config = buildStoredConfig()
@@ -544,6 +657,65 @@ export function TTSProvider({ children }: TTSProviderProps) {
 
     return playWithConfig(text, config)
   }, [clearQueue, beginSpeechRequest, buildStoredConfig, playWithConfig, failPlayback])
+
+  const speakTargets = useCallback(async (
+    targets: SpeechSentenceTarget[],
+    options?: SpeakTargetsOptions,
+  ): Promise<boolean> => {
+    clearQueue()
+    beginSpeechRequest(options?.onEnd)
+
+    const validTargets: SpeechSentenceTarget[] = []
+    for (const target of targets) {
+      const sanitized = sanitizeForTTS(target.text).trim()
+      const text = sanitized || target.text.trim()
+      if (!text) continue
+      validTargets.push(text === target.text ? target : { ...target, text })
+    }
+
+    if (validTargets.length === 0) {
+      failPlayback('No readable content after sanitization')
+      return false
+    }
+
+    const config = buildStoredConfig()
+
+    if (!config) {
+      failPlayback('TTS is not configured')
+      return false
+    }
+
+    const configError = validateConfigForSpeech(config)
+    if (configError) {
+      failPlayback(configError)
+      return false
+    }
+
+    return startTargets(validTargets, config, {
+      sourceId: options?.sourceId ?? null,
+      messageId: null,
+      originalText: validTargets.map((target) => target.text).join(' '),
+    })
+  }, [clearQueue, beginSpeechRequest, buildStoredConfig, failPlayback, startTargets])
+
+  const nextSentence = useCallback(() => {
+    if (chunkIndexRef.current >= chunksRef.current.length - 1) return
+    jumpToSentence(chunkIndexRef.current + 1, true)
+  }, [jumpToSentence])
+
+  const previousSentence = useCallback(() => {
+    if (chunkIndexRef.current <= 0) return
+    jumpToSentence(chunkIndexRef.current - 1, true)
+  }, [jumpToSentence])
+
+  const retry = useCallback(() => {
+    if (state !== 'error') return
+    if (chunksRef.current.length === 0) return
+    if (!activeConfigRef.current) return
+    chunkAudioRef.current.delete(chunkIndexRef.current)
+    resolvedAudioRef.current.delete(chunkIndexRef.current)
+    jumpToSentence(chunkIndexRef.current, false)
+  }, [state, jumpToSentence])
 
   const pause = useCallback(() => {
     if (pausedRef.current) return
@@ -617,7 +789,11 @@ export function TTSProvider({ children }: TTSProviderProps) {
     speak,
     speakWithConfig,
     speakMessage,
+    speakTargets,
     queueMessage,
+    nextSentence,
+    previousSentence,
+    retry,
     stop,
     pause,
     resume,
@@ -627,6 +803,12 @@ export function TTSProvider({ children }: TTSProviderProps) {
     currentText,
     originalText,
     activeMessageId,
+    activeSourceId,
+    activeHighlight,
+    sentenceIndex,
+    totalSentences,
+    canPrevious,
+    canNext,
     isEnabled,
     isPlaying: state === 'playing',
     isLoading: state === 'loading',

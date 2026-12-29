@@ -35,7 +35,7 @@ export function ConfirmDestructiveDialog({
 }: ConfirmDestructiveDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[90%] sm:max-w-sm">
+      <DialogContent disableSpeech className="max-w-[90%] sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
