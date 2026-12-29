@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Toaster } from 'sonner'
 import { PwaUpdatePrompt } from './PwaUpdatePrompt'
 
 const originalLocation = window.location
@@ -24,6 +24,15 @@ function installUpdateSignal() {
   }
 }
 
+function renderPrompt(signal: ReturnType<typeof installUpdateSignal>) {
+  return render(
+    <>
+      <Toaster closeButton />
+      <PwaUpdatePrompt {...signal} />
+    </>,
+  )
+}
+
 function installReloadSpy() {
   const reload = vi.fn()
   Object.defineProperty(window, 'location', {
@@ -43,55 +52,49 @@ describe('PwaUpdatePrompt', () => {
     })
   })
 
-  it('renders nothing until an update is signalled', () => {
+  it('shows nothing until an update is signalled', () => {
     const signal = installUpdateSignal()
-    const { container } = render(<PwaUpdatePrompt {...signal} />)
+    renderPrompt(signal)
 
-    expect(container).toBeEmptyDOMElement()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByText('Update ready')).not.toBeInTheDocument()
   })
 
-  it('shows a floating status pill with a Reload button when an update is signalled', () => {
+  it('shows a toast that can be dismissed when an update is signalled', async () => {
     const signal = installUpdateSignal()
-    render(<PwaUpdatePrompt {...signal} />)
+    renderPrompt(signal)
 
     signal.signalUpdate()
-
-    const status = screen.getByRole('status')
-    expect(status).toHaveTextContent('Update ready')
-    expect(status).toHaveClass('fixed')
+    expect(await screen.findByText('Update ready')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
-  })
+    fireEvent.click(screen.getByRole('button', { name: 'Close toast' }))
 
-  it('hides the pill when dismissed', async () => {
-    const user = userEvent.setup()
-    const signal = installUpdateSignal()
-    render(<PwaUpdatePrompt {...signal} />)
-
-    signal.signalUpdate()
-    await user.click(screen.getByRole('button', { name: 'Dismiss update notice' }))
-
-    expect(screen.queryByRole('status')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Update ready')).not.toBeInTheDocument())
   })
 
   it('reloads the page when Reload is clicked', async () => {
     const reload = installReloadSpy()
-    const user = userEvent.setup()
     const signal = installUpdateSignal()
-    render(<PwaUpdatePrompt {...signal} />)
+    renderPrompt(signal)
 
     signal.signalUpdate()
-    await user.click(screen.getByRole('button', { name: 'Reload' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }))
 
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('stops listening for updates on unmount', () => {
+  it('stops listening and dismisses the toast on unmount', async () => {
     const signal = installUpdateSignal()
-    const { unmount } = render(<PwaUpdatePrompt {...signal} />)
+    const { rerender } = renderPrompt(signal)
 
-    unmount()
+    signal.signalUpdate()
+    expect(await screen.findByText('Update ready')).toBeInTheDocument()
+    rerender(
+      <>
+        <Toaster closeButton />
+      </>,
+    )
 
     expect(signal.unsubscribe).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByText('Update ready')).not.toBeInTheDocument())
   })
 })

@@ -81,7 +81,9 @@ function ThemedToaster() {
   return (
     <Toaster
       theme={themeMode ?? 'light'}
-      position="bottom-right"
+      position="top-center"
+      offset={{ top: 'calc(env(safe-area-inset-top) + 1.5rem)' }}
+      mobileOffset={{ top: 'var(--safe-area-top)' }}
       expand={false}
       richColors
       closeButton
