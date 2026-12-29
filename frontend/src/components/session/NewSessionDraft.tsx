@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
 import type { SessionInfo } from '@opencode-manager/shared/opencode'
@@ -72,6 +72,7 @@ export function NewSessionDraft() {
   })
   const [selection, setSelection] = useState<{ serverId: string; project: DraftProject } | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [focusPromptAfterPicker, setFocusPromptAfterPicker] = useState(false)
   const [composerFocused, setComposerFocused] = useState(false)
   const [promptHasContent, setPromptHasContent] = useState(false)
   const [projectToolsOpen, setProjectToolsOpen] = useState(false)
@@ -87,6 +88,15 @@ export function NewSessionDraft() {
   const { openDrawer } = useMobileDrawer()
   const { open: openSettings, openTab: openSettingsTab } = useSettingsDialog()
   const promptInputRef = useRef<PromptInputHandle>(null)
+
+  useEffect(() => {
+    if (pickerOpen || !focusPromptAfterPicker) return
+    const timer = setTimeout(() => {
+      setFocusPromptAfterPicker(false)
+      promptInputRef.current?.focusPrompt()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [pickerOpen, focusPromptAfterPicker])
 
   const draftCommandActions = useMemo<PageCommandActions>(() => ({
     showSessions: openDrawer,
@@ -183,6 +193,14 @@ export function NewSessionDraft() {
     [allProjects, serverId, stackProjects],
   )
 
+  const handlePickerSelect = useCallback(
+    (project: DraftProject) => {
+      setSelection({ serverId, project })
+      setFocusPromptAfterPicker(true)
+    },
+    [serverId],
+  )
+
   const newSession = useMemo(
     () =>
       selected
@@ -249,7 +267,7 @@ export function NewSessionDraft() {
         onClose={() => setPickerOpen(false)}
         serverId={serverId}
         selectedDirectory={selected?.directory ?? null}
-        onSelect={(project) => setSelection({ serverId, project })}
+        onSelect={handlePickerSelect}
       />
       {selected ? (
         <>
