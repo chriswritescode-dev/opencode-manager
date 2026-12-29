@@ -479,7 +479,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!composedPrompt.trim() && imageAttachments.length === 0) return
     if (goalCommand.isPending) return
 
-    if (!isSessionActive && isPromptSubmitPending) return
+    if ((!isSessionActive && isPromptSubmitPending) || (isBashMode && sendShell.isPending)) return
 
     const commandPrompt = parseCommandPrompt(prompt)
     const matchedCommand = commandPrompt ? findCommand(commandPrompt.name) : undefined
@@ -538,10 +538,31 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
       return
     }
 
+    const submitBashCommand = (targetSessionID: string, draftSession: SessionInfo | null) => {
+      const command = prompt.startsWith('!') ? prompt.slice(1) : prompt
+      addUserBashCommand(command)
+      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
+      void runAfterSend(
+        sendShell.mutateAsync({ sessionID: targetSessionID, command }),
+        () => {
+          clearDraftIfUnchanged(sessionID, submitted, { keepAttachments: true })
+          if (promptRef.current !== submitted.prompt) return
+          setPrompt('')
+          setIsBashMode(false)
+          notifyDraftCreated(draftSession)
+        },
+      )
+      setStoredAgent(targetSessionID, currentMode)
+    }
+
     if (isSessionActive) {
       onScrollToBottom()
+      if (isBashMode) {
+        submitBashCommand(sessionID, null)
+        return
+      }
       const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-      if (matchedCommand && commandInput && !isBashMode) {
+      if (matchedCommand && commandInput) {
         submitServerCommand(
           matchedCommand,
           commandInput,
@@ -552,7 +573,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
         return
       }
       const parsed = parsePromptToInput(composedPrompt, attachedFiles, agentNames, skillIds, imageAttachments)
-      if (isGoalArmed && !isBashMode) {
+      if (isGoalArmed) {
         const goalStarted = await startArmedGoal(parsed)
         if (!goalStarted) return
         setStoredAgent(sessionID, currentMode)
@@ -587,20 +608,7 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     const targetSessionID = draftSession?.id ?? sessionID
 
     if (isBashMode) {
-      const command = prompt.startsWith('!') ? prompt.slice(1) : prompt
-      addUserBashCommand(command)
-      const submitted: ComposerDraft = { prompt, isBashMode, attachedFiles, imageAttachments, pastedTexts }
-      void runAfterSend(
-        sendShell.mutateAsync({ sessionID: targetSessionID, command }),
-        () => {
-          clearDraftIfUnchanged(sessionID, submitted, { keepAttachments: true })
-          if (promptRef.current !== submitted.prompt) return
-          setPrompt('')
-          setIsBashMode(false)
-          notifyDraftCreated(draftSession)
-        },
-      )
-      setStoredAgent(targetSessionID, currentMode)
+      submitBashCommand(targetSessionID, draftSession)
       return
     }
 
@@ -1585,8 +1593,11 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       ? 'Background tasks running'
       : ''
 
-  const showDeliveryMenu = isSessionActive && !hasPendingPermissionForSession && hasPromptContent
-  const steerPressEnabled = isMobile && isSessionActive && !hasPendingPermissionForSession
+  const showDeliveryMenu = isSessionActive && !hasPendingPermissionForSession && hasPromptContent && !isBashMode
+  const steerPressEnabled = isMobile && isSessionActive && !hasPendingPermissionForSession && !isBashMode
+  const isSubmitDisabled = hasPendingPermissionForSession
+    ? false
+    : !isModelReady || !hasPromptContent || (isPromptSubmitPending && !isSessionActive) || (isBashMode && sendShell.isPending)
   const showPhoneStop = showStopButton && !hasPromptContent
   const submitActionLabel = hasPendingPermissionForSession ? 'View' : 'Send'
   const submitActionTitle = hasPendingPermissionForSession ? 'View pending permission' : 'Send'
@@ -1853,7 +1864,7 @@ return (
                     onPointerUp={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerLeave={steerPressEnabled ? clearDeliveryLongPress : undefined}
                     onPointerCancel={steerPressEnabled ? clearDeliveryLongPress : undefined}
-                    disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isSessionActive))}
+                    disabled={isSubmitDisabled}
                     className={`px-4 h-9 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
                       hasPendingPermissionForSession
                         ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'
@@ -1948,7 +1959,7 @@ return (
           <button
             data-submit-prompt
             onClick={hasPendingPermissionForSession ? () => setShowDialog(true) : () => handleSubmit()}
-            disabled={hasPendingPermissionForSession ? false : (!isModelReady || !hasPromptContent || (isPromptSubmitPending && !isSessionActive))}
+            disabled={isSubmitDisabled}
             className={`px-4 md:px-5 h-9 md:h-auto md:py-2 rounded-lg text-sm font-medium transition-colors dark:border flex-shrink-0 min-w-[52px] flex items-center justify-center ${
               hasPendingPermissionForSession
                 ? 'bg-highlight hover:bg-highlight/90 border-highlight text-highlight-foreground ring-highlight/20'

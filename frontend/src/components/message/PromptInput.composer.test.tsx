@@ -458,6 +458,23 @@ describe('PromptInput composer layout', () => {
       fireEvent.pointerUp(send)
     })
 
+    it('runs bash mode via shell endpoint and hides delivery options while session is active', async () => {
+      const { fetchFake } = await renderPromptInput({ isSessionActive: true })
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a message...'), { target: { value: '!' } })
+      fireEvent.change(promptTextarea(), { target: { value: '!ls -la' } })
+
+      expect(screen.queryByRole('button', { name: 'Delivery options' })).toBeNull()
+
+      fireEvent.click(screen.getByTitle('Send'))
+
+      await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/shell')).toBeDefined())
+      expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/shell')?.body).toEqual({
+        command: 'ls -la',
+      })
+      expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/prompt')).toHaveLength(0)
+    })
+
     it('shows Stop only while the input is empty during a turn', async () => {
       await renderPromptInput({ mobile: true, isSessionActive: true })
 
