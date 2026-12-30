@@ -610,3 +610,24 @@ input:-webkit-autofill:active {
   --error-border: var(--color-destructive);
   --error-text: var(--color-destructive);
 }
+
+::highlight(tts-sentence) {
+  background-color: color-mix(in oklab, var(--color-highlight) 38%, transparent);
+  color: var(--color-foreground);
+}
+
+:root:not(.dark) ::highlight(tts-sentence) {
+  background-color: rgba(251, 191, 36, 0.45);
+  color: var(--color-foreground);
+}
+
+[data-tts-active-block="true"] {
+  box-shadow: inset 3px 0 0 0 var(--color-highlight);
+  border-radius: 2px;
+}
+
+@supports not selector(::highlight(tts-sentence)) {
+  [data-tts-active-block="true"] {
+    background-color: color-mix(in oklab, var(--color-highlight) 18%, transparent);
+  }
+}

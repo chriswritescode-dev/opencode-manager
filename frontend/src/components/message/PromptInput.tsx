@@ -129,6 +129,7 @@ const shiftRanges = (ranges: MatchRange[], offset: number): MatchRange[] =>
 export interface PromptInputHandle {
   setPromptValue: (value: string) => void
   clearPrompt: () => void
+  focusPrompt: () => void
   triggerFileUpload: () => void
   openModelPicker: () => void
   cycleAgent: () => void
@@ -1309,6 +1310,9 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
     },
     clearPrompt: () => {
       resetPrompt()
+      textareaRef.current?.focus()
+    },
+    focusPrompt: () => {
       textareaRef.current?.focus()
     },
     triggerFileUpload: openFilePicker,

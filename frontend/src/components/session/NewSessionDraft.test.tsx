@@ -198,6 +198,34 @@ describe('HomeRoute', () => {
 
     await waitFor(() => expect(screen.getByText('Alpha', { selector: 'p' })).toBeInTheDocument())
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByPlaceholderText('Send a message...')).toHaveFocus())
+  }, 20000)
+
+  it('returns focus to the opener when the project sheet is dismissed', async () => {
+    installNavigationRequest()
+    installWindowSize(500)
+    const { HomeRoute } = await import('@/App')
+    renderWithProviders(<HomeRoute />, {
+      route: '/',
+      events: true,
+      tts: true,
+      serverId: LOCAL_OPENCODE_SERVER_ID,
+      fetchRoutes: draftProjectRoutes,
+      fetchFallback: () => ({ json: { data: [] } }),
+    })
+
+    expect(await screen.findByTestId('new-session-draft')).toBeInTheDocument()
+    const prompt = await screen.findByPlaceholderText('Send a message...')
+
+    const opener = screen.getByRole('button', { name: /All Projects/ })
+    opener.focus()
+    fireEvent.click(opener)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(opener).toHaveFocus())
+    expect(prompt).not.toHaveFocus()
   }, 20000)
 
   it('ranks the owning repo for a local worktree session by project ID', async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, Folder, FolderPlus, GitBranch, LayoutGrid, MoreHorizontal, Search } from 'lucide-react'
 import { LOCAL_OPENCODE_SERVER_ID } from '@opencode-manager/shared/schemas'
@@ -100,6 +100,14 @@ export function ProjectPickerSheet({
   const [addRepoOpen, setAddRepoOpen] = useState(false)
   const [openDirectoryOpen, setOpenDirectoryOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const frame = requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isOpen])
 
   const currentRepo = useMemo<Repo | undefined>(
     () => repos.find((repo) => repo.fullPath === selectedDirectory),
@@ -203,6 +211,7 @@ export function ProjectPickerSheet({
                   className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
+                  ref={searchInputRef}
                   aria-label="Search projects"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}

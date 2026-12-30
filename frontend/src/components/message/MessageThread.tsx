@@ -25,7 +25,6 @@ import { useCancelInboxItem, useSteerInboxItem } from '@/hooks/useOpenCode'
 import { CopyButton } from '@/components/ui/copy-button'
 import { readJsonString } from '@/components/jsonValue'
 import { InlineImage } from '@/components/ui/inline-image'
-import { TTSButton } from '@/components/ui/tts-button'
 import { backgroundShellID, collectBackgroundParts, type ShellNoticeOutcome } from '@/lib/backgroundWork'
 import { readShowArtifactCall } from '@/lib/artifactTool'
 import { DEFAULT_TRANSCRIPT_VERBOSITY } from '@opencode-manager/shared/schemas'
@@ -571,7 +570,7 @@ const MessageRow = memo(function MessageRow({
         className="group py-2"
         data-message-id={message.id}
       >
-        <div className="space-y-2">
+        <div className="space-y-2" data-speech-role="assistant">
           {items.map((item) => (
             <div key={`${message.id}-${item.key}`}>
               {item.type === 'part' ? (
@@ -658,7 +657,6 @@ const MessageRow = memo(function MessageRow({
           )}
           <span className="flex items-center gap-1 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
             <CopyButton content={messageTextContent} title="Copy message" />
-            {messageTextContent && <TTSButton messageId={message.id} content={messageTextContent} />}
           </span>
         </div>
         )}
