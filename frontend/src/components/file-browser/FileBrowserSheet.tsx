@@ -1,4 +1,4 @@
-import { useEffect, useState, memo, useCallback, useRef } from 'react'
+import { useEffect, useId, useState, memo, useCallback, useRef } from 'react'
 import { z } from 'zod'
 import { createPortal } from 'react-dom'
 import { FileBrowser, type FileBrowserHandle } from './FileBrowser'
@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { PathDisplay } from '@/components/ui/path-display'
 import { FullscreenSheet, FullscreenSheetHeader, FullscreenSheetContent } from '@/components/ui/fullscreen-sheet'
 import { DownloadDialog } from '@/components/ui/download-dialog'
+import { SpeechToggleButton } from '@/components/message/SpeechToggleButton'
+import { useSpeechSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 import { X, Download } from 'lucide-react'
 import { GPU_ACCELERATED_STYLE, MODAL_TRANSITION_MS } from '@/lib/utils'
 import { useSwipeBack } from '@/hooks/useMobile'
@@ -46,6 +48,17 @@ export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const fileBrowserRef = useRef<FileBrowserHandle>(null)
+  const speechSurfaceId = `file-browser-sheet-${useId()}`
+  const inSession = useSpeechSurfaceStore((state) => state.inSessionCount > 0)
+
+  useSpeechSurface({
+    id: speechSurfaceId,
+    getElement: () => containerRef.current,
+    mode: 'overlay',
+    priority: 70,
+    modal: true,
+    enabled: isOpen && !isEditing && inSession,
+  })
 
   const { bind, swipeStyles } = useSwipeBack(onClose, {
     enabled: isOpen && !isEditing && !isPreviewOpen,
@@ -170,6 +183,15 @@ export const FileBrowserSheet = memo(function FileBrowserSheet({ isOpen, onClose
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
+              )}
+              {!isEditing && (
+                <SpeechToggleButton
+                  surfaceId={speechSurfaceId}
+                  getContainer={() => containerRef.current}
+                  mode="overlay"
+                  className="h-9 w-9"
+                  iconClassName="w-5 h-5"
+                />
               )}
               {!isEditing && (
                 <Button

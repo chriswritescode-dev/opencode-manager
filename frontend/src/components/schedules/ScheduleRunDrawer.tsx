@@ -64,7 +64,7 @@ export function ScheduleRunDrawer({
   const showActions = showNextUnread || showNavigation
 
   return (
-    <SideDrawer isOpen={open} onClose={onClose} side="right" widthClass="w-full sm:w-[min(880px,92vw)]" ariaLabel={title}>
+    <SideDrawer isOpen={open} onClose={onClose} side="right" widthClass="w-full sm:w-[min(880px,92vw)]" ariaLabel={title} enableSpeechOutsideSession>
       <SideDrawerHeader
         title={title}
         onClose={onClose}

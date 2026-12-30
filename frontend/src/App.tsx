@@ -52,6 +52,7 @@ import { usePushSubscriptionSessionSync } from '@/hooks/usePushSubscriptionSessi
 import { useMobile } from '@/hooks/useMobile'
 import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 import { SessionPopupDialog } from '@/components/session/SessionPopupDialog'
+import { GlobalSpeechPlayerBar } from '@/components/message/TextToSpeechMiniBar'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -81,7 +82,9 @@ function ThemedToaster() {
   return (
     <Toaster
       theme={themeMode ?? 'light'}
-      position="bottom-right"
+      position="top-center"
+      offset={{ top: 'calc(env(safe-area-inset-top) + 1.5rem)' }}
+      mobileOffset={{ top: 'var(--safe-area-top)' }}
       expand={false}
       richColors
       closeButton
@@ -197,6 +200,7 @@ export function AppShell() {
           <MobileTabBar />
           <PhoneCatchUpOverlay />
           <SessionPopupDialog />
+          <GlobalSpeechPlayerBar />
           <SSHHostKeyDialogWrapper />
           <SettingsDialog />
           <UsageDialog />

@@ -7,7 +7,7 @@ import type { FetchFake } from '@/test/fetchFake'
 import { renderWithProviders } from '@/test/render'
 import { TTSProvider } from './TTSContext'
 import { useTTS } from '@/hooks/useTTS'
-import type { SpeakMessageOptions, TTSConfig, TTSContextValue } from './tts-context'
+import type { SpeakMessageOptions, SpeechSentenceTarget, TTSConfig, TTSContextValue } from './tts-context'
 
 interface ValueRef<T> {
   current: T
@@ -280,7 +280,7 @@ describe('TTSProvider playback isolation', () => {
       await current.speakMessage('B', textB)
     })
 
-    await waitFor(() => expect(fetchState.fetched).toContain('Bravo three. Bravo four.'))
+    await waitFor(() => expect(fetchState.fetched).toContain('Bravo one.'))
     await waitFor(() => expect(audio.src).not.toBe(firstSrc))
     const activeSrc = audio.src
     expect(audio.paused).toBe(false)
@@ -308,7 +308,7 @@ describe('TTSProvider playback isolation', () => {
       await current.speakMessage('B', textB)
     })
 
-    await waitFor(() => expect(fetchState.fetched).toContain('Bravo three. Bravo four.'))
+    await waitFor(() => expect(fetchState.fetched).toContain('Bravo one.'))
     const activeSrc = audio.src
     const playCalls = audio.play.mock.calls.length
 
@@ -347,7 +347,7 @@ describe('TTSProvider playback isolation', () => {
   })
 
   it('fetches each chunk at most once when playback outruns an in-flight prefetch', async () => {
-    const slowChunkText = 'Alpha three. Alpha four.'
+    const slowChunkText = 'Alpha two.'
     let releaseSlowChunk: () => void = () => undefined
     fetchState.slowChunkText = slowChunkText
     fetchState.slowChunkGate = new Promise<void>((resolve) => {
@@ -356,7 +356,7 @@ describe('TTSProvider playback isolation', () => {
     await renderProvider()
 
     const audio = await startPlayback('A', textA)
-    await waitFor(() => expect(fetchState.fetched).toContain('Alpha one. Alpha two.'))
+    await waitFor(() => expect(fetchState.fetched).toContain('Alpha one.'))
     expect(fetchState.fetched).not.toContain(slowChunkText)
     const firstSrc = audio.src
 
@@ -394,9 +394,9 @@ describe('TTSProvider chunk prefetch', () => {
     const firstSrc = audio.src
 
     expect(audio.paused).toBe(false)
-    expect(fetchState.fetched).toContain('Alpha one. Alpha two.')
+    expect(fetchState.fetched).toContain('Alpha one.')
 
-    await waitFor(() => expect(fetchState.fetched).toContain('Alpha three. Alpha four.'))
+    await waitFor(() => expect(fetchState.fetched).toContain('Alpha two.'))
     expect(audio.src).toBe(firstSrc)
     expect(audio.paused).toBe(false)
   })
@@ -416,7 +416,7 @@ describe('TTSProvider message completion', () => {
     await waitFor(() => expect(FakeAudio.instances).toHaveLength(1))
     const audio = player()
 
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 5; index += 1) {
       await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(index + 1))
       expect(onEnd).not.toHaveBeenCalled()
       await act(async () => {
@@ -527,7 +527,7 @@ describe('TTSProvider pause and resume', () => {
     expect(audio.paused).toBe(false)
     expect(audio.src).toBe(firstSrc)
     expect(FakeAudio.instances).toHaveLength(1)
-    expect(fetchState.fetched.filter((text) => text === 'Alpha one. Alpha two.')).toHaveLength(1)
+    expect(fetchState.fetched.filter((text) => text === 'Alpha one.')).toHaveLength(1)
   })
 
   it('holds the next chunk until resumed when paused between chunks', async () => {
@@ -636,6 +636,38 @@ describe('TTSProvider playback failures', () => {
 
     expect(onEnd).toHaveBeenCalledWith('error', 'decoder gave up')
     expect(ttsRef.current?.error).toBe('decoder gave up')
+  })
+
+  it('clears the previous playback when a new speech request fails validation', async () => {
+    await renderProvider()
+    const audio = await startPlayback('A', textA)
+    expect(ttsRef.current?.totalSentences).toBe(5)
+    expect(ttsRef.current?.activeSourceId).toBe('A')
+    expect(ttsRef.current?.activeHighlight).not.toBeNull()
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets([], { sourceId: 'empty' })
+    })
+
+    expect(ttsRef.current?.state).toBe('error')
+    expect(ttsRef.current?.totalSentences).toBe(0)
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.activeHighlight).toBeNull()
+    expect(ttsRef.current?.activeSourceId).toBeNull()
+    expect(ttsRef.current?.canNext).toBe(false)
+    expect(audio.paused).toBe(true)
+
+    const playCalls = audio.play.mock.calls.length
+    await act(async () => {
+      ttsRef.current?.retry()
+    })
+    await flushPlayback()
+
+    expect(audio.play.mock.calls.length).toBe(playCalls)
+    expect(ttsRef.current?.state).toBe('error')
+    expect(ttsRef.current?.totalSentences).toBe(0)
   })
 })
 
@@ -854,5 +886,269 @@ describe('TTSProvider message queue', () => {
 
     expect(audio.play).toHaveBeenCalledTimes(2)
     expect(ttsRef.current?.state).toBe('idle')
+  })
+})
+
+describe('TTSProvider sentence targets', () => {
+  function makeTargets(texts: string[], sourceId = 'message-1'): SpeechSentenceTarget[] {
+    return texts.map((text, occurrenceInElement) => ({
+      text,
+      matchText: text,
+      element: null,
+      sourceId,
+      occurrenceInElement,
+    }))
+  }
+
+  it('speaks targets in order and updates highlight state until completion', async () => {
+    await renderProvider()
+    const targets = makeTargets(['First sentence.', 'Second sentence.', 'Third sentence.'])
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets(targets, { sourceId: 'message-1' })
+    })
+
+    await waitFor(() => expect(player().play).toHaveBeenCalledTimes(1))
+    const audio = player()
+    expect(audio.paused).toBe(false)
+    expect(fetchState.fetched).toContain('First sentence.')
+    expect(ttsRef.current?.activeSourceId).toBe('message-1')
+    expect(ttsRef.current?.activeMessageId).toBeNull()
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(3)
+    expect(ttsRef.current?.canPrevious).toBe(false)
+    expect(ttsRef.current?.canNext).toBe(true)
+    expect(ttsRef.current?.currentText).toBe('First sentence.')
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 0,
+      totalSentences: 3,
+      sentence: 'First sentence.',
+      sourceId: 'message-1',
+      isUserSkip: false,
+      target: targets[0],
+    })
+
+    await act(async () => {
+      audio.onended?.()
+    })
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(2))
+    expect(ttsRef.current?.sentenceIndex).toBe(1)
+    expect(ttsRef.current?.canPrevious).toBe(true)
+    expect(ttsRef.current?.canNext).toBe(true)
+    expect(ttsRef.current?.currentText).toBe('Second sentence.')
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 1,
+      sentence: 'Second sentence.',
+      isUserSkip: false,
+      target: targets[1],
+    })
+
+    await act(async () => {
+      audio.onended?.()
+    })
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(3))
+    expect(ttsRef.current?.sentenceIndex).toBe(2)
+    expect(ttsRef.current?.canNext).toBe(false)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 2,
+      sentence: 'Third sentence.',
+    })
+
+    await act(async () => {
+      audio.onended?.()
+    })
+    await waitFor(() => expect(ttsRef.current?.state).toBe('idle'))
+    expect(ttsRef.current?.activeHighlight).toBeNull()
+    expect(ttsRef.current?.activeSourceId).toBeNull()
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(0)
+  })
+
+  it('skips forward and backward on cached external audio without refetching', async () => {
+    await renderProvider()
+    const targets = makeTargets(['One sentence.', 'Two sentence.', 'Three sentence.'])
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets(targets)
+    })
+    await waitFor(() => expect(player().play).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchState.fetched).toContain('Two sentence.'))
+    await flushPlayback()
+    const audio = player()
+
+    await act(async () => {
+      ttsRef.current?.nextSentence()
+    })
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(2))
+    expect(ttsRef.current?.sentenceIndex).toBe(1)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 1,
+      sentence: 'Two sentence.',
+      isUserSkip: true,
+    })
+    expect(fetchState.fetched.filter((text) => text === 'Two sentence.')).toHaveLength(1)
+
+    await flushPlayback()
+    await act(async () => {
+      ttsRef.current?.previousSentence()
+    })
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(3))
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 0,
+      sentence: 'One sentence.',
+      isUserSkip: true,
+    })
+    expect(fetchState.fetched.filter((text) => text === 'One sentence.')).toHaveLength(1)
+  })
+
+  it('skips sentences for builtin speech with user skip highlights', async () => {
+    await renderProvider({ provider: 'builtin' })
+    const targets = makeTargets(['First builtin.', 'Second builtin.', 'Third builtin.'])
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets(targets)
+    })
+    await waitFor(() => expect(speechSynthesisFake.speak).toHaveBeenCalledTimes(1))
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(3)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 0,
+      sentence: 'First builtin.',
+      isUserSkip: false,
+    })
+
+    await act(async () => {
+      ttsRef.current?.nextSentence()
+    })
+    await waitFor(() => expect(speechSynthesisFake.speak).toHaveBeenCalledTimes(2))
+    expect(ttsRef.current?.sentenceIndex).toBe(1)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 1,
+      sentence: 'Second builtin.',
+      isUserSkip: true,
+    })
+
+    await act(async () => {
+      ttsRef.current?.previousSentence()
+    })
+    await waitFor(() => expect(speechSynthesisFake.speak).toHaveBeenCalledTimes(3))
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 0,
+      sentence: 'First builtin.',
+      isUserSkip: true,
+    })
+  })
+
+  it('retries the failed sentence after an error and resumes playback', async () => {
+    await renderProvider()
+    const targets = makeTargets(['First retry.', 'Second retry.'])
+    FakeAudio.nextPlayRejection = new Error('decoder gave up')
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets(targets)
+    })
+    await flushPlayback()
+
+    expect(ttsRef.current?.state).toBe('error')
+    expect(ttsRef.current?.error).toBe('decoder gave up')
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(2)
+    expect(ttsRef.current?.canNext).toBe(true)
+
+    await act(async () => {
+      ttsRef.current?.retry()
+    })
+    await waitFor(() => expect(ttsRef.current?.state).toBe('playing'))
+    expect(ttsRef.current?.error).toBeNull()
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.activeHighlight).toMatchObject({
+      sentenceIndex: 0,
+      sentence: 'First retry.',
+      isUserSkip: false,
+    })
+
+    const audio = player()
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      audio.onended?.()
+    })
+    await waitFor(() => expect(ttsRef.current?.sentenceIndex).toBe(1))
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(3))
+  })
+
+  it('splits long builtin utterances within the browser limit without dropping sentence highlight state', async () => {
+    await renderProvider({ provider: 'builtin' })
+    const longSentence = 'word '.repeat(80).trim()
+    expect(longSentence.length).toBeGreaterThan(200)
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakWithConfig(longSentence, builtinConfig)
+    })
+    await waitFor(() => expect(speechSynthesisFake.speak).toHaveBeenCalledTimes(1))
+
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(1)
+    const firstHighlight = ttsRef.current?.activeHighlight
+    expect(firstHighlight).toMatchObject({
+      sentenceIndex: 0,
+      totalSentences: 1,
+      sentence: longSentence,
+    })
+
+    const spokenTexts: string[] = []
+    while (pendingUtterances.length > 0) {
+      const utterance = pendingUtterances.shift()
+      if (!utterance) break
+      spokenTexts.push(utterance.text)
+      expect(utterance.text.length).toBeLessThanOrEqual(200)
+      expect(ttsRef.current?.sentenceIndex).toBe(0)
+      expect(ttsRef.current?.totalSentences).toBe(1)
+      expect(ttsRef.current?.activeHighlight).toBe(firstHighlight)
+      await act(async () => {
+        utterance.onend?.()
+      })
+      await flushPlayback()
+    }
+
+    expect(spokenTexts.length).toBeGreaterThan(1)
+    expect(spokenTexts.join(' ')).toBe(longSentence)
+  })
+
+  it('clears highlight and sentence state on stop', async () => {
+    await renderProvider()
+    const targets = makeTargets(['First stop.', 'Second stop.'])
+
+    await act(async () => {
+      const current = ttsRef.current
+      if (!current) throw new Error('expected the TTS provider to be mounted')
+      await current.speakTargets(targets, { sourceId: 'message-stop' })
+    })
+    await waitFor(() => expect(player().play).toHaveBeenCalledTimes(1))
+    expect(ttsRef.current?.activeHighlight).not.toBeNull()
+    expect(ttsRef.current?.activeSourceId).toBe('message-stop')
+    expect(ttsRef.current?.totalSentences).toBe(2)
+
+    await act(async () => {
+      ttsRef.current?.stop()
+    })
+
+    expect(ttsRef.current?.activeHighlight).toBeNull()
+    expect(ttsRef.current?.activeSourceId).toBeNull()
+    expect(ttsRef.current?.sentenceIndex).toBe(0)
+    expect(ttsRef.current?.totalSentences).toBe(0)
+    expect(ttsRef.current?.canPrevious).toBe(false)
+    expect(ttsRef.current?.canNext).toBe(false)
   })
 })

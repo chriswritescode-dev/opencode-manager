@@ -170,4 +170,36 @@ describe('ProjectPickerSheet', () => {
     expect(screen.getByText('Beta')).toBeInTheDocument()
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
   })
+
+  it('focuses the project search when opened for local repos', async () => {
+    installWindowSize(500)
+    const user = userEvent.setup()
+
+    renderWithProviders(
+      <Harness serverId={LOCAL_OPENCODE_SERVER_ID} selectedDirectory="/work/alpha" />,
+      { auth: false, fetchRoutes: localRoutes },
+    )
+
+    await screen.findByRole('option', { name: /Beta/ })
+    const search = screen.getByPlaceholderText('Search projects...')
+    expect(search).toHaveAttribute('role', 'combobox')
+    await waitFor(() => expect(search).toHaveFocus())
+
+    await user.keyboard('bet')
+    expect(screen.getByRole('option', { name: /Beta/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Alpha/ })).not.toBeInTheDocument()
+  })
+
+  it('focuses the project search when opened for a linked server', async () => {
+    installWindowSize(500)
+
+    renderWithProviders(
+      <Harness serverId="srv_kitchen" selectedDirectory="/remote/alpha" />,
+      { auth: false, fetchRoutes: remoteRoutes() },
+    )
+
+    await screen.findByText('Beta')
+    const search = screen.getByRole('textbox', { name: 'Search projects' })
+    await waitFor(() => expect(search).toHaveFocus())
+  })
 })

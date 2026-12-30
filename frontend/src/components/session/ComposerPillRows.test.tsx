@@ -104,12 +104,6 @@ describe('ComposerPillRows', () => {
     expect(await screen.findByRole('button', { name: /1 running/ })).toBeInTheDocument()
   })
 
-  it('renders the voice slot when one is provided', () => {
-    renderPillRows({ ttsSlot: <span>Speaking</span> })
-
-    expect(screen.getByText('Speaking')).toBeInTheDocument()
-  })
-
   it('floats above the composer and opens the running list upward', async () => {
     renderPillRows({ messages: [backgroundSubagentTool('child-1')] })
 

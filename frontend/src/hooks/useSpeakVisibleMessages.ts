@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
-import type { SessionMessageInfo } from '@opencode-manager/shared/opencode'
 import { useTTS } from './useTTS'
-import { collectVisibleAssistantTexts } from '@/lib/visibleMessageTexts'
+import { extractVisibleSpeechTargets } from '@/lib/visibleSpeech'
+import { getTopSurface, useSpeechSurfaceStore } from '@/stores/speechSurfaceStore'
 import { showToast } from '@/lib/toast'
 
 export function useSpeakVisibleMessages(
   containerRef: RefObject<HTMLElement | null>,
-  messages: SessionMessageInfo[],
-  bottomInset: number,
+  bottomInset = 0,
 ): () => void {
-  const { speak, stop, isPlaying, isLoading, isEnabled, state, error, activeMessageId } = useTTS()
+  const {
+    speakTargets,
+    stop,
+    unlock,
+    isPlaying,
+    isLoading,
+    isPaused,
+    isEnabled,
+    state,
+    error,
+    activeMessageId,
+  } = useTTS()
   const pendingRef = useRef(false)
 
   useEffect(() => {
@@ -26,16 +36,34 @@ export function useSpeakVisibleMessages(
 
   return useCallback(() => {
     if (!isEnabled) return
-    if (isPlaying || isLoading) {
+    if (isPlaying || isLoading || isPaused) {
       pendingRef.current = false
       stop()
       return
     }
-    const container = containerRef.current
-    if (!container) return
-    const texts = collectVisibleAssistantTexts(container, messages, bottomInset)
-    if (texts.length === 0) return
+    unlock()
+    const topSurface = getTopSurface(useSpeechSurfaceStore.getState().surfaces)
+    const targetElement = topSurface?.getElement() ?? containerRef.current
+    if (!targetElement) return
+    const sourceId = topSurface?.id ?? 'session-main'
+    const targets = extractVisibleSpeechTargets(targetElement, {
+      mode: topSurface?.mode ?? 'session-messages',
+      sourceId,
+      scrollContainer: topSurface?.getScrollContainer?.() ?? (topSurface ? null : containerRef.current),
+      bottomInset: topSurface ? (topSurface.bottomInset ?? 0) : bottomInset,
+    })
+    if (targets.length === 0) return
     pendingRef.current = true
-    void speak(texts.join('\n\n'))
-  }, [isEnabled, isPlaying, isLoading, stop, speak, messages, containerRef, bottomInset])
+    void speakTargets(targets, { sourceId })
+  }, [
+    isEnabled,
+    isPlaying,
+    isLoading,
+    isPaused,
+    stop,
+    unlock,
+    speakTargets,
+    containerRef,
+    bottomInset,
+  ])
 }

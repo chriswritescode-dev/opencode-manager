@@ -57,7 +57,6 @@ async function renderProvider(children: ReactNode, preferences: UserPreferences 
   const result = renderWithProviders(<KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>, {
     auth: false,
     theme: false,
-    toaster: false,
     fetchRoutes: [
       { method: 'GET', path: '/api/settings', respond: () => ({ json: makeSettingsResponse({ preferences }) }) },
     ],
@@ -344,7 +343,7 @@ describe('KeyboardShortcutsProvider', () => {
     await renderProvider(<ActionLayer actions={{ newSession }} />)
 
     pressKey(document.body, { key: 'x', ctrlKey: true })
-    expect(screen.getByText('Waiting for shortcut key...')).toBeInTheDocument()
+    expect(await screen.findByText('Waiting for shortcut key...')).toBeInTheDocument()
 
     pressKey(document.body, { key: 'n' })
     await waitFor(() => expect(screen.queryByText('Waiting for shortcut key...')).not.toBeInTheDocument())
