@@ -562,6 +562,25 @@ export async function listSessionMessages(
   return { messages: [...data].reverse(), nextCursor: cursor.next ?? undefined }
 }
 
+export async function steerSessionInboxItem(
+  sessionID: string,
+  inboxID: string,
+  serverId?: string,
+): Promise<void> {
+  await callOpenCode(
+    (api) => api.session.inbox.update({ sessionID, inboxID, delivery: 'steer' }),
+    serverId,
+  )
+}
+
+export async function cancelSessionInboxItem(
+  sessionID: string,
+  inboxID: string,
+  serverId?: string,
+): Promise<void> {
+  await callOpenCode((api) => api.session.inbox.cancel({ sessionID, inboxID }), serverId)
+}
+
 export async function readSessionSnapshot(sessionID: string, serverId?: string): Promise<SessionSnapshot> {
   const [page, pending, active] = await Promise.all([
     listSessionMessages(sessionID, {}, serverId),

@@ -7,7 +7,9 @@ import {
   eventsReplayableOverSnapshot,
   hydrateSessionTranscript,
   mergeNewestPage,
+  retractInboxItem,
   sessionEventRequiresResync,
+  updateInboxItemDelivery,
   type SessionMessageContentUpdatedEvent,
   type SessionTranscript,
 } from './applySessionEvent'
@@ -123,6 +125,27 @@ describe('applySessionEvent', () => {
 
     expect(cancelled.pending).toEqual([])
     expect(cancelled.messages).toEqual([])
+  })
+
+  it('updates an inbox item delivery locally and ignores missing or unchanged items', () => {
+    const queued = applySessionEvent(emptySessionTranscript, queuedPromptSequence[0])
+
+    const steered = updateInboxItemDelivery(queued, USER_INBOX_ID, 'steer')
+
+    expect(steered.pending[0]?.delivery).toBe('steer')
+    expect(steered.messages).toEqual(queued.messages)
+    expect(updateInboxItemDelivery(queued, 'missing', 'steer')).toBe(queued)
+    expect(updateInboxItemDelivery(queued, USER_INBOX_ID, 'queue')).toBe(queued)
+  })
+
+  it('retracts an inbox item locally from pending and messages', () => {
+    const queued = applySessionEvent(emptySessionTranscript, queuedPromptSequence[0])
+
+    const retracted = retractInboxItem(queued, USER_INBOX_ID)
+
+    expect(retracted.pending).toEqual([])
+    expect(retracted.messages).toEqual([])
+    expect(retractInboxItem(queued, 'missing')).toBe(queued)
   })
 
   it('appends streamed text deltas', () => {

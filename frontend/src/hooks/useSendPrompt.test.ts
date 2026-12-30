@@ -1,6 +1,6 @@
-import { act } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { useSendPrompt } from './useOpenCode'
+import { useCancelInboxItem, useSendPrompt, useSteerInboxItem } from './useOpenCode'
 import { useSessionStatus } from '@/stores/sessionStatusStore'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { sessionTranscriptQueryKey } from '@/lib/queryInvalidation'
@@ -346,5 +346,128 @@ describe('useSendPrompt', () => {
     })
 
     expect(queryClient.getQueryState(transcriptKey)?.isInvalidated).toBe(false)
+  })
+})
+
+function renderInboxHook(
+  hook: () => ReturnType<typeof useSteerInboxItem> | ReturnType<typeof useCancelInboxItem>,
+  routes: FetchRoute[],
+  toaster = false,
+) {
+  return renderHookWithProviders(hook, {
+    ...hookProviders,
+    toaster,
+    fetchRoutes: routes,
+  })
+}
+
+describe('useSteerInboxItem', () => {
+  it('steers an inbox item and marks the session optimistically active', async () => {
+    const transcriptKey = sessionTranscriptQueryKey('test-session')
+    const { result, queryClient, fetchFake } = renderInboxHook(
+      () => useSteerInboxItem(),
+      [
+        {
+          method: 'PATCH',
+          path: '/api/opencode/api/session/:sessionID/inbox/:inboxID',
+          respond: () => ({ status: 204 }),
+        },
+      ],
+    )
+    queryClient.setQueryData(transcriptKey, {
+      transcript: {
+        messages: [],
+        pending: [inboxItem('test-session', 'Wait')],
+        status: 'idle',
+      },
+    })
+    useSessionStatus.getState().clearStatus('test-session')
+
+    await act(async () => {
+      await result.current.mutateAsync({ sessionID: 'test-session', inboxID: 'inbox_Wait' })
+    })
+
+    const cached = queryClient.getQueryData<TranscriptCache>(transcriptKey)
+    expect(cached?.transcript.pending[0]?.delivery).toBe('steer')
+    expect(fetchFake.lastRequest('PATCH', '/api/opencode/api/session/test-session/inbox/inbox_Wait')?.body).toEqual({
+      delivery: 'steer',
+    })
+    expect(useSessionStatus.getState().getStatus('test-session')).toEqual({ type: 'busy' })
+  })
+
+  it('shows an error toast when steering fails', async () => {
+    const { result } = renderInboxHook(
+      () => useSteerInboxItem(),
+      [
+        {
+          method: 'PATCH',
+          path: '/api/opencode/api/session/:sessionID/inbox/:inboxID',
+          respond: () => ({ status: 400, json: { message: 'steer failed' } }),
+        },
+      ],
+      true,
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ sessionID: 'test-session', inboxID: 'inbox_1' }),
+      ).rejects.toThrow('steer failed')
+    })
+
+    expect(await screen.findByText('steer failed')).toBeInTheDocument()
+  })
+})
+
+describe('useCancelInboxItem', () => {
+  it('cancels an inbox item and retracts it from the transcript cache', async () => {
+    const transcriptKey = sessionTranscriptQueryKey('test-session')
+    const { result, queryClient, fetchFake } = renderInboxHook(
+      () => useCancelInboxItem(),
+      [
+        {
+          method: 'DELETE',
+          path: '/api/opencode/api/session/:sessionID/inbox/:inboxID',
+          respond: () => ({ status: 204 }),
+        },
+      ],
+    )
+    queryClient.setQueryData(transcriptKey, {
+      transcript: {
+        messages: [{ id: 'inbox_Wait', type: 'user', text: 'Wait', time: { created: 1 } }],
+        pending: [inboxItem('test-session', 'Wait')],
+        status: 'busy',
+      },
+    })
+
+    await act(async () => {
+      await result.current.mutateAsync({ sessionID: 'test-session', inboxID: 'inbox_Wait' })
+    })
+
+    const cached = queryClient.getQueryData<TranscriptCache>(transcriptKey)
+    expect(cached?.transcript.pending).toEqual([])
+    expect(cached?.transcript.messages).toEqual([])
+    expect(fetchFake.lastRequest('DELETE', '/api/opencode/api/session/test-session/inbox/inbox_Wait')).toBeDefined()
+  })
+
+  it('shows an error toast when cancellation fails', async () => {
+    const { result } = renderInboxHook(
+      () => useCancelInboxItem(),
+      [
+        {
+          method: 'DELETE',
+          path: '/api/opencode/api/session/:sessionID/inbox/:inboxID',
+          respond: () => ({ status: 400, json: { message: 'cancel failed' } }),
+        },
+      ],
+      true,
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ sessionID: 'test-session', inboxID: 'inbox_1' }),
+      ).rejects.toThrow('cancel failed')
+    })
+
+    expect(await screen.findByText('cancel failed')).toBeInTheDocument()
   })
 })

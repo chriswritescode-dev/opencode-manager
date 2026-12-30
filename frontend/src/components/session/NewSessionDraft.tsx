@@ -248,7 +248,6 @@ export function NewSessionDraft() {
               directory={selected.directory}
               goalDirectory={selected.directory}
               isSessionActive={false}
-              isStreamingResponse={false}
               onScrollToBottom={scrollToBottom}
               commandActions={draftCommandActions}
               onPromptChange={setPromptHasContent}

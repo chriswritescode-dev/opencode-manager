@@ -15,6 +15,8 @@ import {
   listSkills,
   runShell,
   sendPrompt,
+  cancelSessionInboxItem,
+  steerSessionInboxItem,
   switchSessionAgent,
   switchSessionModel,
   type PromptAgentInput,
@@ -37,7 +39,7 @@ import { PERSISTED_CACHE_MAX_AGE_MS } from "../lib/queryPersistence";
 import { buildPinnedSessionKeys, buildSessionKey } from "../lib/sessionKey";
 import { toggleSessionPin } from "../api/sessionPins";
 import { SESSION_PINS_QUERY_KEY } from "./useSessionPins";
-import { admitInboxItem, type TranscriptCache } from "../lib/session-projection";
+import { admitInboxItem, retractInboxItem, updateInboxItemDelivery, type TranscriptCache } from "../lib/session-projection";
 import type { SessionPin } from "@opencode-manager/shared/schemas";
 
 const sessionListKeyOptionsSchema = z.object({ project: z.string().optional() })
@@ -563,6 +565,57 @@ export const useSendPrompt = (directory?: string, serverIdOverride?: string) => 
     },
     onSuccess: (_inbox, variables) => {
       useSendErrorStore.getState().clearError(variables.sessionID);
+    },
+  });
+};
+
+export const useSteerInboxItem = (serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionID, inboxID }: { sessionID: string; inboxID: string }) =>
+      steerSessionInboxItem(sessionID, inboxID, serverId),
+    onSuccess: (_data, variables) => {
+      const { sessionID, inboxID } = variables;
+      queryClient.setQueryData<TranscriptCache>(
+        serverScopedKey(sessionTranscriptQueryKey(sessionID), serverId),
+        (current) => {
+          if (!current) return current;
+          const transcript = updateInboxItemDelivery(current.transcript, inboxID, 'steer');
+          return transcript === current.transcript ? current : { ...current, transcript };
+        },
+      );
+      useSessionStatus.getState().setOptimisticActive(sessionID);
+    },
+    onError: (error) => {
+      showToast.error(error instanceof Error ? error.message : "Failed to steer queued message");
+    },
+  });
+};
+
+export const useCancelInboxItem = (serverIdOverride?: string) => {
+  const routeServerId = useOpenCodeServerId();
+  const serverId = serverIdOverride ?? routeServerId;
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionID, inboxID }: { sessionID: string; inboxID: string }) =>
+      cancelSessionInboxItem(sessionID, inboxID, serverId),
+    onSuccess: (_data, variables) => {
+      const { sessionID, inboxID } = variables;
+      queryClient.setQueryData<TranscriptCache>(
+        serverScopedKey(sessionTranscriptQueryKey(sessionID), serverId),
+        (current) => {
+          if (!current) return current;
+          const transcript = retractInboxItem(current.transcript, inboxID);
+          return transcript === current.transcript ? current : { ...current, transcript };
+        },
+      );
+    },
+    onError: (error) => {
+      showToast.error(error instanceof Error ? error.message : "Failed to cancel queued message");
     },
   });
 };

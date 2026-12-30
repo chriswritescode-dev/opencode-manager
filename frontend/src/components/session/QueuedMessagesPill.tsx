@@ -1,9 +1,56 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { SessionInboxInfo, SessionInboxUser } from '@opencode-manager/shared/opencode'
+import { useCancelInboxItem, useSteerInboxItem } from '@/hooks/useOpenCode'
 import { cn } from '@/lib/utils'
 
-export function QueuedMessagesPill({ pending }: { pending: SessionInboxInfo[] }) {
+function QueuedPillItem({
+  item,
+  sessionID,
+  isSessionActive,
+}: {
+  item: SessionInboxUser
+  sessionID: string
+  isSessionActive: boolean
+}) {
+  const steerInboxItem = useSteerInboxItem()
+  const cancelInboxItem = useCancelInboxItem()
+  const isPending = steerInboxItem.isPending || cancelInboxItem.isPending
+
+  return (
+    <li className="flex items-start gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground last:border-b-0">
+      <p className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{item.payload.text}</p>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => steerInboxItem.mutate({ sessionID, inboxID: item.id })}
+          className="rounded border border-border px-1.5 py-0.5 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+        >
+          {isSessionActive ? 'Steer' : 'Send'}
+        </button>
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => cancelInboxItem.mutate({ sessionID, inboxID: item.id })}
+          className="rounded border border-border px-1.5 py-0.5 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </li>
+  )
+}
+
+export function QueuedMessagesPill({
+  pending,
+  sessionID,
+  isSessionActive,
+}: {
+  pending: SessionInboxInfo[]
+  sessionID: string
+  isSessionActive: boolean
+}) {
   const [expanded, setExpanded] = useState(false)
   const queued = useMemo(
     () => pending.filter((item): item is SessionInboxUser => item.type === 'user' && item.delivery === 'queue'),
@@ -26,9 +73,12 @@ export function QueuedMessagesPill({ pending }: { pending: SessionInboxInfo[] })
       {expanded && (
         <ul className="max-h-48 w-full min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-card/95 shadow-md backdrop-blur-sm">
           {queued.map((item) => (
-            <li key={item.id} className="border-b border-border px-3 py-2 text-xs text-muted-foreground last:border-b-0">
-              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{item.payload.text}</p>
-            </li>
+            <QueuedPillItem
+              key={item.id}
+              item={item}
+              sessionID={sessionID}
+              isSessionActive={isSessionActive}
+            />
           ))}
         </ul>
       )}

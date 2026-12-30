@@ -425,8 +425,6 @@ export function SessionDetail() {
     if (lastAssistantMessage && lastAssistantMessage.time.completed === undefined) return true
     return false
   }, [lastAssistantMessage, transcriptStatus])
-  const hasIncompleteMessages = lastAssistantMessage ? lastAssistantMessage.time.completed === undefined : false;
-  const isStreamingResponse = hasIncompleteMessages && isSessionActive;
   const workspaceBasePath = repo?.localPath;
 
   useAutoPlayLastResponse({
@@ -505,7 +503,7 @@ export function SessionDetail() {
     refetchOnMount: 'always',
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
-    refetchInterval: !isConnected && (isSessionActive || hasIncompleteMessages) ? PENDING_ACTION_SYNC_INTERVAL_MS : false,
+    refetchInterval: !isConnected && isSessionActive ? PENDING_ACTION_SYNC_INTERVAL_MS : false,
     retry: false,
   })
 
@@ -1213,7 +1211,6 @@ export function SessionDetail() {
                     onVoiceConversationActiveChange={setIsVoiceConversationActive}
                     onSuggestionsOpenChange={setHasComposerSuggestions}
                     isSessionActive={isSessionActive}
-                    isStreamingResponse={isStreamingResponse}
                     onScrollToBottom={scrollToBottom}
                     commandActions={commandActions}
                     onPromptChange={setHasPromptContent}

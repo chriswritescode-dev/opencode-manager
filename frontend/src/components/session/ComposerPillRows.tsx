@@ -36,7 +36,7 @@ export function ComposerPillRows({
         variant="pill"
         multiRunTarget={multiRunTarget}
       />
-      <QueuedMessagesPill pending={pending} />
+      <QueuedMessagesPill pending={pending} sessionID={sessionID} isSessionActive={isSessionActive} />
       <ReconnectingBanner key={sessionID} connected={connected} variant="pill" />
     </div>
   )

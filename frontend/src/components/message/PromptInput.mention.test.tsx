@@ -32,17 +32,17 @@ describe('PromptInput agent mention submission', () => {
     expect(fetchFake.findRequests('POST', '/api/opencode/api/session/test-session/agent')).toHaveLength(0)
   })
 
-  it('queues an @agent mention as an attachment while a response streams', async () => {
-    const { fetchFake } = await renderPromptInput({ agents: [reviewerAgent], isStreamingResponse: true })
+  it('steers an @agent mention as an attachment while the session is active', async () => {
+    const { fetchFake } = await renderPromptInput({ agents: [reviewerAgent], isSessionActive: true })
 
     fireEvent.change(promptTextarea(), { target: { value: 'ask @reviewer' } })
-    fireEvent.click(screen.getByTitle('Queue message'))
+    fireEvent.click(screen.getByTitle('Send'))
 
     await waitFor(() => expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')).toBeDefined())
     expect(fetchFake.lastRequest('POST', '/api/opencode/api/session/test-session/prompt')?.body).toMatchObject({
       text: 'ask @reviewer',
       agents: [{ name: 'reviewer', mention: { start: 4, end: 13, text: '@reviewer' } }],
-      delivery: 'queue',
+      delivery: 'steer',
     })
   })
 
