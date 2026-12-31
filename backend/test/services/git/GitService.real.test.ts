@@ -571,6 +571,80 @@ describe('GitService real git', () => {
     })
   })
 
+  describe('paths that git quotes', () => {
+    const spacedPath = 'my notes/first note.md'
+    const accentedPath = 'my notes/größe.md'
+
+    interface QuotedPathRepoFixture {
+      repo: Repo
+      repoPath: string
+    }
+
+    function setupQuotedPathRepo(prefix: string): QuotedPathRepoFixture {
+      const repoPath = path.join(reposPath, uniqueName(prefix))
+      createCommittedRepo(repoPath)
+      mkdirSync(path.join(repoPath, 'my notes'))
+      for (const filePath of [spacedPath, accentedPath]) {
+        writeFileSync(path.join(repoPath, filePath), 'one\ntwo\nthree\n')
+      }
+      git(['add', '.'], repoPath)
+      git(['commit', '-m', 'add notes'], repoPath)
+      return { repo: registerClone(repoPath, repoPath), repoPath }
+    }
+
+    it.each([spacedPath, accentedPath])('lists, diffs, stages and discards %s', async (filePath) => {
+      const { repo, repoPath } = setupQuotedPathRepo('quoted-modified')
+      const absolutePath = path.join(repoPath, filePath)
+      writeFileSync(absolutePath, 'one\ntwo\nthree\nfour\n')
+
+      expect((await service.getStatus(repo.id, db)).files).toEqual([
+        { path: filePath, status: 'modified', staged: false },
+      ])
+      expect(await service.getFileDiff(repo.id, filePath, db)).toMatchObject({
+        path: filePath,
+        status: 'modified',
+        additions: 1,
+        deletions: 0,
+      })
+
+      await service.stageFiles(repo.id, [filePath], db)
+      expect((await service.getStatus(repo.id, db)).files).toEqual([
+        { path: filePath, status: 'modified', staged: true },
+      ])
+
+      await service.unstageFiles(repo.id, [filePath], db)
+      await service.discardChanges(repo.id, [filePath], false, db)
+      expect(readFileSync(absolutePath, 'utf-8')).toBe('one\ntwo\nthree\n')
+    })
+
+    it('diffs and discards an untracked file', async () => {
+      const { repo, repoPath } = setupQuotedPathRepo('quoted-untracked')
+      const filePath = 'my notes/second note.md'
+      writeFileSync(path.join(repoPath, filePath), 'new\n')
+
+      expect((await service.getStatus(repo.id, db)).files).toEqual([
+        { path: filePath, status: 'untracked', staged: false },
+      ])
+      expect(await service.getFileDiff(repo.id, filePath, db)).toMatchObject({ status: 'untracked', additions: 1 })
+
+      await service.discardChanges(repo.id, [filePath], false, db)
+      expect(existsSync(path.join(repoPath, filePath))).toBe(false)
+    })
+
+    it('reports the new and old path of a rename next to other changes', async () => {
+      const { repo, repoPath } = setupQuotedPathRepo('quoted-rename')
+      const renamedPath = 'my notes/a -> b.md'
+      git(['mv', spacedPath, renamedPath], repoPath)
+      writeFileSync(path.join(repoPath, accentedPath), 'changed\n')
+
+      const { files } = await service.getStatus(repo.id, db)
+
+      expect(files).toHaveLength(2)
+      expect(files).toContainEqual({ path: renamedPath, oldPath: spacedPath, status: 'renamed', staged: true })
+      expect(files).toContainEqual({ path: accentedPath, status: 'modified', staged: false })
+    })
+  })
+
   describe('stash', () => {
     interface StashRepoFixture {
       repo: Repo
