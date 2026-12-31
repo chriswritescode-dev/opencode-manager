@@ -56,6 +56,13 @@ export interface WorktreeBranchDeletionResult {
   error?: string
 }
 
+interface PorcelainEntry {
+  stagedStatus: string
+  unstagedStatus: string
+  path: string
+  oldPath?: string
+}
+
 export class GitService {
   constructor(private gitAuthService: GitAuthService) {}
 
@@ -72,7 +79,7 @@ export class GitService {
       const [branch, branchStatus, porcelainOutput, operation] = await Promise.all([
         this.getCurrentBranch(repoPath, env),
         this.getBranchStatusFromPath(repoPath, env),
-        executeCommand(['git', '-C', repoPath, 'status', '--porcelain'], { env }),
+        executeCommand(['git', '-C', repoPath, 'status', '--porcelain', '-z'], { env }),
         this.getOperationState(repoPath, env)
       ])
 
@@ -410,22 +417,18 @@ export class GitService {
       }
 
       const statusOutput = await executeCommand(
-        ['git', '-C', repoPath, 'status', '--porcelain', '-u', '--', ...paths],
+        ['git', '-C', repoPath, 'status', '--porcelain', '-z', '-u', '--', ...paths],
         { env }
       )
 
       const untrackedPaths: string[] = []
       const trackedPaths: string[] = []
 
-      for (const line of statusOutput.split('\n')) {
-        if (!line.trim()) continue
-        const statusCode = line.substring(0, 2)
-        const filePath = line.substring(3).trim()
-        
-        if (statusCode === '??') {
-          untrackedPaths.push(filePath)
+      for (const entry of this.parsePorcelainEntries(statusOutput)) {
+        if (entry.stagedStatus === '?') {
+          untrackedPaths.push(entry.path)
         } else {
-          trackedPaths.push(filePath)
+          trackedPaths.push(entry.path)
         }
       }
 
@@ -1117,7 +1120,7 @@ export class GitService {
 
     const targetEnv = this.getEnvironmentForRepo(targetRepo)
     const [porcelain, targetOperation] = await Promise.all([
-      executeCommand(['git', '-C', targetPath, 'status', '--porcelain'], { env: targetEnv }),
+      executeCommand(['git', '-C', targetPath, 'status', '--porcelain', '-z'], { env: targetEnv }),
       this.getOperationState(targetPath, targetEnv),
     ])
 
@@ -1326,24 +1329,32 @@ export class GitService {
     }
   }
 
+  private parsePorcelainEntries(output: string): PorcelainEntry[] {
+    const entries: PorcelainEntry[] = []
+    const fields = output.split('\0').values()
+
+    for (const field of fields) {
+      if (field.length <= 3) continue
+
+      const stagedStatus = field.charAt(0)
+      const unstagedStatus = field.charAt(1)
+      const hasOldPath = [stagedStatus, unstagedStatus].some((status) => status === 'R' || status === 'C')
+
+      entries.push({
+        stagedStatus,
+        unstagedStatus,
+        path: field.substring(3),
+        oldPath: hasOldPath ? fields.next().value : undefined,
+      })
+    }
+
+    return entries
+  }
+
   private parsePorcelainOutput(output: string): GitFileStatus[] {
     const files: GitFileStatus[] = []
-    const lines = output.split('\n').filter(line => line.length > 0)
 
-    for (const line of lines) {
-      if (line.length < 3) continue
-
-      const stagedStatus = line.charAt(0)
-      const unstagedStatus = line.charAt(1)
-      let filePath = line.substring(3)
-      let oldPath: string | undefined
-
-      if ((stagedStatus === 'R' || stagedStatus === 'C') && filePath.includes(' -> ')) {
-        const arrowIndex = filePath.indexOf(' -> ')
-        oldPath = filePath.substring(0, arrowIndex)
-        filePath = filePath.substring(arrowIndex + 4)
-      }
-
+    for (const { stagedStatus, unstagedStatus, path: filePath, oldPath } of this.parsePorcelainEntries(output)) {
       if (stagedStatus !== ' ' && stagedStatus !== '?') {
         files.push({
           path: filePath,
@@ -1394,7 +1405,7 @@ export class GitService {
   private async getFileStatus(repoPath: string, filePath: string, env: Record<string, string>): Promise<{ status: GitFileStatusType | 'clean' }> {
     try {
       const output = await executeCommand([
-        'git', '-C', repoPath, 'status', '--porcelain', '--', filePath
+        'git', '-C', repoPath, 'status', '--porcelain', '-z', '--', filePath
       ], { env, silent: true })
 
       if (!output.trim()) {
